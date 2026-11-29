@@ -8,10 +8,16 @@
       </header>
 
       <div class="align-log" role="log" [attr.aria-label]="t('chat.log')">
-        @for (message of agentMessages(); track message.id) {
-          <article class="msg agent">
-            <div class="text md" [msChatRich]="message.text" [innerHTML]="render(message.text)"></div>
-          </article>
+        @for (message of logMessages(); track message.id) {
+          @if (message.role === 'master') {
+            <article class="msg master">
+              <div class="text md" [msChatRich]="message.text" [innerHTML]="render(message.text)"></div>
+            </article>
+          } @else {
+            <article class="msg agent">
+              <div class="text md" [msChatRich]="message.text" [innerHTML]="render(message.text)"></div>
+            </article>
+          }
         }
 
         @if (activeTurn(); as turn) {

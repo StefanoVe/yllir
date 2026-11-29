@@ -57,6 +57,14 @@
   background: var(--color-surface-2);
 }
 
+/* The master's own replies sit on the right, in the accent tint, so they read apart from the assistant. */
+.msg.master {
+  align-self: flex-end;
+  max-width: 85%;
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+}
+
 .text.md {
   overflow-wrap: anywhere;
   line-height: 1.5;

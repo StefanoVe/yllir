@@ -76,10 +76,17 @@ export class UpdateAlign implements OnInit {
   readonly finalText = computed(() =>
     this.state() === 'done' ? this.i18n.t('update.align.done') : this.i18n.t('update.align.failed'),
   );
-  /** Only the assistant's messages are shown: the written prompt is hidden. */
-  readonly agentMessages = computed<ChatMessage[]>(() =>
-    (this.chat()?.messages ?? []).filter((message) => message.role === 'agent'),
-  );
+  /**
+   * The messages of the log: the assistant's replies and the master's own replies. The first master message
+   * is the fixed prompt of the alignment, so it is hidden.
+   */
+  readonly logMessages = computed<ChatMessage[]>(() => {
+    const messages = this.chat()?.messages ?? [];
+    const prompt = messages.find((message) => message.role === 'master');
+    return messages.filter(
+      (message) => (message.role === 'agent' || message.role === 'master') && message !== prompt,
+    );
+  });
   readonly activeTurn = computed<Turn | null>(() => {
     const turn = this.chat()?.turn ?? null;
     return isActiveTurn(turn) ? turn : null;
@@ -97,6 +104,8 @@ export class UpdateAlign implements OnInit {
   private dismissed = false;
   /** The start is asked once per opening: a failed start is not asked again by the polling. */
   private startAsked = false;
+  /** Counts the refreshes: a refresh whose number is no longer the latest one stops without changing anything. */
+  private refreshSeq = 0;
   private returnFocus: HTMLElement | null = null;
 
   ngOnInit(): void {
@@ -114,13 +123,16 @@ export class UpdateAlign implements OnInit {
   async refresh(): Promise<void> {
     this.clearTimer();
     if (this.dismissed) return;
+    const seq = ++this.refreshSeq;
 
     const read = await this.readStatus();
+    if (seq !== this.refreshSeq) return;
     if (read) this.status.set(read);
 
     if (this.state() === 'needed' && !this.startAsked) {
       this.startAsked = true;
-      await this.startAlignment();
+      await this.startAlignment(seq);
+      if (seq !== this.refreshSeq) return;
     }
 
     // Opened for a needed alignment too, so a start that fails still shows its sentence.
@@ -128,11 +140,15 @@ export class UpdateAlign implements OnInit {
     if (!this.visible()) return;
 
     const conversationId = this.status()?.conversationId ?? null;
-    if (conversationId !== null) await this.loadChat(conversationId);
+    if (conversationId !== null) await this.loadChat(conversationId, seq);
+    if (seq !== this.refreshSeq) return;
     if (!this.dismissed && isAlignLive(this.status())) this.schedule();
   }
 
-  /** Sends a reply to the question of the assistant. No model, no effort, no topic: the server fixes them. */
+  /**
+   * Sends a reply to the question of the assistant. The model is the alignment's own (sonnet); the effort is
+   * left to the server.
+   */
   async send(): Promise<void> {
     const conversationId = this.status()?.conversationId ?? null;
     const text = this.draft().trim();
@@ -140,7 +156,7 @@ export class UpdateAlign implements OnInit {
     this.sending.set(true);
     this.sendError.set(null);
     try {
-      await this.api.sendMessage(text, {}, conversationId);
+      await this.api.sendMessage(text, { model: 'sonnet' }, conversationId);
       this.draft.set('');
       await this.refresh();
     } catch (failure) {
@@ -209,20 +225,22 @@ export class UpdateAlign implements OnInit {
   }
 
   /** Starts the alignment. A refusal (409) re-reads the state; any other failure ends it as failed. */
-  private async startAlignment(): Promise<void> {
+  private async startAlignment(seq: number): Promise<void> {
     try {
-      this.status.set(await this.api.startAlign());
+      const started = await this.api.startAlign();
+      if (seq === this.refreshSeq) this.status.set(started);
       return;
     } catch (failure) {
       if (isApiFailure(failure) && failure.status === 409) {
         const again = await this.readStatus();
+        if (seq !== this.refreshSeq) return;
         if (again && again.state !== 'needed') {
           this.status.set(again);
           return;
         }
       }
     }
-    this.status.set({ state: 'failed', conversationId: null });
+    if (seq === this.refreshSeq) this.status.set({ state: 'failed', conversationId: null });
   }
 
   private async readStatus(): Promise<AlignStatus | null> {
@@ -234,10 +252,10 @@ export class UpdateAlign implements OnInit {
     }
   }
 
-  private async loadChat(conversationId: string): Promise<void> {
+  private async loadChat(conversationId: string, seq: number): Promise<void> {
     try {
       const response = await this.api.chat(conversationId);
-      if (this.status()?.conversationId === conversationId) this.chat.set(response);
+      if (seq === this.refreshSeq && this.status()?.conversationId === conversationId) this.chat.set(response);
     } catch {
       // Keep the last messages shown; the next read tries again.
     }

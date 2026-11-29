@@ -139,7 +139,52 @@ describe('UpdateAlign', () => {
     el(fixture, 'form')?.dispatchEvent(new Event('submit'));
     await settle(fixture);
 
-    expect(api.sendMessage).toHaveBeenCalledWith('The harbour', {}, 'c1');
+    expect(api.sendMessage).toHaveBeenCalledWith('The harbour', { model: 'sonnet' }, 'c1');
+  });
+
+  it('shows the master replies on the right, and hides only the first master message', async () => {
+    api.response = {
+      conversationId: 'c1',
+      messages: [
+        message('m1', 'master', 'PROMPT TEXT'),
+        message('m2', 'agent', 'Which harbour do you mean?'),
+        message('m3', 'master', 'The harbour of the north'),
+      ],
+      turn: null,
+    };
+    const fixture = await create({ state: 'waiting-answer', conversationId: 'c1' });
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).not.toContain('PROMPT TEXT');
+    expect(text).toContain('Which harbour do you mean?');
+    expect(text).toContain('The harbour of the north');
+
+    const masterReplies = (fixture.nativeElement as HTMLElement).querySelectorAll('article.msg.master');
+    expect(masterReplies.length).toBe(1);
+    expect(masterReplies[0].textContent).toContain('The harbour of the north');
+    expect((fixture.nativeElement as HTMLElement).querySelectorAll('article.msg.agent').length).toBe(1);
+  });
+
+  it('a slow older refresh does not overwrite a newer status', async () => {
+    const fixture = await create({ state: 'running', conversationId: 'c1' });
+    const component = fixture.componentInstance;
+
+    // The next status read is slow and answers with 'running' only after the newer read has answered 'done'.
+    let answerSlow: (status: AlignStatus) => void = () => undefined;
+    api.alignStatus.mockImplementationOnce(
+      () => new Promise<AlignStatus>((resolve) => (answerSlow = resolve)),
+    );
+    const slow = component.refresh();
+    api.current = { state: 'done', conversationId: 'c1' };
+    const fast = component.refresh();
+    await settle(fixture);
+    expect(component.status()?.state).toBe('done');
+
+    answerSlow({ state: 'running', conversationId: 'c1' });
+    await Promise.all([slow, fast]);
+    await settle(fixture, ALIGN_POLL_MS * 2);
+
+    expect(component.status()?.state).toBe('done');
+    expect(el(fixture, '.final')?.textContent?.trim()).toBe('Your campaign now works with the updated Yllir.');
   });
 
   it('polls the conversation while it runs and stops once it is done', async () => {

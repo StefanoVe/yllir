@@ -118,6 +118,27 @@ describe('alignment run', () => {
     assert.equal(s.align.applyBlocked(), ALIGN_TEXTS.en.alignBusy);
   });
 
+  it('waits for the master when the turn ended with an agent message and the framework still needs the alignment', async () => {
+    const s = setup([{ type: 'delta', text: 'Which way?' }, { type: 'done' }]);
+    const started = await s.align.start();
+    assert.equal(started.ok, true);
+    const waiting = await until(s.align, 'waiting-answer');
+    const messages = s.ctx.chat?.store.messages(waiting.conversationId as string) ?? [];
+    const last = messages[messages.length - 1];
+    assert.equal(last?.role, 'agent');
+    assert.equal(last?.text, 'Which way?');
+  });
+
+  it('is failed, not waiting for an answer, when the turn ended without an agent message', async () => {
+    const s = setup([{ type: 'done' }]);
+    const started = await s.align.start();
+    assert.equal(started.ok, true);
+    const failed = await until(s.align, 'failed');
+    assert.equal(failed.conversationId, started.ok ? started.status.conversationId : null);
+    assert.equal(s.align.busy(), false);
+    assert.equal(s.align.applyBlocked(), null);
+  });
+
   it('runs again when the master answers in the same conversation, and waits again after it', async () => {
     const s = setup([{ type: 'delta', text: 'Ok.' }, { type: 'done' }]);
     const started = await s.align.start();
@@ -157,7 +178,7 @@ describe('alignment run', () => {
   });
 
   it('a turn of another conversation does not move the alignment', async () => {
-    const s = setup([{ type: 'done' }]);
+    const s = setup([{ type: 'delta', text: 'Which way?' }, { type: 'done' }]);
     const other = await s.ctx.chat?.store.createConversation();
     assert.ok(other);
     const started = await s.align.start();

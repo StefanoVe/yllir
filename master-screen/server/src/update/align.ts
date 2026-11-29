@@ -122,18 +122,41 @@ export class AlignService {
     }
     this.open.delete(turn.id);
     this.cache = null;
-    if (this.open.size === 0) void this.settle(turn.state);
+    if (this.open.size === 0) void this.settle(turn.state, turn.id);
   }
 
   /** Decides the state when the alignment turns have ended. */
-  private async settle(outcome: Turn['state']): Promise<void> {
+  private async settle(outcome: Turn['state'], turnId: string): Promise<void> {
     const needed = await this.needed(true).catch((err: unknown) => {
       this.deps.log(`alignment check failed: ${errorText(err)}`);
       return true; // unknown means not aligned yet
     });
     if (this.open.size > 0) return; // a new turn of the alignment started while the check ran
     if (!needed) this.phase = 'done';
-    else this.phase = outcome === 'done' ? 'waiting-answer' : 'failed';
+    else if (outcome !== 'done') this.phase = 'failed';
+    else if (this.answeredBy(turnId) === false) {
+      // The turn ended without an agent message: there is no question to answer, so it is a failure.
+      this.deps.log(`alignment turn ${turnId} ended without an agent message`);
+      this.phase = 'failed';
+    } else this.phase = 'waiting-answer';
+  }
+
+  /**
+   * True when the last message of the alignment conversation is the agent's answer of this turn.
+   * False when it is not, null when the chat store cannot be read (the caller keeps the old behavior).
+   */
+  private answeredBy(turnId: string): boolean | null {
+    if (this.conversationId === null) return null;
+    try {
+      const store = this.deps.chat()?.store;
+      if (!store) return null;
+      const messages = store.messages(this.conversationId);
+      const last = messages[messages.length - 1];
+      return last !== undefined && last.role === 'agent' && last.turnId === turnId;
+    } catch (err) {
+      this.deps.log(`alignment messages could not be read: ${errorText(err)}`);
+      return null;
+    }
   }
 
   private needed(fresh = false): Promise<boolean> {
