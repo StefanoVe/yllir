@@ -832,6 +832,67 @@ test("board_place con musica senza trackId indica board_move", async () => {
   await h.close();
 });
 
+test("board_place: una carta musica con trackId e path dice di tenere solo trackId, senza indicare board_move", async () => {
+  const h = await setup(new Map());
+  h.tracks.set("track-1", { id: "track-1", title: "BGM Grafreitur" } as never);
+  const result = h.json(
+    await h.call("board_place", {
+      cards: [{ kind: "music", trackId: "track-1", path: "Music/bgm.md", reason: "r" }],
+    }),
+  );
+  expect(result[0].error).toContain("solo trackId");
+  expect(result[0].error).toContain("path");
+  expect(result[0].error).not.toContain("board_move");
+  expect((await h.store.get(h.session.id)).state.board.modules).toHaveLength(0);
+  await h.close();
+});
+
+test("board_place: una nota con path dice di tenere solo text", async () => {
+  const h = await setup(new Map());
+  const result = h.json(
+    await h.call("board_place", {
+      cards: [{ kind: "note", text: "Porta chiusa", path: "NPCs/Ada.md", reason: "r" }],
+    }),
+  );
+  expect(result[0].error).toContain("solo text");
+  expect(result[0].error).toContain("path");
+  expect((await h.store.get(h.session.id)).state.board.modules).toHaveLength(0);
+  await h.close();
+});
+
+test("board_frame con cards che non sono carte della scrivania non lascia riquadri vuoti e indica board_place", async () => {
+  const h = await setup(new Map());
+  const result = await h.call("board_frame", { title: "Ramo", cards: ["track-1"] });
+  expect(result.isError).toBe(true);
+  const text = result.content[0]!.text;
+  expect(text).toContain("board_place");
+  expect(text).toContain("track-1");
+  expect((await h.store.get(h.session.id)).state.board.frames).toHaveLength(0);
+  await h.close();
+});
+
+test("get_board compact: solo id, tipo, titolo, provenienza e riquadri, senza coordinate né registro", async () => {
+  const h = await setup(new Map());
+  await h.call("board_place", {
+    cards: [{ kind: "note", text: "Dettaglio", reason: "r" }],
+  });
+  const board = h.json(await h.call("get_board", { compact: true }));
+  expect(board.cards).toHaveLength(1);
+  expect(board.cards[0].source).toBe("nota");
+  expect(board.cards[0].title).toBeString();
+  expect(board.cards[0]).not.toHaveProperty("x");
+  expect(board.cards[0]).not.toHaveProperty("y");
+  expect(board).not.toHaveProperty("ledger");
+  expect(board).not.toHaveProperty("party");
+  expect(board).not.toHaveProperty("links");
+  expect(board.frames).toEqual([]);
+  expect(board.overlaps).toEqual([]);
+  // The default output is unchanged: it still carries the ledger.
+  const full = h.json(await h.call("get_board", {}));
+  expect(full).toHaveProperty("ledger");
+  await h.close();
+});
+
 test("get_board riporta la provenienza di ogni carta", async () => {
   const h = await setup(new Map());
   await h.call("board_place", {

@@ -116,7 +116,7 @@ const fieldDescriptions: Record<string, string> = {
   phase: "Fase dichiarata del partecipante.",
   conditions: "Condizioni dichiarate dal master.",
   cards:
-    "Per board_place: voci delle carte da mostrare (1–40), ciascuna con kind, path ed eventualmente anchor, trackId per la musica, text per le note, e facoltativi frame, newFrame, near, side, index, x, y, w, h, pinned, color e reason. Per board_frame: ID delle carte da inserire nel riquadro.",
+    "Per board_place: voci delle carte da mostrare (1–40), ciascuna con kind, path ed eventualmente anchor, trackId per la musica, text per le note, e facoltativi frame, newFrame, near, side, index, x, y, w, h, pinned, color e reason. Per board_frame: ID delle carte già sulla scrivania (non ID di tracce) da inserire nel riquadro.",
   frame:
     "ID del riquadro: quello che contiene la carta (board_place, board_move: null per toglierla da ogni riquadro), oppure quello da riordinare (board_reorder) o da rinominare o ricolorare (board_frame con id). In board_place puoi indicare «@f1», «@f2»… per un riquadro creato con newFrame nella stessa chiamata.",
   newFrame:
@@ -151,6 +151,8 @@ const fieldDescriptions: Record<string, string> = {
   duration: "Id della durata, dalla riga DURATIONS del digest, facoltativo.",
   rounds: "Numero di round, solo con durata rounds.",
   remove: "Se true, toglie la condizione invece di aggiungerla.",
+  compact:
+    "Se true, panoramica breve: solo id, tipo, titolo e provenienza delle carte, riquadri con le loro carte e sovrapposizioni.",
 };
 function describeInputFields<S extends z.ZodObject<z.ZodRawShape>>(
   schema: S,
@@ -502,6 +504,8 @@ const linkAction = (link: LinkInput): CockpitAction => ({
 
 const errorText = (value: unknown) =>
   value instanceof Error ? value.message : String(value);
+/** True for the 404 errors of the actions («Carta o riquadro non trovato», «Elemento non trovato»…). */
+const isNotFound = (value: unknown) => errorText(value).includes("non trovato");
 /** Appended to board_place errors: cards already on the board are moved, not re-placed. */
 const MOVE_HINT =
   " Per spostare o raggruppare carte già sulla plancia usa board_move (o board_frame con cards) con i loro id.";
@@ -551,6 +555,24 @@ function docRef(source: SourceRef): ModuleRef {
   };
 }
 
+/**
+ * A placement item whose reference does not fit its kind. Its message says what the
+ * kind wants, so the hint to move cards already on the board does not apply to it.
+ */
+class PlaceFormatError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PlaceFormatError";
+  }
+}
+
+/** Names of the reference fields that the item sets, in the order of the schema. */
+function setFieldsOf(item: PlaceItem, fields: (keyof PlaceItem)[]): string {
+  return fields
+    .filter((field) => item[field] !== undefined)
+    .join(", ");
+}
+
 /** Resolves a card for a placement item, validating its reference against its kind. */
 function refOf(
   deps: CockpitToolsDeps,
@@ -559,50 +581,51 @@ function refOf(
 ): ModuleRef {
   const accepted = ACCEPTED_KINDS[kind];
   if (accepted) {
+    const extra = setFieldsOf(item, ["trackId", "text"]);
+    if (extra)
+      throw new PlaceFormatError(
+        `Il tipo ${kind} vuole path (e facoltativamente anchor): togli ${extra}.`,
+      );
     if (!item.path) throw new Error("Il modulo richiede path");
-    if (item.trackId !== undefined || item.text !== undefined)
-      throw new Error("Riferimento non coerente con il tipo di modulo");
     const path = item.path;
     if (!accepted.includes(deps.categories.kindOf(path)))
-      throw new Error(
+      throw new PlaceFormatError(
         `Il tipo ${kind} richiede un documento di tipo ${accepted.join(" o ")}: per ${path} usa il tipo corrispondente alla sua cartella.`,
       );
-    const source = sourceExists(deps, {
+    const source = sourceOrFormatError(deps, {
       path,
       ...(item.anchor ? { anchor: item.anchor } : {}),
     });
     return docRef(source);
   }
   if (kind === "map" || kind === "battlemap") {
+    const extra = setFieldsOf(item, ["anchor", "trackId", "text"]);
+    if (extra)
+      throw new PlaceFormatError(
+        `Il tipo ${kind} vuole solo path (il percorso restituito da find_images): togli ${extra}.`,
+      );
     if (!item.path) throw new Error("Il modulo mappa richiede path");
-    if (
-      item.anchor !== undefined ||
-      item.trackId !== undefined ||
-      item.text !== undefined
-    )
-      throw new Error("Riferimento non coerente con il tipo di modulo");
     const asset = deps.maps().find((map) => map.path === item.path);
     if (asset) {
-      if (
-        (kind === "map" && asset.category !== "Mappa") ||
-        (kind === "battlemap" && asset.category !== "Battlemap")
-      )
-        throw new Error("Riferimento non coerente con il tipo di modulo");
+      const wanted = asset.category === "Battlemap" ? "battlemap" : "map";
+      if (kind !== wanted)
+        throw new PlaceFormatError(
+          `${asset.path} è della categoria ${asset.category}: per questa immagine il tipo deve essere ${wanted}, non ${kind}.`,
+        );
       return { type: "asset", path: asset.path };
     }
     // Any other archive image (portrait, illustration, item card) is an asset too.
     const images = imagesOf(deps);
     if (images.some((image) => image.path === item.path))
       return { type: "asset", path: item.path };
-    throw new Error(unavailableImage(item.path, images));
+    throw new PlaceFormatError(unavailableImage(item.path, images));
   }
   if (kind === "music") {
-    if (
-      item.path !== undefined ||
-      item.anchor !== undefined ||
-      item.text !== undefined
-    )
-      throw new Error("Riferimento non coerente con il tipo di modulo");
+    const extra = setFieldsOf(item, ["path", "anchor", "text"]);
+    if (extra)
+      throw new PlaceFormatError(
+        `Una carta musica vuole solo trackId (l'ID restituito da search_music): togli ${extra}.`,
+      );
     if (!item.trackId) throw new Error("Il modulo musica richiede trackId");
     const title = deps.tracks.get(item.trackId)?.title;
     return {
@@ -611,15 +634,24 @@ function refOf(
       ...(title ? { title } : {}),
     };
   }
-  if (
-    item.path !== undefined ||
-    item.anchor !== undefined ||
-    item.trackId !== undefined
-  )
-    throw new Error("Riferimento non coerente con il tipo di modulo");
+  const extra = setFieldsOf(item, ["path", "anchor", "trackId"]);
+  if (extra)
+    throw new PlaceFormatError(`Una nota vuole solo text: togli ${extra}.`);
   if (typeof item.text !== "string")
     throw new Error("Il modulo nota richiede text");
   return { type: "note", text: item.text };
+}
+
+/** sourceExists whose "not found" error is a reference error of the item. */
+function sourceOrFormatError(
+  deps: CockpitToolsDeps,
+  value: SourceRef,
+): SourceRef {
+  try {
+    return sourceExists(deps, value);
+  } catch (e) {
+    throw new PlaceFormatError(errorText(e));
+  }
 }
 
 /** Archive images known to the cockpit. */
@@ -1208,7 +1240,11 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
             }
             batch.cards.push(created ? { ...shown, frameId: created } : shown);
           } catch (e) {
-            batch.cards.push({ error: errorText(e) + MOVE_HINT });
+            // A reference that does not fit its kind names the fields to drop: the move hint would only mislead.
+            batch.cards.push({
+              error:
+                errorText(e) + (e instanceof PlaceFormatError ? "" : MOVE_HINT),
+            });
           }
         }
         return batch.cards;
@@ -1386,7 +1422,7 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
   tools.push(
     tool(
       "board_frame",
-      "Usalo per creare un riquadro che raggruppa carte, per esempio una scena o un luogo, oppure, con id, per rinominare o ricolorare un riquadro esistente (title e/o color; il titolo è obbligatorio solo per creare). Con color: null, con id, il riquadro torna senza colore. Creando: con near e side lo mette su un lato di una carta o di un riquadro; con x, y, w e h lo posiziona esattamente; con cards ci mette subito le carte indicate (anche già sulla plancia); con after e before collega il riquadro in sequenza: after sono le carte o i riquadri che lo precedono, before quelli che lo seguono; «il gruppo X tra A e B» si fa in una sola chiamata. Con id cards, after e before funzionano allo stesso modo. Per spostare un riquadro esistente usa board_position. Nulla viene riordinato automaticamente: le carte restano accanto a ciò a cui si riferiscono o nel loro riquadro. Se un riquadro appare affollato usa board_reorder per l'ordine delle carte o board_arrange con frame. Restituisce id e titolo del riquadro.",
+      "Usalo per creare un riquadro che raggruppa carte, per esempio una scena o un luogo, oppure, con id, per rinominare o ricolorare un riquadro esistente (title e/o color; il titolo è obbligatorio solo per creare). Con color: null, con id, il riquadro torna senza colore. Creando: con near e side lo mette su un lato di una carta o di un riquadro; con x, y, w e h lo posiziona esattamente; con cards ci mette subito le carte indicate, che devono essere ID di carte già sulla scrivania (non ID di tracce musicali: per quelle usa board_place); con after e before collega il riquadro in sequenza: after sono le carte o i riquadri che lo precedono, before quelli che lo seguono; «il gruppo X tra A e B» si fa in una sola chiamata. Con id cards, after e before funzionano allo stesso modo. Per spostare un riquadro esistente usa board_position. Nulla viene riordinato automaticamente: le carte restano accanto a ciò a cui si riferiscono o nel loro riquadro. Se un riquadro appare affollato usa board_reorder per l'ordine delle carte o board_arrange con frame. Restituisce id e titolo del riquadro.",
       z
         .object({
           id: z.string().min(1).max(200).optional(),
@@ -1450,7 +1486,9 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
         }
         const frame = { id: frameId };
         const errors: string[] = [];
-        for (const id of (args.cards as string[] | undefined) ?? []) {
+        const cardIds = (args.cards as string[] | undefined) ?? [];
+        let cardsFailed = 0;
+        for (const id of cardIds) {
           try {
             await apply(
               deps,
@@ -1458,8 +1496,24 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
               context,
             );
           } catch (e) {
-            errors.push(`${id}: ${errorText(e)}`);
+            cardsFailed += 1;
+            errors.push(
+              isNotFound(e)
+                ? `${id}: non è l'ID di una carta sulla scrivania. Per mettere una traccia o una nota sulla scrivania usa board_place con frame (kind music + trackId, kind note + text); gli ID delle carte sono quelli restituiti da board_place o da get_board.`
+                : `${id}: ${errorText(e)}`,
+            );
           }
+        }
+        if (args.id === undefined && cardIds.length > 0 && cardsFailed === cardIds.length) {
+          // Nothing went in: the riquadro just created would stay empty, so it goes.
+          await apply(
+            deps,
+            { type: "frame.remove", id: frame.id, withCards: false },
+            context,
+          ).catch(() => {});
+          throw new Error(
+            `Nessuna carta è entrata nel riquadro «${String(args.title)}», che non è stato creato.\n${errors.join("\n")}`,
+          );
         }
         const links: CockpitAction[] = [
           ...((args.after as string[] | undefined) ?? []).map(
@@ -1764,13 +1818,34 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
   tools.push(
     tool(
       "get_board",
-      "Usalo prima di posizionare o riordinare carte, per leggere il layout reale: per ogni riquadro il colore, le carte in ordine di posto (cardIds) e il primo posto libero (free); in cima, le coppie di elementi che si sovrappongono (overlaps). Di solito il digest basta; usalo dopo molte modifiche nello stesso turno per controllare lo stato aggiornato, o per trovare id e provenienza (source: percorso, mappa, trackId o nota) di una carta. Restituisce posizione, gruppo, carte e riquadri (con x, y, w, h sulla scrivania e il colore), collegamenti, evidenza, registro e combattimento.",
-      z.object({}).strict(),
-      async (_args, context) => {
+      "Usalo prima di posizionare o riordinare carte, per leggere il layout reale: per ogni riquadro il colore, le carte in ordine di posto (cardIds) e il primo posto libero (free); in cima, le coppie di elementi che si sovrappongono (overlaps). Di solito il digest basta; usalo dopo molte modifiche nello stesso turno per controllare lo stato aggiornato, o per trovare id e provenienza (source: percorso, mappa, trackId o nota) di una carta. Restituisce posizione, gruppo, carte e riquadri (con x, y, w, h sulla scrivania e il colore), collegamenti, evidenza, registro e combattimento. Con compact: true restituisce solo una panoramica breve, con gli id, il tipo, il titolo e la provenienza delle carte, i riquadri con le loro carte e le sovrapposizioni: senza coordinate, gruppo, collegamenti, registro e combattimento.",
+      z.object({ compact: z.boolean().optional() }).strict(),
+      async (args, context) => {
         const { state } = await deps.live.hydrate(
           await deps.store.get(context.sessionId),
         );
         const board = state.board;
+        const cardIdsOf = (frameId: string) =>
+          board.modules
+            .filter((module) => module.frameId === frameId)
+            .sort((a, b) => a.y - b.y || a.x - b.x)
+            .map((module) => module.id);
+        if (args.compact === true)
+          return {
+            cards: board.modules.map((module) => ({
+              id: module.id,
+              kind: module.kind,
+              title: deps.resolve(module).title,
+              source: sourceOf(module.ref),
+              ...(module.frameId ? { frameId: module.frameId } : {}),
+            })),
+            frames: board.frames.map((frame) => ({
+              id: frame.id,
+              title: frame.title,
+              cardIds: cardIdsOf(frame.id),
+            })),
+            overlaps: overlaps(board),
+          };
         return {
           position: state.position,
           party: state.party,
