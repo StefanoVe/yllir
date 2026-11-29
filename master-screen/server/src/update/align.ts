@@ -8,7 +8,7 @@ import type { ChatService } from '../chat/index.js';
 import { campaignLanguage, TEXTS as CHAT_TEXTS, type Lang } from '../chat/text.js';
 import type { Ctx } from '../context.js';
 import { runAlignCheck } from './align-check.js';
-import { ALIGN_MODEL, ALIGN_PROMPT, ALIGN_TEXTS } from './align-text.js';
+import { ALIGN_MODEL, ALIGN_PROMPT, ALIGN_TEXTS, QUESTION_MARKER } from './align-text.js';
 
 /** How long a 'needed' or 'none' answer of the framework check is kept while nothing runs. */
 export const ALIGN_CACHE_MS = 30_000;
@@ -132,9 +132,13 @@ export class AlignService {
       return true; // unknown means not aligned yet
     });
     if (this.open.size > 0) return; // a new turn of the alignment started while the check ran
-    if (!needed) this.phase = 'done';
+    const answer = this.lastAgentMessage(turnId);
+    if (outcome === 'done' && typeof answer === 'string' && answer.includes(QUESTION_MARKER)) {
+      // The assistant asked the master a question: the master answers, whatever the framework check says.
+      this.phase = 'waiting-answer';
+    } else if (!needed) this.phase = 'done';
     else if (outcome !== 'done') this.phase = 'failed';
-    else if (this.answeredBy(turnId) === false) {
+    else if (answer === false) {
       // The turn ended without an agent message: there is no question to answer, so it is a failure.
       this.deps.log(`alignment turn ${turnId} ended without an agent message`);
       this.phase = 'failed';
@@ -142,17 +146,17 @@ export class AlignService {
   }
 
   /**
-   * True when the last message of the alignment conversation is the agent's answer of this turn.
-   * False when it is not, null when the chat store cannot be read (the caller keeps the old behavior).
+   * The text of the last message of the alignment conversation when that message is the agent's answer of this
+   * turn. False when it is not, null when the chat store cannot be read (the caller keeps the old behavior).
    */
-  private answeredBy(turnId: string): boolean | null {
+  private lastAgentMessage(turnId: string): string | false | null {
     if (this.conversationId === null) return null;
     try {
       const store = this.deps.chat()?.store;
       if (!store) return null;
       const messages = store.messages(this.conversationId);
       const last = messages[messages.length - 1];
-      return last !== undefined && last.role === 'agent' && last.turnId === turnId;
+      return last !== undefined && last.role === 'agent' && last.turnId === turnId ? last.text : false;
     } catch (err) {
       this.deps.log(`alignment messages could not be read: ${errorText(err)}`);
       return null;

@@ -129,6 +129,26 @@ describe('alignment run', () => {
     assert.equal(last?.text, 'Which way?');
   });
 
+  it('waits for the master when the question marker ends the last message, even when the framework says aligned', async () => {
+    const s = setup([{ type: 'delta', text: 'Which way?\n<!--yllir-question-->' }, { type: 'done' }]);
+    const started = await s.align.start();
+    assert.equal(started.ok, true);
+    s.pending.value = false;
+    const waiting = await until(s.align, 'waiting-answer');
+    assert.equal(waiting.conversationId, s.ctx.chat?.store.currentId());
+    assert.equal(s.align.applyBlocked(), ALIGN_TEXTS.en.alignBusy);
+  });
+
+  it('is done when the framework says aligned and the last message has no question marker', async () => {
+    const s = setup([{ type: 'delta', text: 'Which way?' }, { type: 'done' }]);
+    const started = await s.align.start();
+    assert.equal(started.ok, true);
+    s.pending.value = false;
+    const done = await until(s.align, 'done');
+    assert.equal(done.state, 'done');
+    assert.equal(s.align.busy(), false);
+  });
+
   it('is failed, not waiting for an answer, when the turn ended without an agent message', async () => {
     const s = setup([{ type: 'done' }]);
     const started = await s.align.start();

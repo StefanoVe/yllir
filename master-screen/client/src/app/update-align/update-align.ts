@@ -25,6 +25,14 @@ import { nestSteps, type StepRow } from '../chat/chat-steps';
 /** How often the alignment and its conversation are read while it runs (ms). */
 export const ALIGN_POLL_MS = 1500;
 
+/** The question marker of the assistant. Must match QUESTION_MARKER in server/src/update/align-text.ts. */
+const QUESTION_MARKER = '<!--yllir-question-->';
+
+/** The text of an assistant message without the question marker and the spaces after it. */
+function withoutMarker(text: string): string {
+  return text.split(QUESTION_MARKER).join('').trimEnd();
+}
+
 /** States in which the alignment is still going on: the page polls and the text box waits. */
 export function isAlignLive(status: AlignStatus | null): boolean {
   const state = status?.state;
@@ -78,14 +86,14 @@ export class UpdateAlign implements OnInit {
   );
   /**
    * The messages of the log: the assistant's replies and the master's own replies. The first master message
-   * is the fixed prompt of the alignment, so it is hidden.
+   * is the fixed prompt of the alignment, so it is hidden. The question marker is not shown.
    */
   readonly logMessages = computed<ChatMessage[]>(() => {
     const messages = this.chat()?.messages ?? [];
     const prompt = messages.find((message) => message.role === 'master');
-    return messages.filter(
-      (message) => (message.role === 'agent' || message.role === 'master') && message !== prompt,
-    );
+    return messages
+      .filter((message) => (message.role === 'agent' || message.role === 'master') && message !== prompt)
+      .map((message) => (message.role === 'agent' ? { ...message, text: withoutMarker(message.text) } : message));
   });
   readonly activeTurn = computed<Turn | null>(() => {
     const turn = this.chat()?.turn ?? null;

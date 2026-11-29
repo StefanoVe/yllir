@@ -121,6 +121,18 @@ describe('UpdateAlign', () => {
     expect(text).not.toContain('PROMPT TEXT');
   });
 
+  it('shows an assistant question without the question marker', async () => {
+    api.response = {
+      conversationId: 'c1',
+      messages: [message('m1', 'master', 'PROMPT TEXT'), message('m2', 'agent', 'Which harbour?\n<!--yllir-question-->')],
+      turn: null,
+    };
+    const fixture = await create({ state: 'waiting-answer', conversationId: 'c1' });
+    const agent = el(fixture, 'article.msg.agent') as HTMLElement;
+    expect(agent.textContent).toContain('Which harbour?');
+    expect(agent.innerHTML).not.toContain('yllir-question');
+  });
+
   it('disables the text box while it runs', async () => {
     const fixture = await create({ state: 'running', conversationId: 'c1' });
     expect(textarea(fixture).disabled).toBe(true);

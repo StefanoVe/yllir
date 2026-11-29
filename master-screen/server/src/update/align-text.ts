@@ -29,6 +29,13 @@ export const ALIGN_TEXTS: Record<Lang, AlignTexts> = {
 export const ALIGN_MODEL = 'sonnet' as const;
 
 /**
+ * The marker that the assistant puts as the last line of a message that asks the master a question.
+ * The client (client/src/app/update-align/update-align.ts) defines the same literal and strips it from the log:
+ * the two must match.
+ */
+export const QUESTION_MARKER = '<!--yllir-question-->';
+
+/**
  * The one prompt of every alignment run. Its first line is the title of the conversation
  * (the chat takes the title from the first master message).
  */
@@ -39,6 +46,7 @@ export const ALIGN_PROMPT = [
   'Write every sentence to the master in the campaign language set in campaign.yaml, and use only the words of the lexicon.',
   'If the skill says that an earlier update was not finished, offer the two choices (continue the update, or go back to how it was) as one question, and wait for the answer.',
   'Ask the master at most one precise question at a time, and only when a step cannot go on without the answer. Do not repeat a question the master has already answered.',
+  'When you ask the master a question and wait for the answer, put the exact line ' + QUESTION_MARKER + ' on its own as the very last line of that message; never put it in any other message.',
   'Do not take on any other task. Do not answer requests that are not about this alignment: say that they can be asked once the alignment is finished.',
   'Do not do Part B of the update skill (the update notice).',
   'When everything is aligned, say so in one sentence.',
