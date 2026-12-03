@@ -18,6 +18,9 @@ export const OPENAI_MODELS = [
 ];
 
 const PROVIDER_ID = 'openai';
+const MODELS_ENDPOINT = 'https://api.openai.com/v1/models';
+const MODEL_ID_PATTERN = /^gpt-image-[a-z0-9][a-z0-9.-]*$/;
+const LIST_TIMEOUT_MS = 10000;
 const ENDPOINT = 'https://api.openai.com/v1/images/generations';
 const KEYS_FILE = path.join('.campaign', 'state', 'keys.json');
 const LEGACY_KEYS_ENTRY = 'generate2dmedia';
@@ -63,6 +66,38 @@ export function readOpenaiKey(campaignRoot, env = process.env) {
   return typeof legacy === 'string' && legacy !== '' ? legacy : null;
 }
 
+/**
+ * The image models the account can use right now, newest first, read from the
+ * OpenAI models endpoint (ids gpt-image-*, labelled from OPENAI_MODELS when known).
+ * Falls back to the OPENAI_MODELS list when there is no key, no network or no
+ * image model in the answer. Never throws.
+ */
+export async function listOpenaiModels({ campaignRoot, env = process.env, fetchImpl = fetch, timeoutMs = LIST_TIMEOUT_MS } = {}) {
+  const key = campaignRoot ? readOpenaiKey(campaignRoot, env) : null;
+  if (key === null) return { live: false, models: OPENAI_MODELS };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetchImpl(MODELS_ENDPOINT, {
+      headers: { Authorization: `Bearer ${key}` },
+      signal: controller.signal,
+    });
+    if (!response.ok) return { live: false, models: OPENAI_MODELS };
+    const json = JSON.parse(await response.text());
+    const ids = (Array.isArray(json?.data) ? json.data : [])
+      .map((entry) => entry?.id)
+      .filter((id) => typeof id === 'string' && MODEL_ID_PATTERN.test(id));
+    if (ids.length === 0) return { live: false, models: OPENAI_MODELS };
+    ids.sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
+    const models = ids.map((id) => ({ id, label: OPENAI_MODELS.find((m) => m.id === id)?.label ?? id }));
+    return { live: true, models };
+  } catch {
+    return { live: false, models: OPENAI_MODELS };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** The model the master chose and the probe table stores, or null when none is stored. Never throws. */
 export function readOpenaiModel(campaignRoot) {
   const model = readTable(campaignRoot).providers.openai?.model;
@@ -71,10 +106,10 @@ export function readOpenaiModel(campaignRoot) {
 
 /**
  * Stores the master's model choice in the probe table, keeping every other field of
- * the openai entry. Throws Error('unknown model') when the id is not in OPENAI_MODELS.
+ * the openai entry. Throws Error('unknown model') when the id is neither in OPENAI_MODELS nor shaped like an image model id (gpt-image-*).
  */
 export function setOpenaiModel(campaignRoot, id) {
-  if (!OPENAI_MODELS.some((entry) => entry.id === id)) throw new Error('unknown model');
+  if (!OPENAI_MODELS.some((entry) => entry.id === id) && !MODEL_ID_PATTERN.test(String(id))) throw new Error('unknown model');
   const table = readTable(campaignRoot);
   const current = table.providers.openai;
   const entry = current !== null && typeof current === 'object' && !Array.isArray(current) ? current : {};

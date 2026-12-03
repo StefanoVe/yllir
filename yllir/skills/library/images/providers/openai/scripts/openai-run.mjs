@@ -2,17 +2,17 @@
 // Runs one image job through the OpenAI Images API.
 // Usage: node openai-run.mjs <campaignRoot> <jobDir> [--timeout-seconds <n>] [--model <id>]
 //        node openai-run.mjs <campaignRoot> --set-model <id>
-//        node openai-run.mjs --list-models
+//        node openai-run.mjs --list-models [<campaignRoot>]   (live list when the campaign has a key)
 // Exit codes: 0 image produced, 1 failed, 2 usage error.
 
 import path from 'node:path';
-import { OPENAI_MODELS, runOpenai, setOpenaiModel } from './lib/openai.mjs';
+import { listOpenaiModels, runOpenai, setOpenaiModel } from './lib/openai.mjs';
 import { exitWith, runCli } from '../../../../../../scripts/lib/cli-exit.mjs';
 
 const USAGE =
   'usage: node openai-run.mjs <campaignRoot> <jobDir> [--timeout-seconds <n>] [--model <id>]\n' +
   '       node openai-run.mjs <campaignRoot> --set-model <id>\n' +
-  '       node openai-run.mjs --list-models';
+  '       node openai-run.mjs --list-models [<campaignRoot>]';
 
 const VALUE_OPTIONS = new Set(['--timeout-seconds', '--model', '--set-model']);
 
@@ -52,8 +52,9 @@ function parseArgs(argv) {
 
 async function main() {
   const argv = process.argv.slice(2);
-  if (argv.length === 1 && argv[0] === '--list-models') {
-    process.stdout.write(OPENAI_MODELS.map((entry) => `${entry.id}\t${entry.label}\n`).join(''));
+  if ((argv.length === 1 || argv.length === 2) && argv[0] === '--list-models') {
+    const { models } = await listOpenaiModels({ campaignRoot: argv[1] ? path.resolve(argv[1]) : null });
+    process.stdout.write(models.map((entry) => `${entry.id}\t${entry.label}\n`).join(''));
     exitWith(0);
     return;
   }
@@ -67,7 +68,7 @@ async function main() {
     } catch (err) {
       if (err.message !== 'unknown model') throw err;
       const shown = String(args.setModel).replace(/\s+/g, ' ');
-      process.stdout.write(`result: failed\nerror: unknown-model\nmessage: ${shown} is not in the list; run --list-models\n`);
+      process.stdout.write(`result: failed\nerror: unknown-model\nmessage: ${shown} is not an image model id; run --list-models\n`);
       exitWith(1);
       return;
     }

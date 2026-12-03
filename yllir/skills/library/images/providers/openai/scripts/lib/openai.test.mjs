@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PNG_SIGNATURE } from '../../../../scripts/lib/png-signature.mjs';
-import { OPENAI_MODELS, DEFAULT_MODEL, pickSize, probeOpenai, readOpenaiKey, readOpenaiModel, runOpenai, setOpenaiModel } from './openai.mjs';
+import { OPENAI_MODELS, DEFAULT_MODEL, listOpenaiModels, pickSize, probeOpenai, readOpenaiKey, readOpenaiModel, runOpenai, setOpenaiModel } from './openai.mjs';
 import { readTable, writeTable } from '../../../../scripts/lib/providers.mjs';
 
 const PNG = Buffer.concat([PNG_SIGNATURE, Buffer.from('fake-image-bytes')]);
@@ -280,4 +280,32 @@ test('readOpenaiModel is null without a table, without a model, or with a bad mo
   fs.mkdirSync(path.join(broken, '.campaign', 'state'), { recursive: true });
   fs.writeFileSync(path.join(broken, '.campaign', 'state', 'image-providers.json'), '{ not json');
   assert.equal(readOpenaiModel(broken), null);
+});
+
+test('listOpenaiModels returns the gpt-image ids of the account, newest first, labelled when known', async () => {
+  const root = makeCampaign();
+  const body = JSON.stringify({ data: [{ id: 'gpt-4o' }, { id: 'gpt-image-2.5-flare' }, { id: 'gpt-image-2.6-sunburst' }, { id: 'whisper-1' }] });
+  const { fetchImpl, calls } = fakeFetch(200, body);
+  const out = await listOpenaiModels({ campaignRoot: root, env: { OPENAI_API_KEY: KEY }, fetchImpl });
+  assert.equal(out.live, true);
+  assert.deepEqual(out.models.map((m) => m.id), ['gpt-image-2.6-sunburst', 'gpt-image-2.5-flare']);
+  assert.equal(out.models[1].label, OPENAI_MODELS.find((m) => m.id === 'gpt-image-2.5-flare').label);
+  assert.equal(calls[0].init.headers.Authorization, `Bearer ${KEY}`);
+});
+
+test('listOpenaiModels falls back to the built-in list without a key, on an HTTP error or without image models', async () => {
+  const root = makeCampaign();
+  assert.deepEqual(await listOpenaiModels({ campaignRoot: root, env: {} }), { live: false, models: OPENAI_MODELS });
+  const bad = fakeFetch(500, 'nope');
+  assert.equal((await listOpenaiModels({ campaignRoot: root, env: { OPENAI_API_KEY: KEY }, fetchImpl: bad.fetchImpl })).live, false);
+  const none = fakeFetch(200, JSON.stringify({ data: [{ id: 'gpt-4o' }] }));
+  assert.equal((await listOpenaiModels({ campaignRoot: root, env: { OPENAI_API_KEY: KEY }, fetchImpl: none.fetchImpl })).live, false);
+  const down = async () => { throw new Error('offline'); };
+  assert.equal((await listOpenaiModels({ campaignRoot: root, env: { OPENAI_API_KEY: KEY }, fetchImpl: down })).live, false);
+});
+
+test('setOpenaiModel accepts a gpt-image id that is not in the built-in list', () => {
+  const root = makeCampaign();
+  setOpenaiModel(root, 'gpt-image-2.6-sunburst');
+  assert.equal(readOpenaiModel(root), 'gpt-image-2.6-sunburst');
 });
