@@ -339,7 +339,7 @@ test('openai consent recorded earlier is kept by a new probe', async () => {
 
 test('openai model stored earlier survives a new probe', async () => {
   const root = tempRoot();
-  writeTable(root, { checked: 'old', providers: { openai: { available: true, reason: null, model: 'gpt-image-1.5' } } });
+  writeTable(root, { checked: 'old', providers: { openai: { available: true, reason: null, model: 'gpt-image-2.5-sunburst' } } });
   const table = await probeAll({
     campaignRoot: root,
     photoshop: 'no',
@@ -350,6 +350,6 @@ test('openai model stored earlier survives a new probe', async () => {
     openaiProbe: async () => ({ available: false, reason: 'no-key' }),
   });
   assert.equal(table.providers.openai.available, false);
-  assert.equal(table.providers.openai.model, 'gpt-image-1.5');
-  assert.equal(readTable(root).providers.openai.model, 'gpt-image-1.5');
+  assert.equal(table.providers.openai.model, 'gpt-image-2.5-sunburst');
+  assert.equal(readTable(root).providers.openai.model, 'gpt-image-2.5-sunburst');
 });

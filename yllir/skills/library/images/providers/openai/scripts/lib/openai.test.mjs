@@ -222,19 +222,19 @@ test('a network error gives unavailable and a stalled call gives timeout', async
 
 test('the stored model is used in the request body when no model option is given', async () => {
   const root = makeCampaign();
-  setOpenaiModel(root, 'gpt-image-1-mini');
+  setOpenaiModel(root, 'gpt-image-2.5-flare');
   const { fetchImpl, calls } = fakeFetch(200, okBody());
   const result = await runOpenai({ campaignRoot: root, jobDir: makeJob(), env: { OPENAI_API_KEY: KEY }, fetchImpl });
   assert.equal(result.ok, true);
-  assert.equal(JSON.parse(calls[0].init.body).model, 'gpt-image-1-mini');
+  assert.equal(JSON.parse(calls[0].init.body).model, 'gpt-image-2.5-flare');
 });
 
 test('an explicit model option wins over the stored model', async () => {
   const root = makeCampaign();
-  setOpenaiModel(root, 'gpt-image-1-mini');
+  setOpenaiModel(root, 'gpt-image-2.5-flare');
   const { fetchImpl, calls } = fakeFetch(200, okBody());
-  await runOpenai({ campaignRoot: root, jobDir: makeJob(), env: { OPENAI_API_KEY: KEY }, fetchImpl, model: 'gpt-image-1.5' });
-  assert.equal(JSON.parse(calls[0].init.body).model, 'gpt-image-1.5');
+  await runOpenai({ campaignRoot: root, jobDir: makeJob(), env: { OPENAI_API_KEY: KEY }, fetchImpl, model: 'gpt-image-2.5-sunburst' });
+  assert.equal(JSON.parse(calls[0].init.body).model, 'gpt-image-2.5-sunburst');
 });
 
 test('with nothing stored the default model is used', async () => {
@@ -247,10 +247,10 @@ test('with nothing stored the default model is used', async () => {
 test('setOpenaiModel keeps the consent and the other fields of the openai entry', () => {
   const root = makeCampaign();
   writeTable(root, { checked: 'old', providers: { openai: { available: true, reason: null, consent: true } } });
-  setOpenaiModel(root, 'gpt-image-1.5');
-  assert.deepEqual(readTable(root).providers.openai, { available: true, reason: null, consent: true, model: 'gpt-image-1.5' });
+  setOpenaiModel(root, 'gpt-image-2.5-sunburst');
+  assert.deepEqual(readTable(root).providers.openai, { available: true, reason: null, consent: true, model: 'gpt-image-2.5-sunburst' });
   assert.equal(readTable(root).checked, 'old');
-  assert.equal(readOpenaiModel(root), 'gpt-image-1.5');
+  assert.equal(readOpenaiModel(root), 'gpt-image-2.5-sunburst');
 });
 
 test('setOpenaiModel creates the openai entry and rejects an unknown id without changing the table', () => {

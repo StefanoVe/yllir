@@ -10,12 +10,11 @@ import { PNG_SIGNATURE } from '../../../../scripts/lib/png-signature.mjs';
 import { readTable, writeTable } from '../../../../scripts/lib/providers.mjs';
 
 export const OPENAI_KEY_ENV = 'OPENAI_API_KEY';
-export const DEFAULT_MODEL = 'gpt-image-1';
+export const DEFAULT_MODEL = 'gpt-image-2.5-sunburst';
 /** The image models the master can choose from. The only list of models in the framework. */
 export const OPENAI_MODELS = [
-  { id: 'gpt-image-1.5', label: 'GPT Image 1.5' },
-  { id: 'gpt-image-1', label: 'GPT Image 1' },
-  { id: 'gpt-image-1-mini', label: 'GPT Image 1 mini (cheaper, faster)' },
+  { id: 'gpt-image-2.5-sunburst', label: 'GPT Image 2.5 Sunburst (more detail)' },
+  { id: 'gpt-image-2.5-flare', label: 'GPT Image 2.5 Flare (faster)' },
 ];
 
 const PROVIDER_ID = 'openai';
