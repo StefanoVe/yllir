@@ -157,12 +157,12 @@ The import, plot and system kinds run by default, like entry. `--only world/` wi
 
 ```sh
 node testbench/runners/metrics-report.mjs [--case <substring>] [--json]
-node testbench/runners/regression-gate.mjs [--tolerance 0.34]
+node testbench/runners/regression-gate.mjs [--tolerance 10]
 node testbench/runners/check-core-purity.mjs
 ```
 
 - `metrics-report.mjs` prints one row per case, per model and instruction hash: pass rate, stability, failing checks, time and call overruns, median minutes and cost.
-- `regression-gate.mjs` compares the latest record set of each case and model with the previous one. A drop of more than one run in three (`--tolerance 0.34`) blocks a release (author decision, 2026-11-21). It exits 1 when blocked.
+- `regression-gate.mjs` compares the latest record set (same model, newest instruction hash) of each case with the previous one. It blocks a release when the pass rate drops by more than `--tolerance` percentage points (default 10, approved 2026-12-09; the final value is still open). It exits 1 when blocked and 2 on a usage error.
 - `check-core-purity.mjs` checks that the core of the framework (`yllir/scripts`, `yllir/skills`, `yllir/agents`, `yllir/templates`) names no game system and no fixture world. The terms are in `runners/core-purity.yaml`; justified exceptions are in its `allow` list. The suite runs it first unless `--no-purity` is given.
 
 ## Unit tests
@@ -172,5 +172,7 @@ cd testbench && find runners -name '*.test.mjs' | xargs node --test
 ```
 
 A bare directory fails on Node 24, so the files are listed with `find`.
+
+`migration-chain.test.mjs` runs the whole migration chain on the legacy fixture in one update. The pending guided migrations and their order are derived from the migration registry (guided migrations minus a short `NOT_APPLICABLE` list of those the fixture cannot trigger), so adding a migration needs no hand edit.
 
 These cover the grading helpers, the limits, the suite, the update runner's grading, the world grading (on temporary copies of the fixtures, with synthetic documents written in place of the agent), the judge's reply parser and prompt, and the delegation rewrite (on temporary copies of the plugin). They run offline.

@@ -1,31 +1,32 @@
 #!/usr/bin/env node
 // Blocks a release when a case gets worse than its previous measurement. For each case and model,
 // the latest group of runs (by instructions hash, ordered by its newest run) is compared with the
-// group before it. Author decision: blocked when the pass rate drops by more than one run in three
-// (a drop greater than 0.34), so one unstable run is tolerated. Read-only.
+// group before it. Author decision (2026-12-09): blocked when the pass rate drops by more than
+// 10 percentage points (--tolerance, default 10). The default is approved; the final value is still
+// an open question. It supersedes the earlier 34-point rule of 2026-11-21. Read-only.
 //
-// Usage: node testbench/runners/regression-gate.mjs [--results <dir>] [--tolerance <0..1>]
+// Usage: node testbench/runners/regression-gate.mjs [--results <dir>] [--tolerance <points 0..100>]
 // Exit codes: 0 no case blocked; 1 some case blocked; 2 usage error.
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_RESULTS_DIR, compareText, readResults, summarize } from './lib/results.mjs';
 
-export const TOLERANCE = 0.34;
-// Float noise must not turn an exactly-at-tolerance drop into a block.
+export const DEFAULT_TOLERANCE_POINTS = 10;
+// Float noise must not turn an exactly-at-tolerance drop into a block (in percentage points).
 const EPSILON = 1e-9;
-const USAGE = 'usage: node testbench/runners/regression-gate.mjs [--results <dir>] [--tolerance <0..1>]';
+const USAGE = 'usage: node testbench/runners/regression-gate.mjs [--results <dir>] [--tolerance <points 0..100>]';
 
 class UsageError extends Error {}
 
 /**
  * Compares the latest group of each case and model with the one before it.
  * @param {object[]} groups summary groups, as returned by summarize
- * @param {number} [tolerance] the largest drop of pass rate that is not blocked
+ * @param {number} [tolerancePoints] the largest drop of pass rate, in percentage points, that is not blocked
  * @returns {Array<{ case: string, model: string, current_hash: string, previous_hash: string | null,
  *   current_rate: number, previous_rate: number | null, drop: number | null, status: 'blocked' | 'ok' | 'no-baseline' }>}
  */
-export function compare(groups, tolerance = TOLERANCE) {
+export function compare(groups, tolerancePoints = DEFAULT_TOLERANCE_POINTS) {
   const series = new Map();
   for (const group of groups) {
     const key = `${group.case}\u0000${group.model}`;
@@ -57,19 +58,19 @@ export function compare(groups, tolerance = TOLERANCE) {
       current_rate: current.pass_rate,
       previous_rate: previous.pass_rate,
       drop,
-      status: drop > tolerance + EPSILON ? 'blocked' : 'ok',
+      status: drop * 100 > tolerancePoints + EPSILON ? 'blocked' : 'ok',
     };
   });
 }
 
 /**
  * Reads the command line. Throws UsageError on an unknown argument, a missing value or a
- * tolerance outside 0..1.
+ * tolerance outside 0..100 percentage points.
  * @param {string[]} argv
- * @returns {{ results: string, tolerance: number }}
+ * @returns {{ results: string, tolerance: number }} tolerance in percentage points
  */
 export function parseArgs(argv) {
-  const options = { results: DEFAULT_RESULTS_DIR, tolerance: TOLERANCE };
+  const options = { results: DEFAULT_RESULTS_DIR, tolerance: DEFAULT_TOLERANCE_POINTS };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--results' || arg === '--tolerance') {
@@ -80,8 +81,8 @@ export function parseArgs(argv) {
         options.results = path.resolve(value);
       } else {
         const tolerance = Number(value);
-        if (value.trim() === '' || !Number.isFinite(tolerance) || tolerance < 0 || tolerance > 1) {
-          throw new UsageError('--tolerance must be a number from 0 to 1');
+        if (value.trim() === '' || !Number.isFinite(tolerance) || tolerance < 0 || tolerance > 100) {
+          throw new UsageError('--tolerance must be a number from 0 to 100 (percentage points)');
         }
         options.tolerance = tolerance;
       }

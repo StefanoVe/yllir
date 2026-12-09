@@ -25,22 +25,27 @@ process.env.GIT_CONFIG_NOSYSTEM = '1';
 const FIXTURE = path.join(REPO_ROOT, 'testbench', 'fixtures', 'morvalle-legacy', 'campaign');
 const INSTALLED = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'yllir', '.claude-plugin', 'plugin.json'), 'utf8')).version;
 const OLD = '0.0.1';
-// A campaign from 0.0.1 has every guided migration whose condition holds: the older ones by version
-// (item-knowledge-v1, economy-v1), the content ones by detect (scene-checks-v1, combat-statistics-v1).
-// shortcut-v1 and encounters-v1 (no fight events in the fixture) leave nothing pending. links-review-v1,
-// plot-flowchart-v1 and prose-style-v1 are guided too, so they stay pending on a 0.0.1 campaign.
-// public-knowledge-v1 is a content migration by detect (sheets whose public part still shows secrets).
-const PENDING = [
-  'category-first-geography-v1', 'item-descriptions-v1', 'item-knowledge-v1', 'statistics-tables-v1',
-  'scene-checks-v1', 'combat-statistics-v1', 'economy-v1', 'links-review-v1', 'plot-flowchart-v1', 'prose-style-v1',
-  'public-knowledge-v1',
-];
+// PENDING is derived from the registry: a guided migration (one with a guided part) stays pending after
+// an update, unless it is listed in NOT_APPLICABLE. So a new guided migration is pending here without
+// any hand edit. The result keeps the registry order.
+// The fixture has no content that triggers these two guided migrations, so they leave nothing pending.
+const NOT_APPLICABLE = ['encounters-v1', 'place-kinds-v1']; // no fight events in the fixture; no places of the kinds they look for
+// The migration objects in the order of the registry.
+const MIGRATIONS = loadRegistry().migrations;
+const PENDING = MIGRATIONS
+  .filter((migration) => migration.guided !== null && !NOT_APPLICABLE.includes(migration.id))
+  .map((migration) => migration.id);
 // The migration ids in the order of the registry.
-const ORDER = loadRegistry().migrations.map((migration) => migration.id);
+const ORDER = MIGRATIONS.map((migration) => migration.id);
 
-test('every pending migration exists in the registry', () => {
+test('the pending list is derived from the registry', () => {
   assert.deepEqual(loadRegistry().errors, []);
-  for (const id of PENDING) assert.ok(ORDER.includes(id), `${id} is not in the registry`);
+  for (const id of NOT_APPLICABLE) {
+    const migration = MIGRATIONS.find((m) => m.id === id);
+    assert.ok(migration, `${id} is not in the registry`);
+    assert.notEqual(migration.guided, null, `${id} has no guided part`);
+  }
+  assert.ok(PENDING.length > 0, 'no pending migration derived from the registry');
 });
 
 const tempDirs = [];
