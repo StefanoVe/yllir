@@ -9,6 +9,7 @@ import {
   isCharacterSubject,
   resolveLinkedSheet,
 } from './scene-characters.mjs';
+import { buildWorldIndex } from '../world-graph.mjs';
 
 const CAMPAIGN = [
   'name: Test',
@@ -156,6 +157,30 @@ test('an npc template sheet counts, and so does kind character', (t) => {
 test('sceneCharactersFromText reads the given text instead of the file', (t) => {
   const root = makeCampaign(t, { [BOB]: character('bob') });
   const text = scene(`[Bob](${BOB_LINK})`);
+  assert.deepEqual(sceneCharactersFromText(root, SCENE, text), ['bob']);
+});
+
+test('a prebuilt index gives the same ids as the index built from disk', (t) => {
+  const root = makeCampaign(t, {
+    [BOB]: character('bob'),
+    [ANNA]: character('anna'),
+    [SCENE]: scene(`[Anna](${ANNA_LINK}) e [Bob](${BOB_LINK}).`),
+  });
+  const text = scene(`[Anna](${ANNA_LINK}) e [Bob](${BOB_LINK}).`);
+  const index = buildWorldIndex(root);
+  assert.deepEqual(sceneCharactersFromText(root, SCENE, text), ['anna', 'bob']);
+  assert.deepEqual(sceneCharactersFromText(root, SCENE, text, { index }), ['anna', 'bob']);
+  assert.deepEqual(sceneCharacters(root, SCENE, { index }), ['anna', 'bob']);
+});
+
+test('a prebuilt index is used as given, not the disk', (t) => {
+  const root = makeCampaign(t, { [BOB]: character('bob') });
+  const text = scene(`[Bob](${BOB_LINK})`);
+  // The disk says the sheet is 'bob'; the given index renames it, so the result follows the index.
+  const renamed = { subjects: [{ id: 'bob-rinominato', kind: 'character', file: BOB }] };
+  assert.deepEqual(sceneCharactersFromText(root, SCENE, text, { index: renamed }), ['bob-rinominato']);
+  // An index that does not list the character gives no id, even though the sheet exists on disk.
+  assert.deepEqual(sceneCharactersFromText(root, SCENE, text, { index: { subjects: [] } }), []);
   assert.deepEqual(sceneCharactersFromText(root, SCENE, text), ['bob']);
 });
 

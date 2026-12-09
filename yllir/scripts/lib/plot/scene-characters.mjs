@@ -19,7 +19,9 @@ const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
  * order of first appearance.
  * @param {string} root absolute path to the campaign folder
  * @param {string} sceneFile campaign-relative path of the scene or event file
- * @param {{ includeMaster?: boolean }} [opts] includeMaster counts the links of the master-only block
+ * @param {{ includeMaster?: boolean, index?: { subjects: object[] } }} [opts] includeMaster counts the
+ *   links of the master-only block; index is a prebuilt buildWorldIndex(root) result, used instead of
+ *   building the index again
  * @returns {string[]} character ids; [] when the file is unreadable or the index is broken
  */
 export function sceneCharacters(root, sceneFile, opts = {}) {
@@ -33,7 +35,9 @@ export function sceneCharacters(root, sceneFile, opts = {}) {
  * @param {string} root absolute path to the campaign folder
  * @param {string} sceneFile campaign-relative path of the scene or event file (base of its relative links)
  * @param {string} text full content of the file
- * @param {{ includeMaster?: boolean }} [opts]
+ * @param {{ includeMaster?: boolean, index?: { subjects: object[] } }} [opts] index is a prebuilt
+ *   buildWorldIndex(root) result: when given it is used as is, so a caller that reads many files
+ *   builds the index once. Without it, the index is built from disk on each call.
  * @returns {string[]}
  */
 export function sceneCharactersFromText(root, sceneFile, text, opts = {}) {
@@ -52,7 +56,7 @@ export function sceneCharactersFromText(root, sceneFile, text, opts = {}) {
   }
   if (linkedSheets.length === 0) return [];
 
-  const subjectBySheet = characterSubjectsBySheet(root);
+  const subjectBySheet = characterSubjectsBySheet(root, opts?.index);
   const ids = [];
   for (const sheet of linkedSheets) {
     const subject = subjectBySheet.get(sheet);
@@ -102,16 +106,21 @@ export function resolveLinkedSheet(root, fromFile, target) {
 
 /**
  * Character subjects of the campaign keyed by the canonical path of their sheet.
- * Built once per call; a broken index gives an empty map.
+ * Uses the prebuilt index when one with a subjects array is given, otherwise builds it once per
+ * call; a broken index gives an empty map.
+ * @param {string} root absolute path to the campaign folder
+ * @param {{ subjects: object[] }} [prebuilt] a buildWorldIndex(root) result
  * @returns {Map<string, { id: string }>}
  */
-function characterSubjectsBySheet(root) {
+function characterSubjectsBySheet(root, prebuilt) {
   const bySheet = new Map();
-  let index;
-  try {
-    index = buildWorldIndex(root);
-  } catch {
-    return bySheet;
+  let index = prebuilt;
+  if (!Array.isArray(prebuilt?.subjects)) {
+    try {
+      index = buildWorldIndex(root);
+    } catch {
+      return bySheet;
+    }
   }
   const subjects = Array.isArray(index?.subjects) ? index.subjects : [];
   for (const subject of subjects) {

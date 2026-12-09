@@ -13,10 +13,7 @@ import { buildWorldIndex } from '../world-graph.mjs';
 import { readStructure, listCanonicalSheets, canonicalInternalPath, compareStrings } from '../subjects.mjs';
 import { parseFrontmatter } from '../frontmatter.mjs';
 import { analyzeMarkdown } from '../zones.mjs';
-
-// Templates of character sheets (in addition to kind: character).
-const CHARACTER_TEMPLATES = new Set(['npc', 'vendor', 'enemy', 'creature']);
-const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+import { isCharacterSubject, resolveLinkedSheet } from './scene-characters.mjs';
 
 /**
  * Plot nodes that can never become ready. A played node is never listed.
@@ -36,7 +33,7 @@ export function unreachableNodes(root) {
   const sessionNodes = [];
   const eventNodes = [];
   for (const s of sessions) {
-    sessionNodes.push({ id: String(s.id), file: s.file, deps: s.depends_on, played: s.played === true });
+    sessionNodes.push({ id: String(s.id), file: s.file, deps: prerequisitesOf(s), played: s.played === true });
     for (const e of Array.isArray(s.events) ? s.events : []) {
       eventNodes.push({ id: String(e.id), file: e.file, deps: e.depends_on, played: s.played === true });
     }
@@ -153,7 +150,7 @@ export function forgottenCharacters(root) {
 
   const out = [];
   for (const subject of subjects) {
-    if (!isCharacter(root, subject)) continue;
+    if (!isCharacterSubject(root, subject)) continue;
     const sheet = canonicalInternalPath(root, subject.file);
     if (referencedIds.has(subject.id) || linkedFiles.has(sheet)) continue;
     out.push({
@@ -164,15 +161,6 @@ export function forgottenCharacters(root) {
     });
   }
   return out.sort((a, b) => compareStrings(a.id, b.id));
-}
-
-/** True for kind character, or for a character template in the metadata of the sheet. */
-function isCharacter(root, subject) {
-  if (subject.kind === 'character') return true;
-  const text = readText(root, subject.file);
-  if (text === null) return false;
-  const { data } = parseFrontmatter(text);
-  return data !== null && typeof data === 'object' && CHARACTER_TEMPLATES.has(data.template);
 }
 
 /** Adds the ids and the linked sheets of one plot or chronicle file. */
@@ -195,27 +183,10 @@ function collectReferences(root, file, ids, linked) {
   for (const line of zones.lines) {
     for (const span of Array.isArray(line.spans) ? line.spans : []) {
       if (span.kind !== 'link' || typeof span.target !== 'string') continue;
-      const target = linkedSheet(root, file, span.target);
+      const target = resolveLinkedSheet(root, file, span.target);
       if (target !== null) linked.add(target);
     }
   }
-}
-
-/** Campaign-relative path a link target points to, or null when it is not a campaign file. */
-function linkedSheet(root, file, target) {
-  if (SCHEME.test(target) || target.startsWith('/')) return null;
-  const hash = target.indexOf('#');
-  const rawPath = hash < 0 ? target : target.slice(0, hash);
-  let decoded;
-  try {
-    decoded = decodeURIComponent(rawPath);
-  } catch {
-    return null;
-  }
-  if (decoded === '') return null;
-  const rel = path.posix.normalize(path.posix.join(path.posix.dirname(file), decoded));
-  if (rel === '..' || rel.startsWith('../') || path.isAbsolute(rel)) return null;
-  return canonicalInternalPath(root, rel);
 }
 
 /** Canonical sheets of a folder; an unreadable folder gives []. */
@@ -234,6 +205,17 @@ function readText(root, rel) {
   } catch {
     return null;
   }
+}
+
+/**
+ * Effective prerequisites of a session: plotMap's list when it is given, otherwise its own
+ * depends_on followed by the depends_on of its group (the same merge plotMap makes).
+ */
+function prerequisitesOf(s) {
+  if (Array.isArray(s.prerequisites)) return s.prerequisites;
+  const own = Array.isArray(s.depends_on) ? s.depends_on : [];
+  const group = Array.isArray(s.group_depends_on) ? s.group_depends_on : [];
+  return [...own, ...group];
 }
 
 /** Unique dependency ids as strings, in declared order. */

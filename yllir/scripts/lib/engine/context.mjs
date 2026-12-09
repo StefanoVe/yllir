@@ -57,7 +57,7 @@ export function buildContext(root, { subjects = [], place = null, session = null
         .filter((subject) => subject.categoryType === 'plot' && (subject.file === sessionDoc.file || subject.file.startsWith(prefix)))
         .sort((a, b) => compareStrings(a.file, b.file));
       for (const doc of tree) {
-        for (const id of plotIds(root, doc.file, readText(root, doc.file, textCache))) addFocus(id);
+        for (const id of plotIds(root, doc.file, readText(root, doc.file, textCache), index)) addFocus(id);
       }
       sessionOut = {
         id: session,
@@ -221,12 +221,13 @@ function openThreadsOf(root, subjects, textCache) {
  * Ids named by a plot document, in any order: the characters linked from its body (derived,
  * never read from a field), and the items, location and appearances of its frontmatter.
  * The pack is read by the canon writers, so the master-only block counts too.
+ * @param {object} index the buildWorldIndex(root) result already built for this pack
  */
-function plotIds(root, file, text) {
+function plotIds(root, file, text, index) {
   if (text === null) return [];
   const { data } = parseFrontmatter(text);
   if (data === null) return [];
-  const ids = sceneCharactersFromText(root, file, text, { includeMaster: true });
+  const ids = sceneCharactersFromText(root, file, text, { includeMaster: true, index });
   for (const key of ['items', 'location']) ids.push(...listOf(data[key]));
   if (Array.isArray(data.appearances)) {
     for (const item of data.appearances) {

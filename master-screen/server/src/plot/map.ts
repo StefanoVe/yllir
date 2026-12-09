@@ -1,7 +1,7 @@
 // Maps the result of the framework's plot-map (plotMap(root)) to PlotResponse.
 // Node ids: "session:<session id>" and "scene:<event id>"; a scene's `session` is the node id
-// of its session. Edges: 'depends' from a prerequisite to what depends on it (declared
-// depends_on only, unknown ids dropped); 'order' from each item to the next one of the same
+// of its session. Edges: 'depends' from a prerequisite to what depends on it (a session's
+// prerequisites: its own depends_on and its group's, unknown ids dropped); 'order' from each item to the next one of the same
 // list (sessions of one arc, scenes of one session) when the two have no declared dependency
 // between them. Only paths, titles, ids and statuses leave here: never a document body.
 // GET /api/plot is built by toPlotFlow: the Mermaid source of the plot flowchart (readPlotFlowchart)
@@ -31,6 +31,10 @@ export interface PlotSessionInput {
   name: string;
   arc: string;
   depends_on: string[];
+  /** The depends_on of the season group folder main file; it applies to every activity of the group. */
+  group_depends_on?: string[];
+  /** Own depends_on, then the group's, unique (plotMap output). Used by prerequisitesOf when present. */
+  prerequisites?: string[];
   played: boolean;
   ready: boolean;
   events: PlotSceneInput[];
@@ -71,6 +75,11 @@ function unique(values: string[]): string[] {
   return [...new Set(values)];
 }
 
+/** The prerequisites of a session: plotMap's merged list when it is given, else its own depends_on. */
+export function prerequisitesOf(session: PlotSessionInput): string[] {
+  return Array.isArray(session.prerequisites) ? session.prerequisites : session.depends_on;
+}
+
 export function toPlotResponse(result: PlotMapResult): PlotMapGraph {
   const nodes: PlotNode[] = [];
   const edges: PlotEdge[] = [];
@@ -106,7 +115,7 @@ export function toPlotResponse(result: PlotMapResult): PlotMapGraph {
 
   for (const session of result.sessions) {
     // A self dependency is a cycle, which the framework reports; it is not drawn.
-    for (const dep of unique(session.depends_on)) {
+    for (const dep of unique(prerequisitesOf(session))) {
       if (dep !== session.id && sessionIds.has(sessionNodeId(dep))) {
         addDepends(sessionNodeId(dep), sessionNodeId(session.id));
       }

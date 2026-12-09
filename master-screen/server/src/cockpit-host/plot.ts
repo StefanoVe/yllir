@@ -7,7 +7,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { PlotGraph, PlotMapEdge, PlotMapGroup, PlotMapNode } from '../cockpit/ports.js';
 import type { Ctx } from '../context.js';
-import { sessionNodeId, toPlotResponse, type PlotMapResult } from '../plot/map.js';
+import { prerequisitesOf, sessionNodeId, toPlotResponse, type PlotMapResult } from '../plot/map.js';
 
 export const PLOT_MODULE = 'scripts/lib/plot/plot-map.mjs';
 
@@ -107,7 +107,7 @@ export function toGraph(result: PlotMapResult): PlotGraph {
   }
   const unresolved = new Set<string>();
   for (const session of sessions) {
-    for (const dep of [...session.depends_on, ...session.events.flatMap((scene) => scene.depends_on)]) {
+    for (const dep of [...prerequisitesOf(session), ...session.events.flatMap((scene) => scene.depends_on)]) {
       if (!known.has(dep)) unresolved.add(dep);
     }
   }

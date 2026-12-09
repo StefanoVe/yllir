@@ -70,4 +70,24 @@ describe('cockpit plot graph', () => {
     assert.ok(graph.edges.some((edge) => edge.relation === 'narrative' && edge.from === 'session:s1' && edge.to === 'session:s2'));
     assert.deepEqual(graph.unresolved, ['ghost']);
   });
+
+  it('reports an unknown group prerequisite as unresolved', () => {
+    const graph = toGraph({
+      sessions: [
+        {
+          id: 's1',
+          file: 'Trama/Stagione/Atto 1/Atto 1.md',
+          name: 'Atto 1',
+          arc: 'Stagione',
+          depends_on: [],
+          group_depends_on: ['ghost'],
+          prerequisites: ['ghost'],
+          played: false,
+          ready: false,
+          events: [],
+        },
+      ],
+    });
+    assert.deepEqual(graph.unresolved, ['ghost']);
+  });
 });

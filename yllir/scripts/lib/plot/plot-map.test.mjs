@@ -658,3 +658,21 @@ test('plotMap grouped: a chronicle that plays a grouped activity recognises its 
   assert.deepEqual(result.errors, []);
   assert.deepEqual(statuses(result), { 'v-1': 'played' });
 });
+
+test('plotMap: prerequisites are the own depends_on followed by the group depends_on, or depends_on alone with no group', (t) => {
+  const root = makeCampaign(t, {
+    'Trama/X/X.md': plot('x', []),
+    'Trama/Y/Y.md': plot('y', []),
+    'Trama/Viaggio/Viaggio.md': groupFile(['x']),
+    'Trama/Viaggio/Capitolo 1/Capitolo 1.md': plot('v-1', ['y']),
+    'Trama/Solo/Solo.md': plot('solo', ['x']),
+  });
+  const result = plotMap(root);
+  assert.deepEqual(result.errors, []);
+  const byId = Object.fromEntries(result.sessions.map((s) => [s.id, s]));
+  assert.deepEqual(byId['v-1'].prerequisites, ['y', 'x']);
+  assert.deepEqual(byId['v-1'].prerequisites, [...byId['v-1'].depends_on, ...byId['v-1'].group_depends_on]);
+  assert.deepEqual(byId.solo.group, '');
+  assert.deepEqual(byId.solo.prerequisites, byId.solo.depends_on);
+  assert.deepEqual(byId.solo.prerequisites, ['x']);
+});

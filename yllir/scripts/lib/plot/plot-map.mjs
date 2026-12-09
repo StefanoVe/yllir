@@ -331,6 +331,7 @@ export function plotMap(root) {
       depends_on_declared: doc.depends_on_declared,
       group: doc.group,
       group_depends_on: doc.group_depends_on.slice(),
+      prerequisites: doc.prerequisites.slice(),
       location: doc.location.slice(),
       provenance: doc.provenance,
       played,
