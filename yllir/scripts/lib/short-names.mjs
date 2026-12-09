@@ -32,19 +32,29 @@ const WORD_CHAR = /[\p{L}\p{N}]/u;
 const LINE_START = /^[\s"'«“‘„\-_*>]*$/u;
 const AFTER_SENTENCE_END = /[.!?:]\s+[\s"'«“‘„\-_*>]*$/u;
 
+// Leading articles of each language (folded). The first word of a multi-word form is
+// dropped from the abbreviation table when it is one of these: "Il" of "Il Mulino" is
+// not a name part. "l" covers the elided article of "L'Arsenale Nord" (folded to "l arsenale nord").
+const LEADING_ARTICLES = {
+  en: ['the', 'a', 'an'],
+  it: ['il', 'lo', 'la', 'l', 'i', 'gli', 'le', 'un', 'uno', 'una'],
+};
+
 const tablesCache = new WeakMap();
 
 /**
  * Finds the abbreviated names of one document.
  * @param {string} text full file content, with frontmatter
  * @param {{ subjects: object[] }} index result of buildSubjectIndex
- * @param {{ selfId?: string }} [options] id of the document's own subject: it is never a candidate
+ * @param {{ selfId?: string, language?: string }} [options] selfId: id of the document's own subject, it is
+ *   never a candidate; language: campaign language ('en', 'it', 'it-IT'...; only the part before '-' counts),
+ *   used to skip leading articles of multi-word names. Unknown or missing: no article is skipped.
  * @returns {{ line: number, text: string, word: string, subjects: { id: string, title: string }[] }[]}
  *   line is 1-based in the file; text is the trimmed line; word is the word as written;
  *   subjects are the candidate subjects (without selfId), sorted by id.
  */
-export function findShortNames(text, index, { selfId } = {}) {
-  const tables = tablesFor(index);
+export function findShortNames(text, index, { selfId, language } = {}) {
+  const tables = tablesFor(index, languageOf(language));
   const { body, bodyStartLine } = parseFrontmatter(text);
   const { lines } = analyzeMarkdown(body, bodyStartLine);
 
@@ -61,20 +71,26 @@ export function findShortNames(text, index, { selfId } = {}) {
  * @param {string} root absolute path to the campaign folder (used when readText is not given)
  * @param {{ subjects: object[] }} index result of buildSubjectIndex
  * @param {string[]} files campaign-relative posix paths
- * @param {{ readText?: (rel: string) => string }} [options] reads one file; defaults to fs under root
+ * @param {{ readText?: (rel: string) => string, language?: string }} [options] readText reads one file,
+ *   defaults to fs under root; language is passed to findShortNames (see there)
  * @returns {{ file: string, line: number, text: string, word: string, subjects: { id: string, title: string }[] }[]}
  *   sorted by file, then line. The selfId of each file is its frontmatter id.
  */
-export function findShortNamesInFiles(root, index, files, { readText } = {}) {
+export function findShortNamesInFiles(root, index, files, { readText, language } = {}) {
   const found = [];
   for (const file of files) {
     const text = readText ? readText(file) : fs.readFileSync(path.join(root, file), 'utf8');
     const selfId = selfIdOf(text);
-    for (const hit of findShortNames(text, index, { selfId })) {
+    for (const hit of findShortNames(text, index, { selfId, language })) {
       found.push({ file, ...hit });
     }
   }
   return found.sort((a, b) => compareStrings(a.file, b.file) || a.line - b.line);
+}
+
+/** The primary language tag of a language setting: 'it-IT' -> 'it'; anything not a string -> ''. */
+function languageOf(language) {
+  return typeof language === 'string' ? language.split('-')[0].trim().toLowerCase() : '';
 }
 
 function selfIdOf(text) {
@@ -83,15 +99,21 @@ function selfIdOf(text) {
 }
 
 /**
- * Lookup tables of one subject index, built once per index object:
- * - words: folded word (at least 3 letters) of a multi-word form -> Set of subject ids
+ * Lookup tables of one subject index and one language, built once per index object and language:
+ * - words: folded word (at least 3 letters) of a multi-word form, without a leading article -> Set of subject ids
  * - complete: folded complete forms of every subject, of any number of words
  * - titles: subject id -> title
  */
-function tablesFor(index) {
-  const cached = tablesCache.get(index);
+function tablesFor(index, language) {
+  let byLanguage = tablesCache.get(index);
+  if (!byLanguage) {
+    byLanguage = new Map();
+    tablesCache.set(index, byLanguage);
+  }
+  const cached = byLanguage.get(language);
   if (cached) return cached;
 
+  const articles = LEADING_ARTICLES[language] ?? [];
   const words = new Map();
   const complete = new Set();
   const titles = new Map();
@@ -102,7 +124,8 @@ function tablesFor(index) {
       complete.add(form.folded);
       const parts = wordsOf(form.folded);
       if (parts.length < 2) continue;
-      for (const part of parts) {
+      const nameParts = articles.includes(parts[0]) ? parts.slice(1) : parts;
+      for (const part of nameParts) {
         if ([...part].length < MIN_WORD_LETTERS) continue;
         if (!words.has(part)) words.set(part, new Set());
         words.get(part).add(subject.id);
@@ -110,7 +133,7 @@ function tablesFor(index) {
     }
   }
   const tables = { words, complete, completeForms: [...complete], titles };
-  tablesCache.set(index, tables);
+  byLanguage.set(language, tables);
   return tables;
 }
 
@@ -130,6 +153,7 @@ function scanLine(line, tables, selfId) {
     const start = match.index;
     const end = start + word.length;
     if (covered.some((range) => start < range.end && range.start < end)) continue;
+    if (isHyphenJoined(folded, start, end)) continue;
 
     const ids = tables.words.get(word);
     if (!ids) continue;
@@ -170,6 +194,21 @@ function coveredRanges(folded, forms) {
     }
   }
   return ranges;
+}
+
+// A word joined to another word by a hyphen is part of a compound name, not a short name.
+// A list marker ("- Teodo") has a space after the hyphen, so it does not match.
+/**
+ * True when folded[start, end) is joined to another word by a hyphen: "-" right before it with a
+ * word character before that hyphen, or "-" right after it with a word character after that hyphen.
+ */
+function isHyphenJoined(folded, start, end) {
+  const hyphenBefore = start >= 1 && folded[start - 1] === '-';
+  if (hyphenBefore && start >= 2 && isWordChar(folded[start - 2])) {
+    return true;
+  }
+  const hyphenAfter = end < folded.length && folded[end] === '-';
+  return hyphenAfter && end + 1 < folded.length && isWordChar(folded[end + 1]);
 }
 
 /** True when folded[start, end) is not glued to a letter or number on either side. */

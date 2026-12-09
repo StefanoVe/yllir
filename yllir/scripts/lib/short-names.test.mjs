@@ -163,3 +163,50 @@ test('findShortNamesInFiles uses readText when given and skips self subjects', (
   });
   assert.deepEqual(found.map((hit) => [hit.file, hit.line, hit.word]), [['b.md', 1, 'Teodo']]);
 });
+
+const BRINE_INDEX = { subjects: [subject('brine-warden', 'The Brine Warden')] };
+
+test('English: "The" inside a sentence and "Warden" inside "Lantern-Warden" are not reported', () => {
+  const text = 'Yesterday The guards met the Lantern-Warden at dawn.\n';
+  assert.deepEqual(findShortNames(text, BRINE_INDEX, { language: 'en' }), []);
+});
+
+test('English: a short name of the subject "The Brine Warden" is still reported', () => {
+  const found = findShortNames('Yesterday we saw Brine near the gate.\n', BRINE_INDEX, { language: 'en' });
+  assert.equal(found.length, 1);
+  assert.equal(found[0].word, 'Brine');
+  assert.deepEqual(found[0].subjects, [{ id: 'brine-warden', title: 'The Brine Warden' }]);
+});
+
+test('Italian: the article "Il" of "Il Mulino" is not reported, "Mulino" is', () => {
+  const index = { subjects: [subject('il-mulino', 'Il Mulino')] };
+  const found = findShortNames('Ieri abbiamo visto Il vecchio Mulino.\n', index, { language: 'it' });
+  assert.deepEqual(found.map((hit) => hit.word), ['Mulino']);
+});
+
+test('Italian: the article "Gli" of "Gli Archivi Vecchi" is not reported', () => {
+  const index = { subjects: [subject('gli-archivi-vecchi', 'Gli Archivi Vecchi')] };
+  assert.deepEqual(findShortNames('Ieri abbiamo letto Gli scritti.\n', index, { language: 'it' }), []);
+});
+
+test('Italian: the elided article of "L\'Arsenale Nord" is not a name part, "Arsenale" is reported', () => {
+  const index = { subjects: [subject('larsenale-nord', "L'Arsenale Nord")] };
+  const found = findShortNames('Ieri abbiamo visto Arsenale da lontano.\n', index, { language: 'it' });
+  assert.deepEqual(found.map((hit) => hit.word), ['Arsenale']);
+});
+
+test('an unknown or missing language does not skip "The"', () => {
+  const text = 'Yesterday we saw The guards.\n';
+  for (const options of [{ language: 'xx' }, {}]) {
+    const found = findShortNames(text, BRINE_INDEX, options);
+    assert.deepEqual(found.map((hit) => hit.word), ['The']);
+  }
+});
+
+test('a word joined to another by a hyphen is not reported, whatever the language', () => {
+  const index = { subjects: [INDEX.subjects[0]] };
+  const text = 'Ieri sera abbiamo visto Borgo-Teodo e Teodo-Marrone.\n';
+  for (const options of [{ language: 'it' }, { language: 'en' }, {}]) {
+    assert.deepEqual(findShortNames(text, index, options), []);
+  }
+});

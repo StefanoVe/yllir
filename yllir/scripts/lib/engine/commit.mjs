@@ -342,6 +342,7 @@ function shortNamesOf(dir, files, transformed) {
   const markdown = files.filter((rel) => rel.endsWith('.md'));
   return findShortNamesInFiles(dir, transformed.subjectIndex, markdown, {
     readText: (rel) => fs.readFileSync(path.join(dir, DRAFT_DIR, rel), 'utf8'),
+    language: campaignLanguage(dir),
   }).map((hit) => ({
     ...hit,
     file: Object.hasOwn(transformed.pathMap, hit.file) ? transformed.pathMap[hit.file] : hit.file,
