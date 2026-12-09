@@ -475,3 +475,59 @@ test('difficulty method level-offset needs level_offsets rising with the bands',
     assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.path === 'difficulty.level_offsets.brutal'));
   });
 });
+
+// The D&D manifest without its scene_check block, the base for the scene_check fixtures below.
+const PLAIN_SOURCE = source.replace(/^scene_check:\n(?: .*\n)+/m, '');
+const SCENE_FORMAT = '  format:\n    it: "Carisma CD 13"\n    en: "Ability DC 13"\n';
+
+test('scene_check is optional and both installed adapters declare a valid one', () => {
+  for (const id of ['dnd-2024', 'fabula-ultima']) {
+    const loaded = loadAdapter(root, id);
+    assert.deepEqual(loaded.errors, [], id);
+    assert.ok(loaded.adapter.scene_check.format.it.trim(), id);
+    assert.ok(loaded.adapter.scene_check.format.en.trim(), id);
+  }
+  assert.deepEqual(loadAdapter(root, 'fabula-ultima').adapter.scene_check.examples, ['DES + INT DL 10', 'VIG + VOL contrapposta']);
+  withRoot((temp) => {
+    writeDnd(temp, `${PLAIN_SOURCE}scene_check:\n${SCENE_FORMAT}`);
+    assert.deepEqual(loadAdapter(temp, 'dnd-2024').errors, []);
+  });
+});
+
+test('scene_check keeps only format and examples, and its format needs it and en text', () => {
+  withRoot((temp) => {
+    writeDnd(temp, `${PLAIN_SOURCE}scene_check:\n${SCENE_FORMAT}  extra: 1\n`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'unknown-key' && e.path === 'scene_check.extra'));
+
+    writeDnd(temp, `${PLAIN_SOURCE}scene_check:\n  format:\n    it: "Carisma CD 13"\n`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-value' && e.path === 'scene_check.format.en'));
+
+    writeDnd(temp, `${PLAIN_SOURCE}scene_check:\n  format:\n    it: "Carisma CD 13"\n    en: ""\n`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-value' && e.path === 'scene_check.format.en'));
+
+    writeDnd(temp, `${PLAIN_SOURCE}scene_check:\n${SCENE_FORMAT}    fr: "x"\n`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'unknown-key' && e.path === 'scene_check.format.fr'));
+
+    writeDnd(temp, `${PLAIN_SOURCE}scene_check:\n  examples:\n    - "Carisma CD 13"\n`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-value' && e.path === 'scene_check.format'));
+  });
+});
+
+test('scene_check examples are one to three nonempty texts', () => {
+  withRoot((temp) => {
+    writeDnd(temp, `${PLAIN_SOURCE}scene_check:\n${SCENE_FORMAT}  examples:\n    - "DES + INT DL 10"\n    - ""\n`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-value' && e.path === 'scene_check.examples[1]'));
+
+    writeDnd(temp, `${PLAIN_SOURCE}scene_check:\n${SCENE_FORMAT}  examples:\n    - "a"\n    - "b"\n    - "c"\n    - "d"\n`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-value' && e.path === 'scene_check.examples'));
+
+    writeDnd(temp, `${PLAIN_SOURCE}scene_check:\n${SCENE_FORMAT}  examples: []\n`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-value' && e.path === 'scene_check.examples'));
+
+    writeDnd(temp, `${PLAIN_SOURCE}scene_check:\n${SCENE_FORMAT}  examples: Carisma CD 13\n`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-type' && e.path === 'scene_check.examples'));
+
+    writeDnd(temp, `${PLAIN_SOURCE}scene_check:\n${SCENE_FORMAT}  examples:\n    - "a"\n    - "b"\n    - "c"\n`);
+    assert.deepEqual(loadAdapter(temp, 'dnd-2024').errors, []);
+  });
+});

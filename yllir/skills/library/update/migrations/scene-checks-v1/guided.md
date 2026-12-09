@@ -25,7 +25,7 @@ Il gruppo riceve soltanto un invito a tornare il giorno dopo.
 English campaigns use `### Check:`, `#### Success` and `#### Failure`.
 
 - The heading is `### Prova: <check>` (English `### Check: <check>`). The check is written in the adapter's format. When `system.adapter` is `none`, write the check in words, keeping the old words, for example `### Prova: cortesia (difficoltà da definire)`.
-- For D&D 2024 the check is one of: `<Caratteristica> (<Abilità>) CD <n>`, `<Caratteristica> CD <n>`, `Tiro salvezza su <Caratteristica> CD <n>`. English: `<Ability> (<Skill>) DC <n>`, `<Ability> DC <n>`, `<Ability> saving throw DC <n>`.
+- The check is written in the form given by the adapter's `scene_check.format`, in the campaign language (`it` or `en`); the adapter's `scene_check.examples` show it.
 - Each check has exactly one `#### Successo` heading and one `#### Fallimento` heading after it (English: `#### Success`, `#### Failure`), each followed by its text as a paragraph.
 - Only checks use `###`. A `###` heading that is an action, not a check, becomes `##`.
 - Scenes with `provenance: played` are converted too. This changes the form of the text, not what happened: never change an outcome or a fact.

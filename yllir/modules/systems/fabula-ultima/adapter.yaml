@@ -127,6 +127,14 @@ action_table: [attacchi e capacità, attacks and abilities]
 checks: checks.mjs
 item_sheet:
   mechanical_fields: [cost, category, quality, accuracy, damage, defense, magic_defense]
+# How the value of a check heading in a scene is written, with examples for the agent.
+scene_check:
+  format:
+    it: "<A> + <B> DL <n> con n 7, 10, 13 o 16, oppure <A> + <B> contrapposta, con gli attributi DES, INT, VIG, VOL"
+    en: "<A> + <B> DL <n> with n 7, 10, 13 or 16, or <A> + <B> opposed, with the attributes DEX, INS, MIG, WLP"
+  examples:
+    - "DES + INT DL 10"
+    - "VIG + VOL contrapposta"
 do_not:
   - roll dice for the master
   - choose targets

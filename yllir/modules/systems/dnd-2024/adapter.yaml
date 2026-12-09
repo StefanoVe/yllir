@@ -250,6 +250,14 @@ atlas_style: fantasy-color
 item_sheet:
   mechanical_fields: [activation, check, dc, duration, limits, resources, attunement, charges, frequency, bonus, dice, conditions, value]
 tracking: [initiative_order, phases_with_thresholds, recharges, reactions]
+# How the value of a check heading in a scene is written, with examples for the agent.
+scene_check:
+  format:
+    it: "<Caratteristica> (<Abilità>) CD <n>, <Caratteristica> CD <n> o Tiro salvezza su <Caratteristica> CD <n>"
+    en: "<Ability> (<Skill>) DC <n>, <Ability> DC <n> or <Ability> saving throw DC <n>"
+  examples:
+    - "Carisma (Persuasione) CD 13"
+    - "Tiro salvezza su Saggezza CD 15"
 do_not:
   - roll dice for the master
   - choose targets

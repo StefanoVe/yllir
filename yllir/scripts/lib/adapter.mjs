@@ -208,7 +208,7 @@ function validate(adapter, folderId, folder) {
   const errors = [];
   const error = (code, field, message) => errors.push({ code, path: field, message });
   if (!isMapping(adapter)) return [{ code: 'bad-type', path: '', message: 'adapter manifest must be a mapping' }];
-  const allowed = ['id', 'name', 'version', 'headings', 'encounters', 'battle_grid', 'progression', 'difficulty', 'economy', 'resources', 'conditions', 'condition_durations', 'condition_labels', 'duration_labels', 'action_table', 'action_groups', 'creature_sheet', 'checks', 'encounter_ops', 'item_sheet', 'tracking', 'do_not', 'atlas_style', 'attributes', 'condition_effects', 'pools'];
+  const allowed = ['id', 'name', 'version', 'headings', 'encounters', 'battle_grid', 'progression', 'difficulty', 'economy', 'resources', 'conditions', 'condition_durations', 'condition_labels', 'duration_labels', 'action_table', 'action_groups', 'creature_sheet', 'checks', 'encounter_ops', 'item_sheet', 'tracking', 'do_not', 'atlas_style', 'attributes', 'condition_effects', 'pools', 'scene_check'];
   for (const key of Object.keys(adapter)) if (!allowed.includes(key)) error('unknown-key', key, `"${key}" is not a setting of an adapter manifest`);
   if (typeof adapter.id !== 'string' || !SLUG_RE.test(adapter.id)) error('bad-value', 'id', 'id must be a lowercase slug');
   if (adapter.id !== folderId) error('id-mismatch', 'id', `id must match the adapter folder ${folderId}`);
@@ -401,6 +401,40 @@ function validate(adapter, folderId, folder) {
   // Optional style of the atlas for this system (a style id; whether it is installed is checked by the atlas, not here).
   if (adapter.atlas_style !== undefined && (typeof adapter.atlas_style !== 'string' || !SLUG_RE.test(adapter.atlas_style))) {
     error('bad-value', 'atlas_style', 'atlas_style must be a style id of lowercase letters, digits and hyphens');
+  }
+  // Optional format of a check heading in a scene (format: it and en text, both required) and up to three examples of it.
+  if (adapter.scene_check !== undefined) {
+    const at = 'scene_check';
+    if (!isMapping(adapter.scene_check)) {
+      error('bad-type', at, 'scene_check must be a mapping with format and examples');
+    } else {
+      for (const key of Object.keys(adapter.scene_check)) {
+        if (!['format', 'examples'].includes(key)) error('unknown-key', `${at}.${key}`, `"${key}" is not a setting of scene_check`);
+      }
+      const { format, examples } = adapter.scene_check;
+      if (format === undefined) {
+        error('bad-value', `${at}.format`, `${at}.format is required`);
+      } else if (!isMapping(format)) {
+        error('bad-type', `${at}.format`, `${at}.format must be a mapping with it and en`);
+      } else {
+        for (const language of ['it', 'en']) {
+          if (typeof format[language] !== 'string' || !format[language].trim()) error('bad-value', `${at}.format.${language}`, `${at}.format.${language} must be nonempty text`);
+        }
+        for (const language of Object.keys(format)) {
+          if (!['it', 'en'].includes(language)) error('unknown-key', `${at}.format.${language}`, `"${language}" is not a supported format language`);
+        }
+      }
+      if (examples !== undefined) {
+        if (!Array.isArray(examples)) {
+          error('bad-type', `${at}.examples`, `${at}.examples must be a list of 1 to 3 texts`);
+        } else {
+          if (examples.length < 1 || examples.length > 3) error('bad-value', `${at}.examples`, `${at}.examples must list 1 to 3 examples`);
+          examples.forEach((example, index) => {
+            if (typeof example !== 'string' || !example.trim()) error('bad-value', `${at}.examples[${index}]`, `${at}.examples[${index}] must be nonempty text`);
+          });
+        }
+      }
+    }
   }
   return errors;
 }
