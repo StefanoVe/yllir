@@ -155,6 +155,92 @@ describe('remove, initiative and turns', () => {
   test('refuses an unknown combatant for initiative', () => {
     assert.equal(refusal(fighting(), { op: 'initiative', id: 'c-9', value: 2 }), 'unknown-combatant');
   });
+
+  test('removing the acting combatant mid-order: the next one due is up, then the other side', () => {
+    const state = fighting([
+      { op: 'add', name: 'H1', side: 'pc', initiative: 20 },
+      { op: 'add', name: 'E1', side: 'enemy', initiative: 15 },
+      { op: 'add', name: 'H2', side: 'pc', initiative: 10 },
+      { op: 'add', name: 'E2', side: 'enemy', initiative: 5 },
+    ]);
+    let r = step(state, { op: 'next' });
+    assert.equal(upName(r.state), 'H1');
+    r = step(r.state, { op: 'next' });
+    assert.equal(upName(r.state), 'E1');
+    const removed = apply(r.state, { op: 'remove', id: 'c-2' });
+    r = step(removed, { op: 'next' });
+    assert.equal(upName(r.state), 'H2');
+    assert.equal(r.state.round, 1);
+    assert.equal(r.notices[0].newRound, false);
+    r = step(r.state, { op: 'next' });
+    assert.equal(upName(r.state), 'E2');
+    assert.equal(r.state.round, 1);
+    r = step(r.state, { op: 'next' });
+    assert.equal(r.state.round, 2);
+    assert.equal(r.notices[0].newRound, true);
+    assert.equal(upName(r.state), 'H1');
+  });
+
+  test('removing the acting combatant that was last in the order: the hero who has not acted is up in the same round', () => {
+    const state = fighting([
+      { op: 'add', name: 'H1', side: 'pc', initiative: 20 },
+      { op: 'add', name: 'H2', side: 'pc', initiative: 10 },
+      { op: 'add', name: 'E1', side: 'enemy', initiative: 5 },
+    ]);
+    let r = step(state, { op: 'next' });
+    assert.equal(upName(r.state), 'H1');
+    r = step(r.state, { op: 'next' });
+    assert.equal(upName(r.state), 'E1');
+    const removed = apply(r.state, { op: 'remove', id: 'c-3' });
+    r = step(removed, { op: 'next' });
+    assert.equal(upName(r.state), 'H2');
+    assert.equal(r.state.round, 1);
+    assert.equal(r.notices[0].newRound, false);
+    r = step(r.state, { op: 'next' });
+    assert.equal(r.state.round, 2);
+    assert.equal(r.notices[0].newRound, true);
+    assert.equal(upName(r.state), 'H1');
+  });
+
+  test('removing a combatant before the acting one keeps the same combatant up', () => {
+    const state = fighting([
+      { op: 'add', name: 'H1', side: 'pc', initiative: 20 },
+      { op: 'add', name: 'E1', side: 'enemy', initiative: 15 },
+      { op: 'add', name: 'H2', side: 'pc', initiative: 10 },
+      { op: 'add', name: 'E2', side: 'enemy', initiative: 5 },
+    ]);
+    let r = step(state, { op: 'next' });
+    r = step(r.state, { op: 'next' });
+    r = step(r.state, { op: 'next' });
+    assert.equal(upName(r.state), 'H2');
+    const removed = apply(r.state, { op: 'remove', id: 'c-1' });
+    assert.equal(removed.order[removed.turn], 'c-3');
+    assert.equal(upName(removed), 'H2');
+    r = step(removed, { op: 'next' });
+    assert.equal(upName(r.state), 'E2');
+    assert.equal(r.state.round, 1);
+    assert.equal(r.notices[0].newRound, false);
+    r = step(r.state, { op: 'next' });
+    assert.equal(r.state.round, 2);
+    assert.equal(r.notices[0].newRound, true);
+    assert.equal(upName(r.state), 'H2');
+  });
+
+  test('removing the only acting enemy of a round whose heroes are done starts the next round with the first hero', () => {
+    const state = fighting([
+      { op: 'add', name: 'H1', side: 'pc', initiative: 20 },
+      { op: 'add', name: 'E1', side: 'enemy', initiative: 10 },
+    ]);
+    let r = step(state, { op: 'next' });
+    assert.equal(upName(r.state), 'H1');
+    r = step(r.state, { op: 'next' });
+    assert.equal(upName(r.state), 'E1');
+    const removed = apply(r.state, { op: 'remove', id: 'c-2' });
+    r = step(removed, { op: 'next' });
+    assert.equal(r.state.round, 2);
+    assert.equal(r.notices[0].newRound, true);
+    assert.equal(upName(r.state), 'H1');
+  });
 });
 
 describe('damage, defeat and healing', () => {

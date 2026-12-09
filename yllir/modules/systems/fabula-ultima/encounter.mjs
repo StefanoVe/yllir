@@ -30,6 +30,8 @@
 // - `next` with an id gives the turn to that combatant, when it is on the side due to
 //   act and can act; `next` without an id gives it to the first combatant in the order
 //   of that side who can act;
+// - removing the combatant that is up keeps the turn count of the others: the next `next`
+//   passes the turn from the side of the removed one, and nobody loses a turn;
 // - statuses last until removed: nothing ticks at the end of a turn;
 // - any combatant at 0 hp is defeated, PCs included. There is no unconscious condition
 //   in this game. Healing above 0 clears `defeated`;
@@ -224,12 +226,17 @@ function opAdd(state, op, ctx) {
   return done(next, [{ text: `${name} joins the fight (${SIDE_WORDS[op.side]}${detail})`, notice }], ctx);
 }
 
+// Removing the combatant that is up: the turn passes from its side on the next `next`
+// (state.vacated), so the others keep their turns. Removing anyone else keeps the turn
+// on the same combatant through resort, and vacated stays unset.
 function opRemove(state, op, ctx) {
   const c = find(state, op.id);
   if (!c) return unknownCombatant(op.id);
+  const wasActing = state.round > 0 && state.order[state.turn] === op.id;
   const next = copyState(state);
   next.combatants = next.combatants.filter((x) => x.id !== op.id);
   resort(next);
+  if (wasActing) next.vacated = c.side === 'enemy' ? 'enemies' : 'heroes';
   return done(next, [`${c.name} leaves the fight`], ctx);
 }
 
@@ -460,9 +467,12 @@ export function advanceTurn(adapter, state, ctx = {}, chosenId = undefined) {
     round = 1;
     newRound = true;
   } else {
-    const acting = find(next, next.order[state.turn]);
+    // A removed combatant that was up leaves its side as `last`, with no turn credited.
+    const vacated = state.vacated ?? null;
+    const acting = vacated ? null : find(next, next.order[state.turn]);
     if (acting) acting.acted = (acting.acted ?? 0) + 1;
-    const last = acting ? sideOf(acting) : null;
+    const last = vacated ?? (acting ? sideOf(acting) : null);
+    delete next.vacated;
     if (last !== null && sideCanAct(other(last))) {
       side = other(last);
     } else if (last !== null && sideCanAct(last)) {
@@ -537,6 +547,9 @@ export function validateState(adapter, state) {
   if (!turnOk) errors.push({ code: 'turn-out-of-range', message: 'the turn points outside the initiative order' });
   if (![null, 'heroes', 'enemies'].includes(state.first)) {
     errors.push({ code: 'bad-first', message: 'first must be null, heroes or enemies' });
+  }
+  if (![undefined, null, 'heroes', 'enemies'].includes(state.vacated)) {
+    errors.push({ code: 'bad-vacated', message: 'vacated must be null, heroes or enemies' });
   }
   return errors;
 }
