@@ -89,7 +89,7 @@ const ok = { code: 0, stdout: '', stderr: '' };
  * A fake runner: the scale call really runs, Python calls are recorded and answered from
  * `failures` (route id -> error code printed by generate) and write the expected outputs.
  */
-function fakeRunner({ failures = {} } = {}) {
+function fakeRunner({ failures = {}, frontAxis = '+x' } = {}) {
   const pythonCalls = [];
   const runner = async (cmd, args, opts) => {
     if (cmd === process.execPath) return defaultRunner(cmd, args, opts);
@@ -100,7 +100,7 @@ function fakeRunner({ failures = {} } = {}) {
       if (failures[route]) return { code: 1, stdout: `error: ${failures[route]}\n`, stderr: '' };
       const dir = args[args.indexOf('--out-dir') + 1];
       fs.writeFileSync(path.join(dir, 'raw.obj'), 'v 0 0 0\n');
-      fs.writeFileSync(path.join(dir, 'generate.json'), JSON.stringify({ up_axis: 'z' }));
+      fs.writeFileSync(path.join(dir, 'generate.json'), JSON.stringify({ up_axis: 'z', front_axis: frontAxis }));
       return ok;
     }
     if (script === 'prepare.py') {
@@ -143,6 +143,7 @@ test('stub route end to end with the real runner builds every job file and a job
     for (const file of ['input.png', 'raw.stl', 'prepared.stl', 'prepare.json', 'preview.png', 'job.json']) {
       assert.ok(fs.existsSync(path.join(dir, file)), `${file} is missing`);
     }
+    assert.deepEqual(fs.readFileSync(path.join(dir, 'preview.png')), fs.readFileSync(path.join(dir, 'input.png')));
     const job = JSON.parse(fs.readFileSync(path.join(dir, 'job.json'), 'utf8'));
     assert.equal(job.document, 'Personaggi/Orco.md');
     assert.equal(job.image, 'Immagini/orco.png');
@@ -219,12 +220,33 @@ test('the Python steps receive no sheet text, title or secret word, and the budg
     const prepare = pythonCalls.find((c) => path.basename(c.args[0]) === 'prepare.py');
     assert.equal(prepare.args[prepare.args.indexOf('--budget-triangles') + 1], '399998');
     assert.equal(prepare.args[prepare.args.indexOf('--up-axis') + 1], 'z');
+    assert.ok(prepare.args.includes('--front-axis=+x'));
+    assert.equal(prepare.args.includes('--front-axis'), false);
     assert.equal(pythonCalls[0].env.FAKE_ENV, '1');
     const dir = jobDirOf(root, result);
     for (const file of ['raw.obj', 'generate.json', 'prepared.stl', 'prepare.json', 'preview.png']) {
       assert.ok(fs.existsSync(path.join(dir, file)), `${file} is missing`);
     }
     assert.equal(result.base_merge, 'ok');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(pluginRoot, { recursive: true, force: true });
+  }
+});
+
+test('a front axis that starts with a minus is passed as one --front-axis=-y argument', async () => {
+  const root = makeCampaign();
+  const pluginRoot = makePluginRoot();
+  try {
+    const { runner, pythonCalls } = fakeRunner({ frontAxis: '-y' });
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      route: 'trellis', skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner, now: NOW, readyFor,
+    });
+    assert.equal(result.result, 'ok');
+    const prepare = pythonCalls.find((c) => path.basename(c.args[0]) === 'prepare.py');
+    assert.ok(prepare.args.includes('--front-axis=-y'));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(pluginRoot, { recursive: true, force: true });

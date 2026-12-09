@@ -18,6 +18,7 @@ You are the AUTHOR. A miniature turns a character or creature sheet into a figur
 - The sheet text never changes, except the image embed that `image-place.mjs` places (Step 5).
 - A token the master pastes goes only into `.campaign/state/keys.json`, under the key `"huggingface"`. It is never repeated, logged, echoed or committed.
 - At most 2 corrective image attempts.
+- Never switch to another image service because of a poor result, and never offer one: a switch is only for a technical failure of the service, as the images skill says.
 - Only one miniature at a time. For several at once, ask one confirmation question first.
 
 ## Steps
@@ -43,7 +44,7 @@ Then the judging (T040):
 2. Read the `result`, `problem` and `composite` lines. Read the picture at the `composite` path with the Read tool.
 3. If a problem is `no-alpha` or `background`: run images Steps 4 to 6 once more with OPERATION `remove_background` on that image (IMAGE is that image), then check again (step 1 of this judging).
 4. If a problem is `colour`, `fragments` or `cut-off`, or your look at the composite shows a pose that will not print (thin parts sticking out, open wings, a raised weapon far from the body, a long tail in the air): one corrective attempt through the images skill, with a short English pose correction as REQUEST (for example «arms close to the body, weapon held against the chest, wings folded»). Then check again.
-5. At most 2 corrective attempts in total. When the image still fails: say the fixed sentence [image not printable] and stop. Nothing 3D is placed.
+5. At most 2 corrective attempts in total. When the image still fails: say the fixed sentence [image not printable] and stop. Nothing 3D is placed. Never switch to another image service because of the result, and never offer one.
 6. When `result: ok` and the composite shows a printable pose: go to Step 5. Keep JOB and the image's REVIEW sentence for Step 5.
 
 **Step 5 — Place the image.** Run images Step 8 with OPERATION `miniature`, adding `--embed-if-missing` to its `image-place.mjs` command, so the image is embedded only when the sheet has none. Its REVIEW is one English sentence on what matches the public description. Keep IMAGE as the `image` output line (campaign-relative). Run the engine check and commit exactly as images Step 8 says, with the same `--sources`. Do not run images Step 9: the miniature continues here.

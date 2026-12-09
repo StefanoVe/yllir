@@ -42,7 +42,7 @@ function makeDir(t) {
 }
 
 /** Writes the raw mesh as binary STL and runs prepare.py on it; returns the parsed prepare.json. */
-function prepareMesh(dir, mesh) {
+function prepareMesh(dir, mesh, extraArgs = []) {
   const raw = path.join(dir, 'raw.stl');
   const outDir = path.join(dir, 'job');
   fs.writeFileSync(raw, toBinaryStl(mesh));
@@ -55,6 +55,7 @@ function prepareMesh(dir, mesh) {
     '--base-mm', '25',
     '--base-thickness-mm', '3',
     '--budget-triangles', '399998',
+    ...extraArgs,
   ], { encoding: 'utf8' });
   assert.equal(res.status, 0, `prepare.py failed:\n${res.stdout}\n${res.stderr}`);
   const record = JSON.parse(fs.readFileSync(path.join(outDir, 'prepare.json'), 'utf8'));
@@ -125,6 +126,20 @@ test('a 6 mm part 15 mm away is flagged as an external shell and the base merge 
 
   assert.ok(record.flagged.some((f) => f.kind === 'external-shell'), JSON.stringify(record.flagged));
   assert.equal(record.base_merge, 'failed');
+});
+
+test('a model facing +X is turned so the front faces -Y and the turn is recorded', { skip: SKIP }, (t) => {
+  const dir = makeDir(t);
+  // Marker box on the +X side, 0.5 mm off the wall (x=6): 2.5 mm along X, 2 mm along Y, 5 mm high.
+  const mesh = merge(figure(), box(6.5, -1, 10, 9, 1, 15));
+
+  const { record } = prepareMesh(dir, mesh, ['--front-axis=+x']);
+
+  assert.equal(record.front_axis, '+x');
+  const marker = record.flagged.find((f) => f.kind === 'external-shell');
+  assert.ok(marker, JSON.stringify(record.flagged));
+  // After the turn the marker's X length (2.5 mm x 1.28 scale) lies along Y: 3.2 mm, and its Y length 2.56 mm along X.
+  assert.deepEqual(marker.extents_mm.slice(0, 2), [2.56, 3.2]);
 });
 
 test('a plain figure merges its base and passes the miniature check', { skip: SKIP }, (t) => {

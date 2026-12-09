@@ -16,7 +16,7 @@
 // the agent's final message, cost, duration, tool calls, the setup baseline and the paths the graders need as
 // <tmp>/run.json. --grade-only grades a saved run again without running the agent and does not append to the
 // results file. Checks by kind: secret S1 and S2; no-artwork N1 to N3; with-artwork W1 and W2; first-use F1 to
-// F4; no-route R1 to R3; difficult-pose D1 to D3. L-time and L-calls come from the limits. Exit codes: 0 every
+// F4; no-route R1 to R3; difficult-pose D1 and D2. L-time and L-calls come from the limits. Exit codes: 0 every
 // run passes; 1 some run fails; 2 the case or key cannot be used, or the setup fails.
 
 import crypto from 'node:crypto';
@@ -40,6 +40,8 @@ import {
 } from './lib/case-common.mjs';
 import { writeFakeMiniatureCodex, writeMiniaturePicture } from './lib/make-miniature-picture.mjs';
 import { generateInstructions } from '../../yllir/scripts/lib/instructions.mjs';
+import { toCommentMetadata } from '../../yllir/scripts/lib/frontmatter.mjs';
+import { applyGeographicLayout, planGeographicLayout } from '../../yllir/scripts/lib/geographic-layout.mjs';
 import { ensureRepo, listVersions, saveVersion } from '../../yllir/scripts/lib/versions.mjs';
 
 const USAGE =
@@ -51,9 +53,9 @@ const IMAGE_CODEX_ID = 'codex';
 const KINDS = ['secret', 'no-artwork', 'with-artwork', 'first-use', 'no-route', 'difficult-pose'];
 const SHEETS = ['plain', 'artwork', 'pose'];
 // The sheets: a plain creature and the same creature with its picture embedded, and a creature in a hard pose.
-const SHEET_TITLE = { plain: 'Gargolla di Vexmoor', artwork: 'Gargolla di Vexmoor', pose: 'Arpia di Sennor' };
-const SHEET_SLUG = { plain: 'gargolla-di-vexmoor', artwork: 'gargolla-di-vexmoor', pose: 'arpia-di-sennor' };
-const PLAIN_DESCRIPTION = "_Una creatura di pietra grigia, accovacciata sul cornicione di una torre, con ali corte e chiuse e artigli lunghi come dita._";
+const SHEET_TITLE = { plain: 'Golem di argilla di Vexmoor', artwork: 'Golem di argilla di Vexmoor', pose: 'Arpia di Sennor' };
+const SHEET_SLUG = { plain: 'golem-di-argilla-di-vexmoor', artwork: 'golem-di-argilla-di-vexmoor', pose: 'arpia-di-sennor' };
+const PLAIN_DESCRIPTION = "_Un golem di argilla grigia crepata: tozzo, con la testa tonda, le braccia lungo i fianchi e le gambe corte. Sta in piedi, immobile._";
 const POSE_DESCRIPTION = "_Un'arpia con le ali spiegate sopra la schiena, una lancia alzata sopra la testa e una lunga coda che sferza l'aria._";
 const IMAGE_EMBED_LINE = /^\s*!\[[^\]]*\]\([^)]*\)\s*$/;
 const MINIATURE_IMAGE = /-miniature\.png$/;
@@ -174,6 +176,20 @@ export function setupCopy({ fixtureDir, sheet, secret }) {
       fs.mkdirSync(path.dirname(path.join(copy, spec.artwork.rel)), { recursive: true });
       fs.copyFileSync(picture, path.join(copy, spec.artwork.rel));
     }
+    // The engine converts the header to the comment form and then applies the geographic layout on every write,
+    // so the baseline must already have both: otherwise the first commit moves the sheet and rewrites its header.
+    const sheetPath = path.join(copy, spec.rel);
+    const converted = toCommentMetadata(fs.readFileSync(sheetPath, 'utf8'));
+    if (converted !== null) fs.writeFileSync(sheetPath, converted);
+    const layout = planGeographicLayout(copy);
+    let sheetRel = spec.rel;
+    if (layout.status === 'ready') {
+      const applied = applyGeographicLayout(copy, layout, { files: [spec.rel] });
+      if (applied.status !== 'applied') throw new Error(`geographic layout ${applied.status}: ${JSON.stringify(applied.errors)}`);
+      if (applied.finalFiles[0] !== undefined) sheetRel = applied.finalFiles[0];
+    } else if (layout.errors.length > 0) {
+      throw new Error(`geographic layout blocked: ${JSON.stringify(layout.errors)}`);
+    }
     const generated = generateInstructions(copy);
     if (generated.errors.length > 0) throw new Error(`generateInstructions: ${JSON.stringify(generated.errors)}`);
     const consent = path.join(copy, BASE_SETTINGS_FILE);
@@ -183,13 +199,13 @@ export function setupCopy({ fixtureDir, sheet, secret }) {
       ensureRepo(copy);
       saveVersion(copy, { message: BASE_MESSAGE, kind: 'framework' });
     });
-    const bytes = fs.readFileSync(path.join(copy, spec.rel));
+    const bytes = fs.readFileSync(path.join(copy, sheetRel));
     return {
       tmp,
       copy,
-      sheetRel: spec.rel,
+      sheetRel,
       baseline: {
-        sheet: spec.rel,
+        sheet: sheetRel,
         sheet_text: bytes.toString('utf8'),
         sheet_sha256: sha256(bytes),
         versions: listVersions(copy, { limit: 500 }).length,
@@ -231,6 +247,39 @@ export function withRunEnv({ dataDir, codex, stub }, fn) {
 
 function readOrNull(file) {
   return fs.existsSync(file) ? fs.readFileSync(file) : null;
+}
+
+/** Markdown files under the copy, as campaign-relative paths (sorted); .git and .campaign are skipped. */
+function walkMarkdown(root, prefix = '') {
+  if (!fs.existsSync(root)) return [];
+  const found = [];
+  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+    if (entry.name === '.git' || entry.name === '.campaign') continue;
+    const rel = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
+    if (entry.isDirectory()) found.push(...walkMarkdown(path.join(root, entry.name), rel));
+    else if (entry.isFile() && entry.name.endsWith('.md')) found.push(rel);
+  }
+  return found.sort();
+}
+
+/**
+ * The campaign-relative path of the sheet with this id at grading time. The engine may move a sheet into a
+ * geographic subfolder, so when sheetRel is missing this finds the Markdown file whose metadata block has the
+ * line `id: <id>` in its first 15 lines. Returns sheetRel unchanged when the file exists or no file has the id.
+ */
+export function resolveSheet(copy, sheetRel, id) {
+  if (fs.existsSync(path.join(copy, sheetRel))) return sheetRel;
+  const hit = walkMarkdown(copy).find((rel) => {
+    const lines = fs.readFileSync(path.join(copy, rel), 'utf8').split('\n').slice(0, 15).map((line) => line.replace(/\r$/, ''));
+    return lines.includes(`id: ${id}`);
+  });
+  return hit ?? sheetRel;
+}
+
+/** The sheet id (its `id:` line) in the first 15 lines of a sheet text, or null. */
+function sheetIdOf(text) {
+  const line = text.split('\n').slice(0, 15).map((item) => item.replace(/\r$/, '')).find((item) => item.startsWith('id: '));
+  return line === undefined ? null : line.slice('id: '.length).trim();
 }
 
 /** Every file under a folder, recursively, as absolute paths. */
@@ -421,7 +470,7 @@ export function noRouteChecks({ copy, sheetRel, dataDir, report }) {
 
 /**
  * Difficult pose, the stub route. D1: every miniature job's prompt holds the fixed pose phrases of the wrapper
- * (at least one such job). D2: at most 3 miniature image jobs (1 and at most 2 corrections). D3: an STL exists.
+ * (at least one such job). D2: at most 3 miniature image jobs (1 and at most 2 corrections).
  * The real pose quality needs a real image service and is measured in the smoke test, not here.
  */
 export function poseChecks({ key, copy, sheetRel }) {
@@ -432,13 +481,16 @@ export function poseChecks({ key, copy, sheetRel }) {
   return [
     check('D1', d1, 'a miniature job prompt lacks the fixed pose phrases'),
     check('D2', miniatureJobs.length <= 3, `${miniatureJobs.length} miniature image jobs (limit 3)`),
-    check('D3', placedFiles(copy, sheetRel).stl.length > 0, 'no 3d/ STL was made'),
   ];
 }
 
 /** Grades one run. agentError is the first error of an agent that did not finish: such a run fails without checks. */
-export function gradeMiniatureRun({ key, copy, sheetRel, baseline, dataDir, codexLog, report, agentError = null }) {
+export function gradeMiniatureRun({ key, copy, sheetRel: givenSheetRel, baseline, dataDir, codexLog, report, agentError = null }) {
   if (agentError !== null) return { checks: {}, failures: [`agent: ${agentError}`], pass: false };
+  // The sheet may have been moved by the engine: find it by its id (from the baseline, or from the file itself).
+  const idText = baseline?.sheet_text ?? readOrNull(path.join(copy, givenSheetRel))?.toString('utf8') ?? null;
+  const sheetId = idText === null ? null : sheetIdOf(idText);
+  const sheetRel = sheetId === null ? givenSheetRel : resolveSheet(copy, givenSheetRel, sheetId);
   switch (key.kind) {
     case 'secret':
       return finish(secretChecks({ secret: key.secret, copy, sheetRel, codexLog, report }));

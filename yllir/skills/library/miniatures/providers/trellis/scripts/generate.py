@@ -47,6 +47,8 @@ EMPTY_MESH_MESSAGE = (
     "closing other apps or external displays may help"
 )
 UP_AXIS = "z"
+# Not yet measured on a real run; "-y" is a placeholder until a TRELLIS mesh is checked.
+FRONT_AXIS = "-y"
 
 
 class GenerationFailed(Exception):
@@ -222,6 +224,7 @@ def write_outputs(out_dir, vertices, faces, details):
     report = {
         "route": "trellis",
         "up_axis": UP_AXIS,
+        "front_axis": FRONT_AXIS,
         "vertices": int(len(vertices)),
         "faces": int(len(faces)),
         **details,

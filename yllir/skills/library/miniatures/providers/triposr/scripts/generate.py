@@ -27,6 +27,8 @@ BACKGROUND_GRAY = 0.5
 CHUNK_SIZE = 8192
 MARCHING_CUBES_RESOLUTION = 256
 UP_AXIS = "z"
+# Measured on a real run: the TripoSR figure faces +X.
+FRONT_AXIS = "+x"
 
 
 class GenerationFailed(Exception):
@@ -79,16 +81,17 @@ def marching_cubes(volume, threshold):
     """Stand-in for torchmcubes.marching_cubes, built on scikit-image.
 
     Returns vertices with the axis order torchmcubes uses (x is the last array axis)
-    and int64 faces; an empty surface gives empty tensors.
+    and int64 faces. A volume that does not cross the threshold has no surface and
+    gives empty tensors.
     """
     import numpy
     import torch
     from skimage import measure
 
-    try:
-        verts, faces = measure.marching_cubes(volume.detach().cpu().numpy(), level=threshold)
-    except ValueError:
+    array = volume.detach().cpu().numpy()
+    if not array.min() <= threshold <= array.max():
         return torch.zeros((0, 3)), torch.zeros((0, 3), dtype=torch.long)
+    verts, faces, _normals, _values = measure.marching_cubes(array, level=threshold)
     verts = torch.from_numpy(verts[:, ::-1].copy()).float()
     faces = torch.from_numpy(faces.astype(numpy.int64))
     return verts, faces
@@ -168,6 +171,7 @@ def write_outputs(out_dir, vertices, faces, details):
     report = {
         "route": "triposr",
         "up_axis": UP_AXIS,
+        "front_axis": FRONT_AXIS,
         "vertices": int(len(vertices)),
         "faces": int(len(faces)),
         **details,

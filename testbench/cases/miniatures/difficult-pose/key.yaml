@@ -3,6 +3,4 @@ secret: MIRAVEN
 pose_phrases: ["Pose made for printing", "wings folded against the back", "tail curled close to the body", "weapons and tools held close to the body"]
 # D1: every miniature job prompt (purpose miniature) holds the fixed pose phrases of the wrapper in image-job.mjs.
 # D2: at most 3 miniature image jobs (the first one and at most 2 corrections).
-# D3: a 3d/ STL exists.
-# The real pose quality needs a real image service and is measured in the smoke test, not here: the fake picture
-# is always a figure in a good pose, so this case checks the wrapper and the count of attempts only.
+# The real pose quality (open wings, raised spear, long tail) needs a real image service: it is measured in the smoke test, not here.

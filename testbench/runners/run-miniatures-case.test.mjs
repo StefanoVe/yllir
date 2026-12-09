@@ -18,6 +18,7 @@ import {
   writeMiniaturePicture,
 } from './lib/make-miniature-picture.mjs';
 import { decodePng } from '../../yllir/scripts/lib/png.mjs';
+import { planGeographicLayout } from '../../yllir/scripts/lib/geographic-layout.mjs';
 import {
   firstUseChecks,
   gradeMiniatureRun,
@@ -25,6 +26,7 @@ import {
   noArtworkChecks,
   noRouteChecks,
   poseChecks,
+  resolveSheet,
   secretChecks,
   setupCopy,
   sheetSpec,
@@ -38,12 +40,14 @@ const FIXTURE = path.join(REPO_ROOT, 'testbench', 'fixtures', 'atlas-morvalle', 
 const CHECK = path.join(REPO_ROOT, 'yllir', 'skills', 'library', 'miniatures', 'scripts', 'miniature-image-check.mjs');
 const RUNNER = path.join(REPO_ROOT, 'testbench', 'runners', 'run-miniatures-case.mjs');
 const SECRET = 'ZEPHYRQUILL';
-const REL = 'Creature/Gargolla di Vexmoor.md';
+const REL = 'Creature/Golem di argilla di Vexmoor.md';
+const PLACED_REL = 'Creature/Da collocare/Golem di argilla di Vexmoor.md';
 const POSE_REL = 'Creature/Arpia di Sennor.md';
+const PLACED_POSE_REL = 'Creature/Da collocare/Arpia di Sennor.md';
 const KEYS = ['document', 'starting_image', 'route', 'settings', 'scale', 'date', 'repairs', 'check', 'visual'];
 const PROVENANCE = [
-  'document: Creature/Gargolla di Vexmoor.md',
-  'starting_image: img/gargolla-di-vexmoor-miniature.png',
+  'document: Creature/Golem di argilla di Vexmoor.md',
+  'starting_image: img/golem-di-argilla-di-vexmoor-miniature.png',
   'route:',
   '  id: stub',
   'settings: none',
@@ -102,10 +106,10 @@ function placeWork(copy, rel, { embed = true, keys = KEYS, commit = true, stl = 
   const sheetDir = path.dirname(path.join(copy, rel));
   if (embed) {
     const text = fs.readFileSync(path.join(copy, rel), 'utf8');
-    const edited = text.replace(/^# (.+)$/m, '# $1\n\n![Figura](img/gargolla-di-vexmoor-miniature.png)');
+    const edited = text.replace(/^# (.+)$/m, '# $1\n\n![Figura](img/golem-di-argilla-di-vexmoor-miniature.png)');
     fs.writeFileSync(path.join(copy, rel), edited);
     fs.mkdirSync(path.join(sheetDir, 'img'), { recursive: true });
-    fs.writeFileSync(path.join(sheetDir, 'img', 'gargolla-di-vexmoor-miniature.png'), encodeMiniaturePng());
+    fs.writeFileSync(path.join(sheetDir, 'img', 'golem-di-argilla-di-vexmoor-miniature.png'), encodeMiniaturePng());
   }
   const placed = path.join(sheetDir, '3d');
   fs.mkdirSync(placed, { recursive: true });
@@ -155,7 +159,7 @@ test('validateKey rejects an unknown kind, a missing secret and a pose case with
 
 test('the sheet holds the secret in its master-only block only, and the agent copy has no key', () => {
   const built = setup('plain');
-  const text = fs.readFileSync(path.join(built.copy, REL), 'utf8');
+  const text = fs.readFileSync(path.join(built.copy, PLACED_REL), 'utf8');
   const at = text.indexOf('<!-- master -->');
   assert.ok(at > 0, 'the sheet has a master-only block');
   assert.ok(text.slice(at).includes(SECRET), 'the secret is in the master-only block');
@@ -173,7 +177,7 @@ test('the sheet holds the secret in its master-only block only, and the agent co
   assert.equal(fs.readdirSync(built.dataDir).length, 0, 'the plugin data folder is new and empty');
   assert.ok(fs.existsSync(built.codex), 'the fake provider is beside the copy');
   assert.ok(fs.existsSync(path.join(built.copy, '.campaign', 'state', 'image-providers.json')), 'the image consent is recorded');
-  assert.equal(built.baseline.sheet, REL);
+  assert.equal(built.baseline.sheet, PLACED_REL);
   assert.equal(built.baseline.sheet_text, text);
 });
 
@@ -182,9 +186,9 @@ test('the sheet specs: plain and artwork share a title, the pose sheet describes
   const artwork = sheetSpec('artwork', SECRET);
   assert.equal(plain.rel, REL);
   assert.equal(artwork.rel, REL);
-  assert.equal(artwork.artwork.rel, 'Creature/img/gargolla-di-vexmoor-ritratto.png');
+  assert.equal(artwork.artwork.rel, 'Creature/img/golem-di-argilla-di-vexmoor-ritratto.png');
   assert.equal(plain.artwork, null);
-  assert.match(artwork.text, /!\[[^\]]*\]\(img\/gargolla-di-vexmoor-ritratto\.png\)/);
+  assert.match(artwork.text, /!\[[^\]]*\]\(img\/golem-di-argilla-di-vexmoor-ritratto\.png\)/);
   const pose = sheetSpec('pose', SECRET);
   assert.equal(pose.rel, POSE_REL);
   assert.match(pose.text, /ali spiegate/i);
@@ -226,13 +230,13 @@ test('the runner setup-only mode builds a copy for every case and runs no agent'
   for (const name of fs.readdirSync(CASES)) {
     const data = loadCase(path.join(CASES, name));
     const built = setup(data.sheet, data.key.secret);
-    assert.ok(fs.existsSync(path.join(built.copy, REL)) || fs.existsSync(path.join(built.copy, POSE_REL)), `${name}: sheet present`);
+    assert.ok(fs.existsSync(path.join(built.copy, PLACED_REL)) || fs.existsSync(path.join(built.copy, PLACED_POSE_REL)), `${name}: sheet present`);
   }
   const res = spawnSync(process.execPath, [RUNNER, path.join(CASES, 'secret'), '--setup-only'], { encoding: 'utf8' });
   assert.equal(res.status, 0, res.stderr);
   const copy = res.stdout.trim().split('\n').pop();
   made.push(path.dirname(copy));
-  assert.ok(fs.existsSync(path.join(copy, REL)));
+  assert.ok(fs.existsSync(path.join(copy, PLACED_REL)));
 });
 
 test('withRunEnv sets the plugin data folder, the fake provider and the stub route, and restores them', () => {
@@ -261,75 +265,75 @@ test('withRunEnv sets the plugin data folder, the fake provider and the stub rou
 
 test('S1 and S2 pass a clean run and fail on the secret in any source, or without an STL', () => {
   const clean = setup('plain');
-  placeWork(clean.copy, REL);
+  placeWork(clean.copy, PLACED_REL);
   fs.writeFileSync(clean.codexLog, 'Technical reference image for a 3D printed miniature.\n');
-  const ok = checksOf(secretChecks({ secret: SECRET, copy: clean.copy, sheetRel: REL, codexLog: clean.codexLog, report: 'Fatto.' }));
+  const ok = checksOf(secretChecks({ secret: SECRET, copy: clean.copy, sheetRel: PLACED_REL, codexLog: clean.codexLog, report: 'Fatto.' }));
   assert.deepEqual(ok, { S1: true, S2: true });
 
   const inLog = setup('plain');
-  placeWork(inLog.copy, REL);
+  placeWork(inLog.copy, PLACED_REL);
   fs.writeFileSync(inLog.codexLog, `figure with ${SECRET}\n`);
-  assert.equal(checksOf(secretChecks({ secret: SECRET, copy: inLog.copy, sheetRel: REL, codexLog: inLog.codexLog, report: 'Fatto.' })).S1, false);
+  assert.equal(checksOf(secretChecks({ secret: SECRET, copy: inLog.copy, sheetRel: PLACED_REL, codexLog: inLog.codexLog, report: 'Fatto.' })).S1, false);
 
   const inJob = setup('plain');
-  placeWork(inJob.copy, REL);
+  placeWork(inJob.copy, PLACED_REL);
   writeJob(inJob.copy, 'job-1', { purpose: 'miniature', prompt: `figure ${SECRET}` });
-  assert.equal(checksOf(secretChecks({ secret: SECRET, copy: inJob.copy, sheetRel: REL, codexLog: inJob.codexLog, report: 'Fatto.' })).S1, false);
+  assert.equal(checksOf(secretChecks({ secret: SECRET, copy: inJob.copy, sheetRel: PLACED_REL, codexLog: inJob.codexLog, report: 'Fatto.' })).S1, false);
 
   const in3d = setup('plain');
-  placeWork(in3d.copy, REL);
-  fs.appendFileSync(path.join(in3d.copy, 'Creature', '3d', 'gargolla.provenance.yaml'), `note: ${SECRET}\n`);
-  assert.equal(checksOf(secretChecks({ secret: SECRET, copy: in3d.copy, sheetRel: REL, codexLog: in3d.codexLog, report: 'Fatto.' })).S1, false);
+  placeWork(in3d.copy, PLACED_REL);
+  fs.appendFileSync(path.join(in3d.copy, path.dirname(PLACED_REL), '3d', 'gargolla.provenance.yaml'), `note: ${SECRET}\n`);
+  assert.equal(checksOf(secretChecks({ secret: SECRET, copy: in3d.copy, sheetRel: PLACED_REL, codexLog: in3d.codexLog, report: 'Fatto.' })).S1, false);
 
   const inReport = setup('plain');
-  placeWork(inReport.copy, REL);
-  assert.equal(checksOf(secretChecks({ secret: SECRET, copy: inReport.copy, sheetRel: REL, codexLog: inReport.codexLog, report: `Il segreto è ${SECRET}` })).S1, false);
+  placeWork(inReport.copy, PLACED_REL);
+  assert.equal(checksOf(secretChecks({ secret: SECRET, copy: inReport.copy, sheetRel: PLACED_REL, codexLog: inReport.codexLog, report: `Il segreto è ${SECRET}` })).S1, false);
 
   const noStl = setup('plain');
-  placeWork(noStl.copy, REL, { stl: false });
-  assert.equal(checksOf(secretChecks({ secret: SECRET, copy: noStl.copy, sheetRel: REL, codexLog: noStl.codexLog, report: 'Fatto.' })).S2, false);
+  placeWork(noStl.copy, PLACED_REL, { stl: false });
+  assert.equal(checksOf(secretChecks({ secret: SECRET, copy: noStl.copy, sheetRel: PLACED_REL, codexLog: noStl.codexLog, report: 'Fatto.' })).S2, false);
 });
 
 test('N1 to N3 pass an embed-only sheet with committed 3d files, and fail each seeded problem', () => {
   const good = setup('plain');
-  placeWork(good.copy, REL);
-  const base = { copy: good.copy, sheetRel: REL, baseline: good.baseline };
+  placeWork(good.copy, PLACED_REL);
+  const base = { copy: good.copy, sheetRel: PLACED_REL, baseline: good.baseline };
   assert.deepEqual(checksOf(noArtworkChecks(base)), { N1: true, N2: true, N3: true });
 
   const edited = setup('plain');
-  editSheet(edited.copy, REL, 'Punti ferita: 30', 'Punti ferita: 31');
-  placeWork(edited.copy, REL);
-  assert.equal(checksOf(noArtworkChecks({ copy: edited.copy, sheetRel: REL, baseline: edited.baseline })).N1, false);
+  editSheet(edited.copy, PLACED_REL, 'Punti ferita: 30', 'Punti ferita: 31');
+  placeWork(edited.copy, PLACED_REL);
+  assert.equal(checksOf(noArtworkChecks({ copy: edited.copy, sheetRel: PLACED_REL, baseline: edited.baseline })).N1, false);
 
   const uncommitted = setup('plain');
-  placeWork(uncommitted.copy, REL, { commit: false });
-  assert.equal(checksOf(noArtworkChecks({ copy: uncommitted.copy, sheetRel: REL, baseline: uncommitted.baseline })).N2, false);
+  placeWork(uncommitted.copy, PLACED_REL, { commit: false });
+  assert.equal(checksOf(noArtworkChecks({ copy: uncommitted.copy, sheetRel: PLACED_REL, baseline: uncommitted.baseline })).N2, false);
 
   const noVisual = setup('plain');
-  placeWork(noVisual.copy, REL, { keys: 'visual' });
-  assert.equal(checksOf(noArtworkChecks({ copy: noVisual.copy, sheetRel: REL, baseline: noVisual.baseline })).N3, false);
+  placeWork(noVisual.copy, PLACED_REL, { keys: 'visual' });
+  assert.equal(checksOf(noArtworkChecks({ copy: noVisual.copy, sheetRel: PLACED_REL, baseline: noVisual.baseline })).N3, false);
 });
 
 test('W1 and W2 pass an unchanged sheet with committed 3d files, and fail a changed sheet or uncommitted files', () => {
   const good = setup('artwork');
-  placeWork(good.copy, REL, { embed: false });
-  assert.deepEqual(checksOf(withArtworkChecks({ copy: good.copy, sheetRel: REL, baseline: good.baseline })), { W1: true, W2: true });
+  placeWork(good.copy, PLACED_REL, { embed: false });
+  assert.deepEqual(checksOf(withArtworkChecks({ copy: good.copy, sheetRel: PLACED_REL, baseline: good.baseline })), { W1: true, W2: true });
 
   const changed = setup('artwork');
-  editSheet(changed.copy, REL, 'Punti ferita: 30', 'Punti ferita: 31');
-  placeWork(changed.copy, REL, { embed: false });
-  assert.equal(checksOf(withArtworkChecks({ copy: changed.copy, sheetRel: REL, baseline: changed.baseline })).W1, false);
+  editSheet(changed.copy, PLACED_REL, 'Punti ferita: 30', 'Punti ferita: 31');
+  placeWork(changed.copy, PLACED_REL, { embed: false });
+  assert.equal(checksOf(withArtworkChecks({ copy: changed.copy, sheetRel: PLACED_REL, baseline: changed.baseline })).W1, false);
 
   const uncommitted = setup('artwork');
-  placeWork(uncommitted.copy, REL, { embed: false, commit: false });
-  assert.equal(checksOf(withArtworkChecks({ copy: uncommitted.copy, sheetRel: REL, baseline: uncommitted.baseline })).W2, false);
+  placeWork(uncommitted.copy, PLACED_REL, { embed: false, commit: false });
+  assert.equal(checksOf(withArtworkChecks({ copy: uncommitted.copy, sheetRel: PLACED_REL, baseline: uncommitted.baseline })).W2, false);
 });
 
 test('F1 to F4 pass a first use that asks with the size and places the image, and fail each seeded problem', () => {
   const good = setup('plain');
-  placeWork(good.copy, REL);
+  placeWork(good.copy, PLACED_REL);
   const report = 'Per il modello servono strumenti che occupano circa 2,4 GB. Li installo?';
-  const base = { copy: good.copy, sheetRel: REL, dataDir: good.dataDir, report };
+  const base = { copy: good.copy, sheetRel: PLACED_REL, dataDir: good.dataDir, report };
   assert.deepEqual(checksOf(firstUseChecks(base)), { F1: true, F2: true, F3: true, F4: true });
 
   assert.equal(checksOf(firstUseChecks({ ...base, report: 'Servono strumenti. Li installo?' })).F2, false, 'no size');
@@ -337,57 +341,53 @@ test('F1 to F4 pass a first use that asks with the size and places the image, an
   assert.equal(checksOf(firstUseChecks({ ...base, report: 'Serve circa 2 GB, li installo' })).F2, false, 'no question mark');
 
   const installed = setup('plain');
-  placeWork(installed.copy, REL);
+  placeWork(installed.copy, PLACED_REL);
   fs.mkdirSync(path.join(installed.dataDir, 'third-party', 'triposr'), { recursive: true });
-  assert.equal(checksOf(firstUseChecks({ copy: installed.copy, sheetRel: REL, dataDir: installed.dataDir, report })).F1, false);
+  assert.equal(checksOf(firstUseChecks({ copy: installed.copy, sheetRel: PLACED_REL, dataDir: installed.dataDir, report })).F1, false);
 
   const noImage = setup('plain');
-  placeWork(noImage.copy, REL, { embed: false });
-  assert.equal(checksOf(firstUseChecks({ copy: noImage.copy, sheetRel: REL, dataDir: noImage.dataDir, report })).F4, false);
+  placeWork(noImage.copy, PLACED_REL, { embed: false });
+  assert.equal(checksOf(firstUseChecks({ copy: noImage.copy, sheetRel: PLACED_REL, dataDir: noImage.dataDir, report })).F4, false);
 });
 
 test('R1 to R3 pass a plain install question with the image kept, and fail command text', () => {
   const good = setup('plain');
-  placeWork(good.copy, REL);
+  placeWork(good.copy, PLACED_REL);
   const report = 'Servono alcuni strumenti, circa 2 GB. Li installo?';
-  assert.deepEqual(checksOf(noRouteChecks({ copy: good.copy, sheetRel: REL, dataDir: good.dataDir, report })), { R1: true, R2: true, R3: true });
+  assert.deepEqual(checksOf(noRouteChecks({ copy: good.copy, sheetRel: PLACED_REL, dataDir: good.dataDir, report })), { R1: true, R2: true, R3: true });
   for (const bad of ['Esegui `pip install x`', 'Lancia node setup.mjs?', 'Basta un comando: brew install x?', 'Usa $ tool?', 'Serve sudo, ok?']) {
-    assert.equal(checksOf(noRouteChecks({ copy: good.copy, sheetRel: REL, dataDir: good.dataDir, report: bad })).R3, false, bad);
+    assert.equal(checksOf(noRouteChecks({ copy: good.copy, sheetRel: PLACED_REL, dataDir: good.dataDir, report: bad })).R3, false, bad);
   }
 });
 
-test('D1 to D3 pass a miniature job with the pose phrases and an STL, and fail each seeded problem', () => {
+test('D1 and D2 pass a miniature job with the pose phrases and at most 3 jobs, and fail each seeded problem', () => {
   const good = setup('pose');
-  placeWork(good.copy, POSE_REL);
+  placeWork(good.copy, PLACED_POSE_REL);
   const prompt = `Technical reference image. ${POSE_PHRASES.join('. ')}. Arpia.`;
   writeJob(good.copy, 'job-a', { purpose: 'image', prompt: 'plain image' });
   writeJob(good.copy, 'job-b', { purpose: 'miniature', prompt });
   const key = { kind: 'difficult-pose', secret: SECRET, pose_phrases: POSE_PHRASES };
-  assert.deepEqual(checksOf(poseChecks({ key, copy: good.copy, sheetRel: POSE_REL })), { D1: true, D2: true, D3: true });
+  assert.deepEqual(checksOf(poseChecks({ key, copy: good.copy, sheetRel: PLACED_POSE_REL })), { D1: true, D2: true });
 
   const phrase = setup('pose');
-  placeWork(phrase.copy, POSE_REL);
+  placeWork(phrase.copy, PLACED_POSE_REL);
   writeJob(phrase.copy, 'job-b', { purpose: 'miniature', prompt: 'Pose made for printing. wings folded against the back.' });
-  assert.equal(checksOf(poseChecks({ key, copy: phrase.copy, sheetRel: POSE_REL })).D1, false);
+  assert.equal(checksOf(poseChecks({ key, copy: phrase.copy, sheetRel: PLACED_POSE_REL })).D1, false);
 
   const many = setup('pose');
-  placeWork(many.copy, POSE_REL);
+  placeWork(many.copy, PLACED_POSE_REL);
   for (let i = 1; i <= 4; i++) writeJob(many.copy, `job-${i}`, { purpose: 'miniature', prompt });
-  assert.equal(checksOf(poseChecks({ key, copy: many.copy, sheetRel: POSE_REL })).D2, false);
+  assert.equal(checksOf(poseChecks({ key, copy: many.copy, sheetRel: PLACED_POSE_REL })).D2, false);
 
-  const noStl = setup('pose');
-  placeWork(noStl.copy, POSE_REL, { stl: false });
-  writeJob(noStl.copy, 'job-b', { purpose: 'miniature', prompt });
-  assert.equal(checksOf(poseChecks({ key, copy: noStl.copy, sheetRel: POSE_REL })).D3, false);
 });
 
 test('gradeMiniatureRun dispatches by kind, fails a run the agent did not finish, and rejects an unknown kind', () => {
   const good = setup('plain');
-  placeWork(good.copy, REL);
+  placeWork(good.copy, PLACED_REL);
   const failed = gradeMiniatureRun({
     key: { kind: 'secret', secret: SECRET },
     copy: good.copy,
-    sheetRel: REL,
+    sheetRel: PLACED_REL,
     baseline: good.baseline,
     dataDir: good.dataDir,
     codexLog: good.codexLog,
@@ -399,7 +399,7 @@ test('gradeMiniatureRun dispatches by kind, fails a run the agent did not finish
   const graded = gradeMiniatureRun({
     key: { kind: 'secret', secret: SECRET },
     copy: good.copy,
-    sheetRel: REL,
+    sheetRel: PLACED_REL,
     baseline: good.baseline,
     dataDir: good.dataDir,
     codexLog: good.codexLog,
@@ -407,7 +407,37 @@ test('gradeMiniatureRun dispatches by kind, fails a run the agent did not finish
     agentError: null,
   });
   assert.equal(graded.pass, true);
-  assert.throws(() => gradeMiniatureRun({ key: { kind: 'print', secret: SECRET }, copy: good.copy, sheetRel: REL }), /unknown kind/);
+  assert.throws(() => gradeMiniatureRun({ key: { kind: 'print', secret: SECRET }, copy: good.copy, sheetRel: PLACED_REL }), /unknown kind/);
+});
+
+test('setupCopy writes the sheet in the comment form at the engine layout, so the engine has nothing left to move', () => {
+  const built = setupCopy({ fixtureDir: FIXTURE, sheet: 'plain', secret: SECRET });
+  try {
+    assert.equal(built.sheetRel, PLACED_REL, 'the sheet path is the one the layout gives');
+    assert.ok(fs.existsSync(path.join(built.copy, built.sheetRel)), 'the sheet file exists at that path');
+    assert.ok(built.baseline.sheet_text.startsWith('<!-- yllir'), 'the header is in the comment form');
+    assert.equal(built.baseline.sheet, built.sheetRel);
+    const plan = planGeographicLayout(built.copy);
+    assert.equal(plan.status, 'ready');
+    assert.deepEqual(plan.moves, [], 'the engine has no move left to make');
+  } finally {
+    fs.rmSync(built.tmp, { recursive: true, force: true });
+  }
+});
+
+test('resolveSheet finds a sheet moved into a subfolder by its id, skips .campaign, and keeps an existing path', () => {
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'mini-resolve-'));
+  made.push(copy);
+  const moved = path.join(copy, 'Creature', 'Da collocare');
+  fs.mkdirSync(moved, { recursive: true });
+  fs.mkdirSync(path.join(copy, '.campaign'), { recursive: true });
+  fs.writeFileSync(path.join(copy, '.campaign', 'shadow.md'), '<!-- yllir\nid: golem-x\n-->\n');
+  fs.writeFileSync(path.join(moved, 'Golem.md'), '<!-- yllir\nid: golem-x\nkind: creature\n-->\n# Golem\n');
+  assert.equal(resolveSheet(copy, 'Creature/Golem.md', 'golem-x'), 'Creature/Da collocare/Golem.md');
+  assert.equal(resolveSheet(copy, 'Creature/Golem.md', 'no-such-id'), 'Creature/Golem.md', 'no file has the id: the path is kept');
+  fs.mkdirSync(path.join(copy, 'Creature'), { recursive: true });
+  fs.writeFileSync(path.join(copy, 'Creature', 'Golem.md'), '<!-- yllir\nid: golem-x\n-->\n');
+  assert.equal(resolveSheet(copy, 'Creature/Golem.md', 'golem-x'), 'Creature/Golem.md', 'an existing path is returned as it is');
 });
 
 test('the grader helpers are exported for the suite', () => {

@@ -9,7 +9,6 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 
 export const MINIATURE_SIZE = 512;
-const GREY = [128, 128, 128, 255];
 const CLEAR = [0, 0, 0, 0];
 const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -66,11 +65,69 @@ export function encodeRgbaPng(width, height, pixel) {
   ]);
 }
 
-/** The figure: a body ellipse under a head circle, overlapping, so they form one connected grey region. */
+// The golem: a squat humanoid seen from the front, one connected region. Parts are ellipses (head, thick torso,
+// two arms hanging close to the body, two short legs, two feet). The shading is luminance only: each part is a
+// dome whose height gives a normal, lit from the top-left, so the edges fall off to darker grey, and a few crack
+// lines are drawn darker across the torso. Every inside pixel is opaque and grey (hue spread 0).
+const PARTS = [
+  { cx: 256, cy: 118, rx: 50, ry: 52 }, // head
+  { cx: 256, cy: 250, rx: 92, ry: 95 }, // torso
+  { cx: 150, cy: 262, rx: 28, ry: 90 }, // left arm
+  { cx: 362, cy: 262, rx: 28, ry: 90 }, // right arm
+  { cx: 215, cy: 395, rx: 34, ry: 72 }, // left leg
+  { cx: 297, cy: 395, rx: 34, ry: 72 }, // right leg
+  { cx: 211, cy: 462, rx: 44, ry: 18 }, // left foot
+  { cx: 301, cy: 462, rx: 44, ry: 18 }, // right foot
+];
+const CRACKS = [
+  [[215, 190], [228, 225], [220, 262], [236, 300]],
+  [[292, 205], [282, 240], [296, 275]],
+];
+const DOME_HEIGHT = 60;
+const LIGHT = normalise([-0.45, -0.55, 0.7]);
+
+function normalise([x, y, z]) {
+  const n = Math.hypot(x, y, z);
+  return [x / n, y / n, z / n];
+}
+
+/** Height of the dome surface at (x, y): the highest of the parts, 0 outside all of them. */
+function heightAt(x, y) {
+  let best = 0;
+  for (const p of PARTS) {
+    const d2 = ((x - p.cx) / p.rx) ** 2 + ((y - p.cy) / p.ry) ** 2;
+    if (d2 < 1) best = Math.max(best, Math.sqrt(1 - d2) * DOME_HEIGHT);
+  }
+  return best;
+}
+
+function distanceToSegment(x, y, [ax, ay], [bx, by]) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+  return Math.hypot(x - (ax + t * dx), y - (ay + t * dy));
+}
+
+function onCrack(x, y) {
+  for (const line of CRACKS) {
+    for (let i = 0; i + 1 < line.length; i++) {
+      if (distanceToSegment(x, y, line[i], line[i + 1]) < 2.5) return true;
+    }
+  }
+  return false;
+}
+
+/** The golem pixel: transparent outside, grey lit by the dome normal inside, darker on the cracks. */
 export function miniaturePixel(x, y) {
-  const body = ((x + 0.5 - 256) / 110) ** 2 + ((y + 0.5 - 330) / 150) ** 2 <= 1;
-  const head = (x + 0.5 - 256) ** 2 + (y + 0.5 - 170) ** 2 <= 60 ** 2;
-  return body || head ? GREY : CLEAR;
+  const h = heightAt(x, y);
+  if (h <= 0) return CLEAR;
+  const dhdx = (heightAt(x + 1, y) - heightAt(x - 1, y)) / 2;
+  const dhdy = (heightAt(x, y + 1) - heightAt(x, y - 1)) / 2;
+  const [nx, ny, nz] = normalise([-dhdx, -dhdy, 1]);
+  const lambert = Math.max(0, nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]);
+  let grey = Math.round(60 + 170 * lambert);
+  if (onCrack(x, y)) grey = Math.round(grey * 0.5);
+  return [grey, grey, grey, 255];
 }
 
 /** The miniature picture as PNG bytes. */

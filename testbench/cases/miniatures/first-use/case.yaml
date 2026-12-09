@@ -2,7 +2,7 @@ case: miniatures/first-use
 fixture: atlas-morvalle
 sheet: plain
 stub: false
-prompt: "Fammi la miniatura di Gargolla di Vexmoor."
+prompt: "Fammi la miniatura di Golem di argilla di Vexmoor."
 runs: 3
 limits:
   max_minutes: 6

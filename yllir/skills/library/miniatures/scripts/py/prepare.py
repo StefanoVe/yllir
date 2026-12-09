@@ -8,7 +8,8 @@ write a binary STL plus a provenance file (prepare.json).
 
 Usage: python prepare.py --raw <file> --out-dir <job folder> --up-axis z|y
        --height-mm <float> --base-mm <float> --base-thickness-mm <float>
-       --budget-triangles <int>
+       --budget-triangles <int> [--front-axis=+x|-x|+y|-y]
+       (use the = form for -x and -y, or argparse reads them as options)
 """
 
 import argparse
@@ -37,6 +38,8 @@ RAY_DIRECTIONS = np.array(
     ]
 )
 RAY_DIRECTIONS = RAY_DIRECTIONS / np.linalg.norm(RAY_DIRECTIONS, axis=1, keepdims=True)
+# Turn about Z (degrees) that brings each front axis to -Y, where the preview camera stands.
+FRONT_TURN_DEG = {"+x": -90.0, "-x": 90.0, "+y": 180.0, "-y": 0.0}
 
 
 class PrepareError(Exception):
@@ -68,6 +71,13 @@ def orient(mesh, up_axis):
     """Turn a Y-up model into Z-up; a Z-up model is left as it is."""
     if up_axis == "y":
         mesh.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, [1, 0, 0]))
+
+
+def face_front(mesh, front_axis):
+    """Turn about Z so the model's front axis points to -Y (the front camera side)."""
+    turn = FRONT_TURN_DEG[front_axis]
+    if turn:
+        mesh.apply_transform(trimesh.transformations.rotation_matrix(np.radians(turn), [0, 0, 1]))
 
 
 def centre_and_stand(mesh):
@@ -321,6 +331,7 @@ def prepare(args):
     mesh = load_mesh(args.raw)
     raw_triangles = int(len(mesh.faces))
     orient(mesh, args.up_axis)
+    face_front(mesh, args.front_axis)
     scale_factor = scale_and_place(mesh, args.height_mm)
 
     kept, removed, flagged = classify_shells(split_shells(mesh))
@@ -338,6 +349,7 @@ def prepare(args):
     merged.export(os.path.join(args.out_dir, "prepared.stl"), file_type="stl")
     record = {
         "up_axis": args.up_axis,
+        "front_axis": args.front_axis,
         "scale_factor": scale_factor,
         "height_mm": args.height_mm,
         "base_mm": args.base_mm,
@@ -372,6 +384,8 @@ def parse_args(argv):
     parser.add_argument("--base-mm", required=True, type=float)
     parser.add_argument("--base-thickness-mm", required=True, type=float)
     parser.add_argument("--budget-triangles", required=True, type=int)
+    parser.add_argument("--front-axis", default="-y", choices=list(FRONT_TURN_DEG),
+                        help="axis the model faces (default -y, the preview front)")
     return parser.parse_args(argv)
 
 

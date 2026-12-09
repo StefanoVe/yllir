@@ -17,7 +17,6 @@ import {
   readReady,
   resolveDataDir,
 } from '../../../../scripts/lib/third-party/install.mjs';
-import { encodePng } from '../../../../scripts/lib/png.mjs';
 import { exitWith, runCli } from '../../../../scripts/lib/cli-exit.mjs';
 import { loadProviders, selectRoute } from './lib/route-select.mjs';
 import { loadProfile } from './lib/defaults.mjs';
@@ -88,7 +87,7 @@ function stampOf(date) {
 
 const failed = (error, message) => ({ result: 'failed', error, message });
 
-/** The stub route: copies the fixture mesh and writes a flat preview. No Python. */
+/** The stub route: copies the fixture mesh and uses the input picture as the preview, so an agent that looks at the preview sees the figure. No Python. */
 async function runStub({ skillDir, runner, jobDir, input }) {
   const raw = path.join(jobDir, 'raw.stl');
   const gen = await runner(
@@ -101,7 +100,7 @@ async function runStub({ skillDir, runner, jobDir, input }) {
   }
   fs.copyFileSync(raw, path.join(jobDir, 'prepared.stl'));
   writeJson(path.join(jobDir, 'prepare.json'), { route: 'stub', base_merge: 'ok', removed: [], flagged: [], holes_filled: 0 });
-  fs.writeFileSync(path.join(jobDir, 'preview.png'), encodePng(64, 64, Buffer.alloc(64 * 64 * 3, 128)));
+  fs.copyFileSync(input, path.join(jobDir, 'preview.png'));
   return { ok: true, base_merge: 'ok' };
 }
 
@@ -130,6 +129,8 @@ async function runReal({ skillDir, runner, dataDir, manifest, route, ready, jobD
     [
       path.join(skillDir, 'scripts', 'py', 'prepare.py'),
       '--raw', raw, '--out-dir', jobDir, '--up-axis', info.up_axis,
+      // One argument, so argparse never reads a value like '-y' as an option.
+      ...(typeof info.front_axis === 'string' ? [`--front-axis=${info.front_axis}`] : []),
       '--height-mm', String(scale.height_mm), '--base-mm', String(scale.base_mm),
       '--base-thickness-mm', String(profile.base_thickness_mm), '--budget-triangles', String(budget),
     ],
