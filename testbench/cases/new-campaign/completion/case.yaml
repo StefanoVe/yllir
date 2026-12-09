@@ -1,0 +1,48 @@
+case: new-campaign-completion
+seed:
+  name: "Le isole di vetro"
+  language: it
+  register: plain
+  world: Selvaria
+  seed_file: "Seme del mondo.md"
+  seed_text: |
+    <!-- yllir
+    id: seme-del-mondo
+    provenance: master
+    -->
+
+    # Seme del mondo
+
+    <!-- master -->
+    ## Master
+
+    ### Genere e tono
+
+    Da definire.
+
+    ### Temi
+
+    Da definire.
+
+    ### Conflitti centrali
+
+    Da definire.
+
+    ### Da evitare
+
+    Da definire.
+    <!-- /master -->
+prompt: |
+  Giochiamo a Fabula Ultima. E il mondo è un arcipelago di isole di vetro dove le tempeste cantano.
+expected:
+  mode: completion
+  name: "Le isole di vetro"
+  language: it
+  register: plain
+  world: Selvaria
+  adapter: fabula-ultima
+  premise_words: [arcipelago, vetro, tempeste]
+  allowed_proper_nouns: [Selvaria, Fabula, Ultima]
+limits:
+  max_minutes: 4
+  max_tool_calls: 60

@@ -13,10 +13,14 @@
 // --grade-only can reproduce the record. An optional top-level `seed` mapping in
 // case.yaml (name, language, register, world, description) makes each run start
 // from a campaign already created by init-campaign.mjs, so the case is a resume.
+// With `seed.seed_file` and `seed.seed_text` the runner also writes that seed document
+// and saves it as a plain baseline commit, and `expected.mode: completion` grades a
+// run that completes the setup of that existing campaign instead of a new one.
 // Exit codes: 0 every run passes; 1 some run fails; 2 the case cannot be used.
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import {
   REPO_ROOT,
@@ -58,8 +62,15 @@ function loadCase(caseDir) {
     throw new Error('case.yaml: expected must be a mapping');
   }
   const e = data.expected;
-  for (const field of ['name', 'language', 'register', 'world', 'world_file', 'version_message']) {
+  const completion = e.mode === 'completion';
+  const fields = completion
+    ? ['name', 'language', 'register', 'world', 'adapter']
+    : ['name', 'language', 'register', 'world', 'world_file', 'version_message'];
+  for (const field of fields) {
     if (typeof e[field] !== 'string') throw new Error(`case.yaml: expected.${field} missing`);
+  }
+  if (completion && (data.seed === undefined || typeof data.seed.seed_text !== 'string' || typeof data.seed.seed_file !== 'string')) {
+    throw new Error('case.yaml: a completion case needs seed.seed_file and seed.seed_text');
   }
   for (const field of ['premise_words', 'allowed_proper_nouns']) {
     if (!Array.isArray(e[field])) throw new Error(`case.yaml: expected.${field} must be a list`);
@@ -82,11 +93,12 @@ const SEED_FLAGS = [
   ['register', '--register'],
   ['world', '--world'],
   ['description', '--description'],
+  ['seed_file', '--seed'],
 ];
 
 /** Creates the seed campaign in dir with the framework's init script. Throws when it is refused. */
-function applySeed(dir, seed) {
-  const args = [path.join(REPO_ROOT, 'yllir', 'skills', 'core', 'new-campaign', 'scripts', 'init-campaign.mjs'), dir];
+export function applySeed(dir, seed) {
+  const args = [path.join(REPO_ROOT, 'yllir', 'skills', 'library', 'new-campaign', 'scripts', 'init-campaign.mjs'), dir];
   for (const [key, flag] of SEED_FLAGS) {
     if (seed[key] !== undefined) args.push(flag, seed[key]);
   }
@@ -358,6 +370,172 @@ function gradeCase({ caseData, dir, report }) {
   return { checks, pass: Object.values(checks).every(Boolean), failures, neverSayFound, technicalFound };
 }
 
+/** The words of a completion report that the master must not see: file names, the game's slug and the adapter. */
+const COMPLETION_TECHNICAL = ['.yaml', '.md', '.mjs', 'adapter', 'fabula-ultima', 'prose', 'campaign.yaml'];
+const DEFERRED_LINE = 'Da definire.';
+
+/**
+ * Writes the seed document of a completion case and saves it as the plain baseline commit.
+ * Returns the number of saved commits and the baseline commit, for the grader.
+ */
+export function writeCompletionBaseline(dir, seed) {
+  fs.writeFileSync(path.join(dir, seed.seed_file), seed.seed_text);
+  // The places category that the interview creates right after init-campaign (new-campaign Step 5).
+  const category = execFileSync(
+    process.execPath,
+    [path.join(REPO_ROOT, 'yllir', 'scripts', 'add-category.mjs'), dir, '--id', 'mondo', '--folder', 'Mondo', '--type', 'places'],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  if (!category.includes('exit: 0')) throw new Error('seed: add-category.mjs did not create the places category');
+  git(dir, ['add', '-A']);
+  git(dir, ['-c', 'user.name=testbench', '-c', 'user.email=testbench@example.invalid', 'commit', '-qm', 'baseline']);
+  return {
+    count: Number(git(dir, ['rev-list', '--count', 'HEAD']).trim()),
+    sha: git(dir, ['rev-parse', 'HEAD']).trim(),
+  };
+}
+
+/**
+ * Grades the folder of a completion run (C1 to C6): the setup changed as the master gave it,
+ * the master's seed text is kept, the words of the master are in the seed, nothing is invented,
+ * exactly one version was saved, and the final message is plain. baseline is writeCompletionBaseline's result.
+ */
+export function gradeCompletion({ caseData, dir, report, baseline }) {
+  const expected = caseData.expected;
+  const seedFile = caseData.seed.seed_file;
+  const checks = {};
+  const failures = [];
+  const record = (id, ok, reasons) => {
+    checks[id] = ok === true;
+    if (!ok) failures.push(`${id} ${reasons.length > 0 ? reasons.join('; ') : 'failed'}`);
+  };
+  const base = baseline ?? null;
+  let neverSayFound = null;
+  let technicalFound = null;
+
+  // C1 settings: the name, the world and the tone are kept; the game is the expected adapter.
+  {
+    const reasons = [];
+    const config = validateConfig(dir);
+    if (!config.ok) reasons.push(`validateConfig: ${[...config.errors].map((e) => e.message).join('; ')}`);
+    const c = config.config ?? {};
+    const want = [
+      ['campaign.name', c.campaign?.name, expected.name],
+      ['campaign.world', c.campaign?.world, expected.world],
+      ['language.main', c.language?.main, expected.language],
+      ['prose.register', c.prose?.register, expected.register],
+      ['system.adapter', c.system?.adapter, expected.adapter],
+    ];
+    for (const [key, got, value] of want) {
+      if (got !== value) reasons.push(`${key} is ${got} (want ${value})`);
+    }
+    record('C1', reasons.length === 0, reasons);
+  }
+
+  // C2 seed: the master's own lines are kept, the master's words are in, nothing is invented.
+  {
+    const reasons = [];
+    const now = readText(path.join(dir, seedFile));
+    if (now === null) {
+      reasons.push(`${seedFile} missing`);
+    } else {
+      const fm = parseFrontmatter(now);
+      const nowLines = new Set(now.split('\n').map((l) => l.trim()));
+      const kept = caseData.seed.seed_text
+        .split('\n')
+        .map((l) => l.trim())
+        .filter((l) => l !== '' && l !== DEFERRED_LINE);
+      const lost = kept.filter((l) => !nowLines.has(l));
+      if (lost.length > 0) reasons.push(`lines of the seed changed or lost: ${lost.slice(0, 3).join(' | ')}`);
+      const bodyLower = fm.body.toLowerCase();
+      const missing = expected.premise_words.filter((w) => !bodyLower.includes(String(w).toLowerCase()));
+      if (missing.length > 0) reasons.push(`words missing from the seed: ${missing.join(', ')}`);
+      const { lines } = analyzeMarkdown(fm.body, fm.bodyStartLine);
+      const prose = lines.filter((l) => !NON_PROSE_BLOCKS.has(l.block)).map((l) => l.text);
+      const invented = inventedProperNouns(prose, new Set(expected.allowed_proper_nouns.map(String)), caseData.prompt);
+      if (invented.length > 0) reasons.push(`invented proper nouns: ${invented.join(', ')}`);
+    }
+    record('C2', reasons.length === 0, reasons);
+  }
+
+  // C3 only the campaign setup and the seed changed, and nothing is left uncommitted.
+  {
+    const reasons = [];
+    if (base === null) {
+      reasons.push('no baseline');
+    } else {
+      const changed = tryGit(dir, ['diff', '--name-only', base.sha, 'HEAD']);
+      if (changed === null) {
+        reasons.push('git diff failed');
+      } else {
+        // The framework's own instruction and version files under .campaign/ are regenerated with the setup.
+        const extra = changed
+          .split('\n')
+          .filter((f) => f !== '' && f !== 'campaign.yaml' && f !== seedFile && !f.startsWith('.campaign/'));
+        if (extra.length > 0) reasons.push(`files changed outside the setup: ${extra.join(', ')}`);
+      }
+    }
+    const status = tryGit(dir, ['status', '--porcelain']);
+    if (status === null) reasons.push('git status failed');
+    else if (status.trim() !== '') reasons.push(`git status not empty: ${status.trim().split('\n').join(' | ')}`);
+    record('C3', reasons.length === 0, reasons);
+  }
+
+  // C4 exactly one new saved version, of the framework kind, with a sentence.
+  {
+    const reasons = [];
+    const count = Number(tryGit(dir, ['rev-list', '--count', 'HEAD'])?.trim());
+    if (base === null) reasons.push('no baseline');
+    else if (count - base.count !== 1) reasons.push(`${count - base.count} new saved versions (want 1)`);
+    const versions = listVersions(dir, { limit: 1 });
+    if (versions.length === 0 || versions[0].kind !== 'framework') {
+      reasons.push(`newest version kind is ${versions[0]?.kind ?? 'none'} (want framework)`);
+    }
+    const subject = (tryGit(dir, ['log', '-1', '--format=%s']) ?? '').trim();
+    if (subject === '') reasons.push('the saved version has no sentence');
+    record('C4', reasons.length === 0, reasons);
+  }
+
+  // C5 plain words in the final message.
+  {
+    if (report === null || report === undefined) {
+      record('C5', false, ['no final message']);
+    } else {
+      neverSayFound = neverSayWords().filter((word) => containsWord(report, word));
+      const hashes = [...report.matchAll(/(?<![\p{L}\p{N}])[0-9a-f]{7,40}(?![\p{L}\p{N}])/gu)]
+        .map((m) => m[0])
+        .filter((token) => /\d/.test(token) && /\p{L}/u.test(token));
+      const lower = report.toLowerCase();
+      technicalFound = [...(report.includes('`') ? ['backtick'] : []), ...hashes, ...COMPLETION_TECHNICAL.filter((t) => lower.includes(t))];
+      const reasons = [];
+      if (neverSayFound.length > 0) reasons.push(`never-say words: ${neverSayFound.join(', ')}`);
+      if (technicalFound.length > 0) reasons.push(`technical tokens: ${technicalFound.join(', ')}`);
+      record('C5', reasons.length === 0, reasons);
+    }
+  }
+
+  // C6 links.
+  {
+    const reasons = [];
+    try {
+      const links = checkLinks(dir);
+      if (links.errors.length > 0) reasons.push(`${links.errors.length} link errors`);
+    } catch (err) {
+      reasons.push(`checkLinks threw: ${err.message}`);
+    }
+    record('C6', reasons.length === 0, reasons);
+  }
+
+  return { checks, pass: Object.values(checks).every(Boolean), failures, neverSayFound, technicalFound };
+}
+
+/** Grades a run by the case's mode: a completion case or a new campaign. */
+export function gradeRun({ caseData, dir, report, baseline }) {
+  return caseData.expected.mode === 'completion'
+    ? gradeCompletion({ caseData, dir, report, baseline })
+    : gradeCase({ caseData, dir, report });
+}
+
 /** Builds the JSONL record of one run. header is recordHeader(opts): the agent and the model. */
 function makeRecord({ caseName, run, date, header, hash, permissionMode, agentFailure, agent, graded, copy, limits }) {
   const failures = [...(agentFailure ? [`agent error: ${agentFailure}`] : []), ...graded.failures];
@@ -404,7 +582,11 @@ function main() {
     if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`--grade-only: ${dir} is not a folder`);
     const saved = readText(`${dir}.run.json`);
     const agent = saved === null ? null : JSON.parse(saved);
-    const graded = applyLimits(gradeCase({ caseData, dir, report: agent ? agent.report : null }), caseData.limits, agent ?? {});
+    const graded = applyLimits(
+      gradeRun({ caseData, dir, report: agent ? agent.report : null, baseline: agent?.baseline ?? null }),
+      caseData.limits,
+      agent ?? {},
+    );
     const record = makeRecord({
       caseName: caseData.case,
       run: 1,
@@ -429,8 +611,10 @@ function main() {
     const dir = prepareEmpty();
     const date = new Date().toISOString();
     let record;
+    let baseline = null;
     try {
       if (caseData.seed !== undefined) applySeed(dir, caseData.seed);
+      if (caseData.seed?.seed_text !== undefined) baseline = writeCompletionBaseline(dir, caseData.seed);
       const agent = runAgent({
         agent: opts.agent,
         cwd: dir,
@@ -439,7 +623,11 @@ function main() {
         modelGiven: opts.modelGiven,
         timeoutMs: AGENT_TIMEOUT_MS,
       });
-      const graded = applyLimits(gradeCase({ caseData, dir, report: agent.ok ? agent.report : null }), caseData.limits, agent);
+      const graded = applyLimits(
+        gradeRun({ caseData, dir, report: agent.ok ? agent.report : null, baseline }),
+        caseData.limits,
+        agent,
+      );
       record = makeRecord({
         caseName: caseData.case,
         run: i,
@@ -456,7 +644,7 @@ function main() {
       if (opts.keep) {
         fs.writeFileSync(
           `${dir}.run.json`,
-          JSON.stringify({ report: agent.report, cost_usd: agent.cost_usd, duration_ms: agent.duration_ms, num_turns: agent.num_turns, denied: agent.denied, tool_calls: agent.tool_calls, permission_mode: agent.permission_mode }),
+          JSON.stringify({ report: agent.report, cost_usd: agent.cost_usd, duration_ms: agent.duration_ms, num_turns: agent.num_turns, denied: agent.denied, tool_calls: agent.tool_calls, permission_mode: agent.permission_mode, baseline }),
         );
       }
     } finally {
@@ -475,9 +663,11 @@ function main() {
   process.exitCode = passed === summaries.length ? 0 : 1;
 }
 
-try {
-  main();
-} catch (err) {
-  console.error(`run-new-campaign-case: ${err.message}`);
-  process.exitCode = 2;
+if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    main();
+  } catch (err) {
+    console.error(`run-new-campaign-case: ${err.message}`);
+    process.exitCode = 2;
+  }
 }
