@@ -127,7 +127,7 @@ export function combatOf(
     notices: notices.slice(-20),
     title: meta?.title ?? "Combattimento",
     round: Math.max(1, state.round),
-    activeId: state.active ? (state.order[state.turn] ?? null) : null,
+    activeId: state.active && !state.vacated ? (state.order[state.turn] ?? null) : null,
     participants: ordered.map((p) => combatantOf(p, meta?.participants[p.id])),
     notes: meta?.notes ?? "",
     ...(meta?.threadId ? { threadId: meta.threadId } : {}),

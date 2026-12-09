@@ -234,6 +234,7 @@ export interface CombatState {
   order: string[];            // combatant ids in initiative order
   combatants: Combatant[];
   events: { at: string; text: string }[]; // short plain-language history, newest last, max 200
+  vacated?: string | boolean; // set after the acting combatant was removed; nobody is up until `next`
   revision: number;
 }
 

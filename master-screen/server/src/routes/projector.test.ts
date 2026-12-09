@@ -405,6 +405,21 @@ describe('projectCombat', () => {
     assert.equal(outOfRange.order.some((row) => row.current), false);
   });
 
+  it('marks nobody current when the combat is vacated, for the Fabula Ultima and D&D 2024 values', () => {
+    for (const vacated of ['heroes', 'enemies', 'same', 'wrap']) {
+      const projected = projectCombat(stateOf({ vacated }), null, null);
+      assert.ok(projected);
+      assert.deepEqual(projected.order.map((row) => row.id), ['c-1', 'c-2', 'c-4']);
+      assert.equal(projected.order.some((row) => row.current), false, `vacated ${vacated}`);
+    }
+  });
+
+  it('still marks the combatant at the turn index as current when the combat is not vacated', () => {
+    const projected = projectCombat(stateOf({ vacated: undefined }), null, null);
+    assert.ok(projected);
+    assert.deepEqual(projected.order.map((row) => row.current), [false, true, false]);
+  });
+
   it('gives an enemy only a health word, from its hit points: 100%, 60%, 40% and 0%', () => {
     assert.equal(enemyRow(10).health, 'unhurt');
     assert.equal(enemyRow(6).health, 'wounded');

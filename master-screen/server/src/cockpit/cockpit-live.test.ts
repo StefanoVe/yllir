@@ -337,6 +337,40 @@ test("combatOf: cardPending lists only the creatures whose sheet is being read, 
   expect("cardPending" in combatOf(state, meta)).toBe(false);
 });
 
+test("combatOf: a vacated fight has nobody up, for the Fabula Ultima ('heroes', 'enemies') and D&D 2024 ('same', 'wrap') values", () => {
+  const member = (id: string, side: "pc" | "enemy") =>
+    ({ id, name: id, side, initiative: 10, hp: 5, hpMax: 5, conditions: [], resources: {} }) as unknown as FrameworkCombatant;
+  const fight = (vacated?: string) =>
+    ({
+      active: true,
+      round: 1,
+      turn: 1,
+      order: ["pc-1", "e-1", "e-2"],
+      combatants: [member("pc-1", "pc"), member("e-1", "enemy"), member("e-2", "enemy")],
+      events: [],
+      ...(vacated === undefined ? {} : { vacated }),
+    }) as unknown as FrameworkCombatState;
+
+  expect(combatOf(fight("heroes"), null).activeId).toBe(null);
+  expect(combatOf(fight("enemies"), null).activeId).toBe(null);
+  expect(combatOf(fight("same"), null).activeId).toBe(null);
+  expect(combatOf(fight("wrap"), null).activeId).toBe(null);
+});
+
+test("combatOf: without vacated, the combatant at order[turn] is still up", () => {
+  const member = (id: string, side: "pc" | "enemy") =>
+    ({ id, name: id, side, initiative: 10, hp: 5, hpMax: 5, conditions: [], resources: {} }) as unknown as FrameworkCombatant;
+  const state = {
+    active: true,
+    round: 1,
+    turn: 1,
+    order: ["pc-1", "e-1", "e-2"],
+    combatants: [member("pc-1", "pc"), member("e-1", "enemy"), member("e-2", "enemy")],
+    events: [],
+  } as unknown as FrameworkCombatState;
+  expect(combatOf(state, null).activeId).toBe("e-1");
+});
+
 test("combat.add of an enemy with a sheet asks the card interpreter for that sheet", async () => {
   root = await mkdtemp(path.join(tmpdir(), "cockpit-live-"));
   const store = new CockpitStore(root);

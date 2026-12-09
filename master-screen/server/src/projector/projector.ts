@@ -86,7 +86,7 @@ export function projectCombat(
 ): ProjectedCombat | null {
   if (state === null || !state.active) return null;
   const byId = new Map(state.combatants.map((combatant) => [combatant.id, combatant] as const));
-  const currentId = state.order[state.turn];
+  const currentId = state.vacated ? undefined : state.order[state.turn];
   const order: ProjectedCombatant[] = [];
   for (const id of state.order) {
     const combatant = byId.get(id);
