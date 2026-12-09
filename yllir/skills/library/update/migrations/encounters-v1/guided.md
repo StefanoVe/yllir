@@ -40,7 +40,7 @@ enemies:
 3. A question stops only its own event: that event stays pending and is left out of the batch. The other events go on. Do not repeat a question the master has already answered.
 4. After every pending event has been processed, write the batch:
    a. If there are drafts, write them as one batch through the write cycle of `post-update.md`: pass every draft path as `--files` (campaign-relative, without `.campaign/drafts/`), with the message «Scene: combattimenti dichiarati» (English campaigns: «Scenes: fights declared»), and no `--note`. Do not run `--complete` before the commit succeeded. If there are no drafts, go on to step 4b.
-   b. Run `node "${CLAUDE_PLUGIN_ROOT}/skills/library/update/scripts/encounters.mjs" . --complete <comma-separated campaign-relative paths>` with every event of the batch and every event of step 2f. Its `completed` list names the events that are done. The others stay pending; their `errors` say why.
+   b. Run `node "${CLAUDE_PLUGIN_ROOT}/skills/library/update/scripts/encounters.mjs" . --complete <comma-separated campaign-relative paths>` with every event of the batch and every event of step 2f. Its `completed` list names the events that are done. The others stay pending; their `errors` say why. A path that contains a comma is passed as its own argument, never joined with other paths by a comma.
 5. Run `node "${CLAUDE_PLUGIN_ROOT}/skills/library/update/scripts/encounters.mjs" . --prepare` again. If `status` is `complete`, go to Completion. Otherwise, the migration stays pending: its remaining events are picked up the next time the campaign is opened.
 
 ## Completion

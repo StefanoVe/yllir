@@ -21,7 +21,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { checkBatch, commitBatch, recordReview } from './lib/engine/commit.mjs';
+import { checkBatch, commitBatch, recordReview, DRAFT_DIR } from './lib/engine/commit.mjs';
 import { buildContext } from './lib/engine/context.mjs';
 import { changePlan } from './lib/engine/change-plan.mjs';
 import { changeDraft } from './lib/engine/change-draft.mjs';
@@ -32,12 +32,14 @@ import { buildSubjectIndex } from './lib/subjects.mjs';
 import { checkPlotFlowchart } from './lib/plot/plot-flowchart.mjs';
 import { buildWorldIndex, writeWorldIndex } from './lib/world-graph.mjs';
 import { exitWith } from './lib/cli-exit.mjs';
+import { expandPathList } from './lib/path-list.mjs';
 
 const USAGE = [
   'usage: node engine.mjs <command> <root> [options]',
   '  context <root> [--subjects "a,b"] [--place id] [--session id] [--out .campaign/state/<file>]',
   '  check   <root> [--files "a,b"] [--files-from <file>] [--deletes "c"] [--sources "d"] [--sources-from <file>]',
   '  commit  <root> [--files "a,b"] [--files-from <file>] [--deletes "c"] [--sources "d"] [--sources-from <file>] --message "<text>" [--note "<text>"]',
+  '    check, commit and links: list flags (--files, --deletes, --sources) may be repeated; a path containing a comma works when given as its own --files value',
   '  review  <root> --outcome APPLY|FIX --drafts-hash <hash>',
   '  query   <root> <name> [args...]',
   '  index   <root>',
@@ -71,10 +73,8 @@ function print(value) {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
 }
 
-/** Comma list: split on `,`, trimmed, empty entries dropped. */
-function splitList(value) {
-  return value.split(',').map((item) => item.trim()).filter((item) => item !== '');
-}
+// Flags that may appear several times: their values are collected into an array.
+const REPEATABLE = new Set(['files', 'deletes', 'sources', 'subjects']);
 
 function parseArgs(argv) {
   const [command, root, ...rest] = argv;
@@ -97,14 +97,41 @@ function parseArgs(argv) {
     }
     const value = rest[i + 1];
     if (value === undefined || value.startsWith('--')) usageError(`${flag} needs a value`);
-    options[flag.slice(2)] = value;
+    const name = flag.slice(2);
+    if (REPEATABLE.has(name) && options[name] !== undefined) {
+      options[name] = [...[options[name]].flat(), value];
+    } else {
+      options[name] = value;
+    }
     i++;
   }
   return { command, root: path.resolve(root), options };
 }
 
-function listOption(options, name) {
-  return options[name] === undefined ? [] : splitList(options[name]);
+function isDraftFile(root, rel) {
+  try {
+    return fs.statSync(path.join(root, DRAFT_DIR, rel)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Paths of a list flag (see expandPathList). A new document of the batch exists only as a draft,
+ * so an occurrence that names an existing draft is kept whole too, comma included.
+ */
+function listPaths(values, root) {
+  const list = Array.isArray(values) ? values : [values];
+  return list.flatMap((value) => {
+    const t = typeof value === 'string' ? value.trim() : '';
+    if (t.includes(',') && isDraftFile(root, t)) return [t];
+    return expandPathList(value, root);
+  });
+}
+
+/** The values of a list flag as paths: a comma inside an existing file name is kept whole. */
+function listOption(options, name, root) {
+  return options[name] === undefined ? [] : listPaths(options[name], root);
 }
 
 /**
@@ -126,9 +153,9 @@ function readListFile(file) {
 }
 
 /** The `--name` list followed by the lines of the `--name-from` file, duplicates removed. */
-function mergedList(options, name) {
+function mergedList(options, name, root) {
   const fromFile = options[`${name}-from`] === undefined ? [] : readListFile(options[`${name}-from`]);
-  return [...new Set([...listOption(options, name), ...fromFile])];
+  return [...new Set([...listOption(options, name, root), ...fromFile])];
 }
 
 /** --out must be a file under .campaign/state/ of the campaign. */
@@ -145,7 +172,7 @@ async function run(parsed) {
   switch (command) {
     case 'context': {
       const pack = buildContext(root, {
-        subjects: listOption(options, 'subjects'),
+        subjects: listOption(options, 'subjects', root),
         place: options.place ?? null,
         session: options.session ?? null,
       });
@@ -159,9 +186,9 @@ async function run(parsed) {
     }
     case 'check': {
       const result = await checkBatch(root, {
-        files: mergedList(options, 'files'),
-        deletes: listOption(options, 'deletes'),
-        sources: mergedList(options, 'sources'),
+        files: mergedList(options, 'files', root),
+        deletes: listOption(options, 'deletes', root),
+        sources: mergedList(options, 'sources', root),
       });
       return { code: result.ok ? 0 : 1, value: result };
     }
@@ -170,9 +197,9 @@ async function run(parsed) {
         usageError('--message is required');
       }
       const result = await commitBatch(root, {
-        files: mergedList(options, 'files'),
-        deletes: listOption(options, 'deletes'),
-        sources: mergedList(options, 'sources'),
+        files: mergedList(options, 'files', root),
+        deletes: listOption(options, 'deletes', root),
+        sources: mergedList(options, 'sources', root),
         message: options.message,
         note: options.note ?? '',
       });
@@ -253,7 +280,7 @@ async function run(parsed) {
         usageError('--plan and --message are for apply mode only; use --apply');
       }
       const result = planReview(root, {
-        files: listOption(options, 'files'),
+        files: listOption(options, 'files', root),
         out: options.out === undefined ? DEFAULT_PLAN_FILE : checkedOutPath(options.out),
       });
       return { code: 0, value: result };

@@ -6,8 +6,10 @@
 //   status <root>
 //   save <root> --message "<sentence>" [--kind framework|manual]
 //   save-manual <root> --message "<sentence>"
-//   list <root> [--limit N] [--paths a.md,b.md]
+//   list <root> [--limit N] [--paths a.md,b.md] [--paths "Items/Name, subtitle.md"]
 //   restore <root> --to <hash> [--paths a.md,b.md] --message "<sentence>"
+// --paths may be repeated. An occurrence naming an existing file is kept whole, so a comma
+// in a file name survives; otherwise it is split on commas.
 // Exit codes: 0 success, 1 known error, 2 usage error.
 
 import path from 'node:path';
@@ -20,6 +22,7 @@ import {
   restore,
 } from './lib/versions.mjs';
 import { exitWith, runCli } from './lib/cli-exit.mjs';
+import { expandPathList } from './lib/path-list.mjs';
 
 const COMMANDS = {
   ensure: [],
@@ -62,15 +65,26 @@ function parseArgs(argv) {
     if (value === undefined || value.startsWith('--')) {
       usageError(`${flag} needs a value`);
     }
-    options[flag.slice(2)] = value;
+    if (flag === '--paths') {
+      options.paths = [...(options.paths ?? []), value];
+    } else {
+      options[flag.slice(2)] = value;
+    }
     i++;
   }
   return { command, root: path.resolve(root), options };
 }
 
-function parsePaths(value) {
-  const paths = value.split(',');
-  return paths.some((item) => item === '') ? null : paths;
+// Returns null when a plain comma list has an empty entry ('a,,b'), which is a usage error.
+// An occurrence kept whole as an existing file name is never split, so it cannot be empty-checked.
+function parsePaths(values, root) {
+  const list = Array.isArray(values) ? values : [values];
+  const hasEmptyEntry = list.some((value) => {
+    const hasEmptyPiece = value.split(',').some((piece) => piece.trim() === '');
+    const keptWhole = expandPathList([value], root);
+    return hasEmptyPiece && !(keptWhole.length === 1 && keptWhole[0] === value.trim());
+  });
+  return hasEmptyEntry ? null : expandPathList(list, root);
 }
 
 function requireMessage(options) {
@@ -107,7 +121,7 @@ function run(command, root, options) {
         listOptions.limit = Number(options.limit);
       }
       if (options.paths !== undefined) {
-        const paths = parsePaths(options.paths);
+        const paths = parsePaths(options.paths, root);
         if (paths === null) usageError('--paths has an empty entry');
         listOptions.paths = paths;
       }
@@ -118,7 +132,7 @@ function run(command, root, options) {
       const message = requireMessage(options);
       const restoreOptions = { to: options.to, message };
       if (options.paths !== undefined) {
-        const paths = parsePaths(options.paths);
+        const paths = parsePaths(options.paths, root);
         if (paths === null) usageError('--paths has an empty entry');
         restoreOptions.paths = paths;
       }

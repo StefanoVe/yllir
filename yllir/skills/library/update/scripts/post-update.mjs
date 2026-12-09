@@ -5,21 +5,23 @@
 import path from 'node:path';
 import { completePostUpdate, preparePostUpdate, verifyPostUpdateDrafts } from './lib/post-update.mjs';
 import { exitWith, runCli } from '../../../../scripts/lib/cli-exit.mjs';
+import { expandPathList } from '../../../../scripts/lib/path-list.mjs';
+
+const USAGE = 'usage: node post-update.mjs <campaignRoot> [--dry-run|--prepare|--verify <files...>|--complete]';
 
 function main() {
   const argv = process.argv.slice(2);
-  if (argv.length < 1 || argv.length > 3) throw new Error('usage: node post-update.mjs <campaignRoot> [--dry-run|--prepare|--verify <files>|--complete]');
+  if (argv.length < 1) throw new Error(USAGE);
   const root = path.resolve(argv[0]);
   const flag = argv[1] ?? '--dry-run';
-  if (flag === '--verify' ? argv.length !== 3 : argv.length !== 2 && argv.length !== 1) {
-    throw new Error('usage: node post-update.mjs <campaignRoot> [--dry-run|--prepare|--verify <files>|--complete]');
-  }
+  const rest = argv.slice(2);
+  if (flag === '--verify' ? rest.length < 1 : argv.length !== 2 && argv.length !== 1) throw new Error(USAGE);
   let result;
   if (flag === '--dry-run') result = preparePostUpdate(root);
   else if (flag === '--prepare') result = preparePostUpdate(root, { writeDrafts: true });
   else if (flag === '--complete') result = completePostUpdate(root);
-  else if (flag === '--verify' && argv[2]) result = verifyPostUpdateDrafts(root, argv[2].split(',').filter(Boolean));
-  else throw new Error('usage: node post-update.mjs <campaignRoot> [--dry-run|--prepare|--verify <files>|--complete]');
+  else if (flag === '--verify') result = verifyPostUpdateDrafts(root, expandPathList(rest, root));
+  else throw new Error(USAGE);
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   exitWith(result.status === 'failed' ? 1 : 0);
 }

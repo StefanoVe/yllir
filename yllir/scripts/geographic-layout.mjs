@@ -4,12 +4,14 @@
 //        geographic-layout.mjs <root> apply --plan <json> [--files "a.md,b.md"] --out <json>
 //        geographic-layout.mjs <root> verify --plan <json> --out <json>
 // --files on apply lists the campaign paths the caller holds; the result gives their finalFiles.
+// --files may be repeated; an occurrence naming an existing file is kept whole, so a comma in a file name survives.
 // Exit codes: 0 done, 1 refused or failed (see errors in the JSON), 2 usage error.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { planGeographicLayout, applyGeographicLayout, verifyGeographicLayoutPlan } from './lib/geographic-layout.mjs';
 import { exitWith, runCli } from './lib/cli-exit.mjs';
+import { expandPathList } from './lib/path-list.mjs';
 
 const USAGE = 'usage: node geographic-layout.mjs <root> plan [--draft-dir <dir> --files "a.md,b.md"] --out <json> | <root> apply --plan <json> [--files "a.md,b.md"] --out <json> | <root> verify --plan <json> --out <json>';
 
@@ -20,7 +22,12 @@ function parseArgs(argv) {
   for (let i = 0; i < rest.length; i += 2) {
     const key = rest[i];
     const value = rest[i + 1];
-    if (!['--draft-dir', '--files', '--plan', '--out'].includes(key) || !value || Object.hasOwn(opts, key)) return null;
+    if (!['--draft-dir', '--files', '--plan', '--out'].includes(key) || !value) return null;
+    if (key === '--files') {
+      opts[key] = [...(opts[key] ?? []), value];
+      continue;
+    }
+    if (Object.hasOwn(opts, key)) return null;
     opts[key] = value;
   }
   if (!opts['--out']) return null;
@@ -42,7 +49,7 @@ function main() {
     const draftRel = args.opts['--draft-dir'] ? safeCampaignPath(args.opts['--draft-dir'], 'draft directory') : null;
     const draftRoot = draftRel === null ? null : path.resolve(args.root, draftRel);
     if (draftRel !== null) assertNoSymlinks(args.root, draftRel);
-    const files = args.opts['--files'] ? args.opts['--files'].split(',').map((item) => safeCampaignPath(item.trim(), 'draft')).filter(Boolean) : [];
+    const files = args.opts['--files'] ? expandPathList(args.opts['--files'], draftRoot).map((item) => safeCampaignPath(item, 'draft')) : [];
     const overlayFiles = draftRoot === null ? [] : files.map((file) => {
       const rel = `${draftRel}/${file}`;
       assertNoSymlinks(args.root, rel);
@@ -58,7 +65,7 @@ function main() {
     if (args.action === 'verify') {
       result = verifyGeographicLayoutPlan(args.root, plan);
     } else {
-      const files = args.opts['--files'] ? args.opts['--files'].split(',').map((item) => safeCampaignPath(item.trim(), 'file')) : [];
+      const files = args.opts['--files'] ? expandPathList(args.opts['--files'], args.root).map((item) => safeCampaignPath(item, 'file')) : [];
       result = applyGeographicLayout(args.root, plan, { files });
     }
     fs.writeFileSync(out, `${JSON.stringify(result, null, 2)}\n`, 'utf8');

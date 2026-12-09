@@ -72,3 +72,30 @@ test('an output path outside .campaign/state/write is refused with a non-zero ex
   assert.notEqual(result.status, 0);
   assert.equal(fs.existsSync(path.join(root, 'out/plan.json')), false);
 });
+
+test('apply keeps a campaign file name with a comma whole, and --files can be repeated', () => {
+  const root = fixture();
+  const comma = 'Objects/Relic, subtitle.md';
+  fs.writeFileSync(path.join(root, comma), '---\nid: relic-sub\nlocation: [port]\n---\n# Relic, subtitle\n');
+  const planOut = '.campaign/state/write/plan.json';
+  const appliedOut = '.campaign/state/write/applied.json';
+  assert.equal(runCli([root, 'plan', '--out', planOut]).status, 0);
+  const applied = runCli([root, 'apply', '--plan', planOut, '--files', 'People/Ada.md', '--files', comma, '--out', appliedOut]);
+  assert.equal(applied.status, 0, applied.stderr + applied.stdout);
+  const result = JSON.parse(fs.readFileSync(path.join(root, appliedOut), 'utf8'));
+  assert.equal(result.status, 'applied');
+  assert.deepEqual(result.finalFiles, ['People/World/Coast/Ada.md', 'Objects/World/Coast/Port/Relic, subtitle.md']);
+});
+
+test('plan reads a draft whose file name has a comma from the draft directory', () => {
+  const root = fixture();
+  const comma = 'Objects/Relic, subtitle.md';
+  const draftDir = '.campaign/state/write/drafts';
+  fs.mkdirSync(path.join(root, draftDir, 'Objects'), { recursive: true });
+  fs.writeFileSync(path.join(root, draftDir, comma), '---\nid: relic-sub\nlocation: [port]\n---\n# Relic, subtitle\n');
+  const planOut = '.campaign/state/write/plan.json';
+  const planned = runCli([root, 'plan', '--draft-dir', draftDir, '--files', comma, '--out', planOut]);
+  assert.equal(planned.status, 0, planned.stderr + planned.stdout);
+  const plan = JSON.parse(fs.readFileSync(path.join(root, planOut), 'utf8'));
+  assert.equal(plan.errors?.length ?? 0, 0);
+});

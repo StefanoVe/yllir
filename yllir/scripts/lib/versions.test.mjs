@@ -340,3 +340,35 @@ test('saveFilesVersion commits only the given files and leaves the other change 
   const nothing = saveFilesVersion(dir, ['campaign.yaml'], { message: 'Nulla', kind: 'framework' });
   assert.equal(nothing.saved, false);
 });
+
+test('CLI --paths keeps an existing file name with a comma whole and is repeatable', () => {
+  const dir = newRepo();
+  write(dir, 'Items/Name, subtitle.md', 'n1\n');
+  saveVersion(dir, { message: 'Scrive la scheda con virgola.', kind: 'framework' });
+  write(dir, 'a.md', 'a1\n');
+  saveVersion(dir, { message: 'Scrive a.', kind: 'framework' });
+
+  const one = runCli(['list', dir, '--paths', 'Items/Name, subtitle.md']);
+  assert.equal(one.code, 0);
+  assert.deepEqual(one.json.map((item) => item.message), ['Scrive la scheda con virgola.']);
+
+  const both = runCli(['list', dir, '--paths', 'a.md', '--paths', 'Items/Name, subtitle.md']);
+  assert.equal(both.code, 0);
+  assert.deepEqual(both.json.map((item) => item.message), ['Scrive a.', 'Scrive la scheda con virgola.']);
+});
+
+test('CLI --paths with a plain comma list still splits it, and an empty entry is a usage error', () => {
+  const dir = newRepo();
+  write(dir, 'a.md', 'a1\n');
+  saveVersion(dir, { message: 'Scrive a.', kind: 'framework' });
+  write(dir, 'b.md', 'b1\n');
+  saveVersion(dir, { message: 'Scrive b.', kind: 'framework' });
+
+  const split = runCli(['list', dir, '--paths', 'a.md,b.md']);
+  assert.equal(split.code, 0);
+  assert.deepEqual(split.json.map((item) => item.message), ['Scrive b.', 'Scrive a.']);
+
+  const empty = runCli(['list', dir, '--paths', 'a.md,,b.md']);
+  assert.equal(empty.code, 2);
+  assert.equal(empty.json.error, 'usage');
+});

@@ -424,3 +424,85 @@ test('a missing --files-from or --sources-from file is a usage error with exit 2
   assertUsage(cli(['check', dir, '--sources-from', missing]));
   assertUsage(cli(['commit', dir, '--files-from', missing, '--message', 'x']));
 });
+
+const COMMA_ITEM_PATH = 'Oggetti/Lanterna di Morvalle, piccola.md';
+const COMMA_ITEM = `---
+id: lanterna-piccola
+template: item
+location: [torre-dell-ascia]
+kind: item
+provenance: master
+---
+# Lanterna di Morvalle, piccola
+
+## In breve
+
+Una lanterna di ottone piccola, appesa alla torre.
+
+## Descrizione
+
+Una lanterna di ottone piccola, con vetro sottile e un coperchio a scatto. La fiamma resta accesa anche con il vento.
+
+## Effetti
+
+Nessun effetto di gioco.
+
+## Ritrovamento
+
+La lanterna piccola è appesa accanto alla porta della torre.
+
+<!-- master -->
+## Master
+
+### Indicazioni per il master
+
+Nessuna nota.
+<!-- /master -->
+`;
+
+function blockingCodes(result) {
+  return (result.json.errors ?? []).map((e) => e.code);
+}
+
+test('a comma inside a file name is kept whole when the file exists (check, single value)', (t) => {
+  const dir = makeCampaign(t);
+  writeDraft(dir, COMMA_ITEM_PATH, COMMA_ITEM);
+  const result = cli(['check', dir, '--files', COMMA_ITEM_PATH]);
+  assert.equal(result.status, 0, result.stdout);
+  assert.ok(!blockingCodes(result).includes('bad-path'), result.stdout);
+  assert.ok(!blockingCodes(result).includes('missing-draft'), result.stdout);
+  assert.ok(result.json.finalFiles.some((f) => f.endsWith('Lanterna di Morvalle, piccola.md')), result.stdout);
+});
+
+test('repeated --files values: a plain path and a comma file name together', (t) => {
+  const dir = makeCampaign(t);
+  writeDraft(dir, MIRA_PATH, MIRA);
+  writeDraft(dir, COMMA_ITEM_PATH, COMMA_ITEM);
+  const result = cli(['check', dir, '--files', MIRA_PATH, '--files', COMMA_ITEM_PATH]);
+  assert.equal(result.status, 0, result.stdout);
+  assert.ok(!blockingCodes(result).includes('bad-path'), result.stdout);
+  assert.ok(!blockingCodes(result).includes('missing-draft'), result.stdout);
+  assert.equal(result.json.finalFiles.length, 2, result.stdout);
+});
+
+test('a comma-separated --files value still splits into its paths', (t) => {
+  const dir = makeCampaign(t);
+  writeDraft(dir, MIRA_PATH, MIRA);
+  writeDraft(dir, 'Oggetti/Semplice.md', COMMA_ITEM.replace('lanterna-piccola', 'lanterna-semplice').replace(', piccola', ''));
+  const result = cli(['check', dir, '--files', `${MIRA_PATH},Oggetti/Semplice.md`]);
+  assert.ok(!blockingCodes(result).includes('bad-path'), result.stdout);
+  assert.ok(!blockingCodes(result).includes('missing-draft'), result.stdout);
+  assert.equal(result.json.finalFiles.length, 2, result.stdout);
+});
+
+test('commit with a comma file name saves the version once it is reviewed', (t) => {
+  const dir = makeCampaign(t);
+  writeDraft(dir, COMMA_ITEM_PATH, COMMA_ITEM);
+  const args = ['commit', dir, '--files', COMMA_ITEM_PATH, '--message', 'Add the small lantern'];
+  const checked = cli(['check', dir, '--files', COMMA_ITEM_PATH]);
+  assert.equal(checked.status, 0, checked.stdout);
+  writeReview(dir);
+  const saved = cli(args);
+  assert.equal(saved.status, 0, saved.stdout);
+  assert.equal(saved.json.ok, true);
+});

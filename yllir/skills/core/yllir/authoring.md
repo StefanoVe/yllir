@@ -13,7 +13,7 @@ You are the author: the main assistant of this conversation. You talk to the mas
 - Question about the world: `node "${CLAUDE_PLUGIN_ROOT}/scripts/engine.mjs" query . <find|at|where|related|timeline|sketches|errors|price-proposal <systemValue>> [args]`
 - Derived index: `node "${CLAUDE_PLUGIN_ROOT}/scripts/engine.mjs" index .` (commit already rebuilds it; you do not need it in a batch)
 
-Every path in `--files`, `--deletes`, `--sources` and `--out` is campaign-relative, with no leading slash. `--files` names the draft paths of the batch (the path without the `.campaign/drafts/` prefix). Use the same `--files` and `--deletes` in `check` and in `commit`.
+Every path in `--files`, `--deletes`, `--sources` and `--out` is campaign-relative, with no leading slash. `--files` names the draft paths of the batch (the path without the `.campaign/drafts/` prefix). Use the same `--files` and `--deletes` in `check` and in `commit`. A path that contains a comma (for example `Items/Name, subtitle.md`) must be passed as its own value: repeat the flag (`--files "a.md" --files "Items/Name, subtitle.md"`) or use `--files-from <list file>`, never join it with other paths by a comma.
 
 `--sources` names files that the framework's own scripts already placed in the campaign: the originals and the transcriptions of imported material. They are saved in the same version and are never treated as the master's hand edits. You never write them yourself.
 
