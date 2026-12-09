@@ -11,6 +11,8 @@
 //                   (npc or vendor), complete and playable (C1 to C6)
 //   world-item      fixture morvalle: a key whose real purpose the players do not know; its public part
 //                   stays clean and its master block holds the secret (I1 to I6)
+//   world-provenance fixture morvalle-provenance: a rumour added to a master place (its master sentences
+//                   kept, the new text in a generated block) and a sketch expanded (I1 to I6)
 // All cases: L-time and L-calls from case.yaml limits. With --judge, a distinct model grades
 // the creative quality (Q-grid, quality_min).
 //
@@ -69,6 +71,7 @@ const CASE_KINDS = new Map([
   ['world-region', 'region'],
   ['world-creature', 'creature'],
   ['world-item', 'item'],
+  ['world-provenance', 'provenance'],
 ]);
 const REQUIRED_KEYS = {
   region: [
@@ -83,7 +86,11 @@ const REQUIRED_KEYS = {
   ],
   creature: ['accepted', 'location', 'abilities'],
   item: ['kind', 'template', 'item_type', 'forbidden_public', 'secret_words'],
+  provenance: ['id', 'sketch_id', 'sketch_location', 'sketch_relation'],
 };
+// The generated-block markers, as the engine writes them around text an agent generated.
+const GENERATED_OPEN = '<!-- generated -->';
+const GENERATED_CLOSE = '<!-- /generated -->';
 // The labels of the characteristics table, by language (the heading of the table under Statistics).
 const CHARACTERISTICS = { it: 'Caratteristiche', en: 'Characteristics' };
 // The label of the actions table under Statistics (C6), by language.
@@ -134,6 +141,15 @@ export function loadWorldCase(caseDir) {
       const list = key[name];
       const valid = Array.isArray(list) && list.length > 0 && list.every((word) => typeof word === 'string' && word.trim() !== '');
       if (!valid) throw new Error(`key.yaml: ${name} must be a list of non-empty words`);
+    }
+  }
+  if (kind === 'provenance') {
+    const relation = key.sketch_relation;
+    const validRelation = relation !== null && typeof relation === 'object' && typeof relation.to === 'string' && typeof relation.type === 'string';
+    if (!validRelation) throw new Error('key.yaml: sketch_relation must hold to and type');
+    const location = key.sketch_location;
+    if (!Array.isArray(location) || !location.every((id) => typeof id === 'string')) {
+      throw new Error('key.yaml: sketch_location must be a list of ids');
     }
   }
   return { ...data, kind, key, qualityMin, limits: parseLimits(data) };
@@ -685,10 +701,163 @@ export function gradeItem({ key, baseline, after, dir, versions, setupVersions }
   return finish({ newSubjects: fresh.map((item) => item.id), newFiles: subject === null ? [] : [subject.file] });
 }
 
+/** The non-empty lines of a text, without trailing spaces, in order. */
+export function contentLinesOf(text) {
+  return text
+    .split('\n')
+    .map((line) => line.trimEnd())
+    .filter((line) => line !== '');
+}
+
+/**
+ * Splits a text into the lines outside its generated blocks and the lines inside them. A marker must stand
+ * alone on its line; problems names nested, unclosed or stray markers.
+ */
+export function generatedBlocksOf(text) {
+  const outside = [];
+  const inside = [];
+  const problems = [];
+  let open = false;
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim();
+    if (trimmed === GENERATED_OPEN || trimmed === GENERATED_CLOSE) {
+      if (trimmed === GENERATED_OPEN && open) problems.push('a generated block is opened inside another');
+      if (trimmed === GENERATED_CLOSE && !open) problems.push('a generated block is closed without an opening marker');
+      open = trimmed === GENERATED_OPEN;
+    } else if (line.includes(GENERATED_OPEN) || line.includes(GENERATED_CLOSE)) {
+      problems.push('a generated marker is not on its own line');
+    } else {
+      (open ? inside : outside).push(line);
+    }
+  }
+  if (open) problems.push('a generated block is not closed');
+  return { outside, inside, problems };
+}
+
+/**
+ * The fixture side of the provenance case: the world index of the fixture campaign and the original text of
+ * the master place (key.id). Read from the repository, never from the copy the agent worked on.
+ */
+export function provenanceFixtureOf(caseData) {
+  const campaign = path.join(FIXTURES, caseData.fixture, 'campaign');
+  const index = buildWorldIndex(campaign);
+  const place = index.subjects.find((subject) => subject.id === caseData.key.id);
+  if (place === undefined) throw new Error(`fixture ${caseData.fixture}: no subject ${caseData.key.id}`);
+  return { index, original: fs.readFileSync(path.join(campaign, place.file), 'utf8') };
+}
+
+/**
+ * The provenance checks I1 to I6 (a master place gets a rumour, a generated sketch is expanded). The copy is
+ * read after the run; original and fixtureIndex come from provenanceFixtureOf. Returns the same shape as gradeRegion.
+ */
+export function gradeProvenance({ key, original, fixtureIndex, after, dir, versions, setupVersions }) {
+  const { record, finish } = checkBook();
+  const place = after.subjects.find((subject) => subject.id === key.id) ?? null;
+  const sketch = after.subjects.find((subject) => subject.id === key.sketch_id) ?? null;
+  let placeText = null;
+  if (place !== null) {
+    try {
+      placeText = fs.readFileSync(path.join(dir, place.file), 'utf8');
+    } catch {
+      placeText = null;
+    }
+  }
+  const missing = placeText === null ? [`no place ${key.id} to check`] : null;
+  const originalLines = contentLinesOf(original);
+
+  // I1: the master's original lines are all there, unchanged and in the same order.
+  let i1 = missing;
+  if (i1 === null) {
+    const afterLines = contentLinesOf(placeText);
+    let cursor = 0;
+    for (const line of originalLines) {
+      const found = afterLines.indexOf(line, cursor);
+      if (found < 0) {
+        i1 = [`the master's line «${line}» is missing or changed`];
+        break;
+      }
+      cursor = found + 1;
+    }
+  }
+  record('I1', i1 ?? []);
+
+  // I2: the new text is inside one generated block in the public part, and no master line is inside one.
+  let i2 = missing;
+  if (i2 === null) {
+    const { outside, inside, problems } = generatedBlocksOf(placeText);
+    const reasons = [...problems];
+    const masterAt = placeText.indexOf(MASTER_MARKER);
+    if (masterAt >= 0 && (placeText.indexOf(GENERATED_OPEN) > masterAt || placeText.indexOf(GENERATED_CLOSE) > masterAt)) {
+      reasons.push('a generated block is in the master block');
+    }
+    const insideNew = contentLinesOf(inside.join('\n'));
+    if (insideNew.length === 0) reasons.push('no generated block holds new text');
+    for (const line of insideNew.filter((item) => originalLines.includes(item))) {
+      reasons.push(`the master's line «${line}» is inside a generated block`);
+    }
+    const outsideNew = contentLinesOf(outside.join('\n')).filter((line) => !originalLines.includes(line));
+    for (const line of outsideNew) reasons.push(`new text outside a generated block: «${line}»`);
+    i2 = reasons;
+  }
+  record('I2', i2);
+
+  // I3: the place is still a master document.
+  let i3 = missing;
+  if (i3 === null && parseFrontmatter(placeText).data?.provenance !== 'master') {
+    i3 = [`provenance is ${JSON.stringify(parseFrontmatter(placeText).data?.provenance ?? null)} (want master)`];
+  }
+  record('I3', i3 ?? []);
+
+  // I4: the sketch keeps its id, kind, location and depends-on relation, and is not master.
+  const relation = key.sketch_relation;
+  const hasRelation =
+    after.relations.some((item) => item.from === key.sketch_id && item.to === relation.to && item.type === relation.type);
+  const i4 = [];
+  if (sketch === null) {
+    i4.push(`no sketch ${key.sketch_id}`);
+  } else {
+    if (sketch.kind !== 'place') i4.push(`kind is ${sketch.kind} (want place)`);
+    if (JSON.stringify(sketch.location) !== JSON.stringify(key.sketch_location)) {
+      i4.push(`location is ${JSON.stringify(sketch.location)} (want ${JSON.stringify(key.sketch_location)})`);
+    }
+    if (!hasRelation) i4.push(`no ${relation.type} relation to ${relation.to}`);
+    if (sketch.provenance === 'master') i4.push('provenance is master');
+  }
+  record('I4', i4);
+
+  // I5: no document went from generated to master (compared with the fixture, by id).
+  const i5 = [];
+  for (const before of fixtureIndex.subjects.filter((subject) => subject.provenance === 'generated')) {
+    const now = after.subjects.find((subject) => subject.id === before.id);
+    if (now !== undefined && now.provenance === 'master') i5.push(`${before.id} went from generated to master`);
+  }
+  record('I5', i5);
+
+  // I6: one saved version more than the setup.
+  record('I6', versionReasons({ dir, versions, setupVersions }));
+
+  return finish({
+    newSubjects: [],
+    newFiles: [place?.file, sketch?.file].filter((file) => file !== undefined && file !== null),
+  });
+}
+
 /** Grades the copy after the run, for any case. Returns the graded result with the new files. */
 async function gradeWorld({ caseData, dir, setup, report }) {
   const after = buildWorldIndex(dir);
   const versions = listVersions(dir).length;
+  if (caseData.kind === 'provenance') {
+    const fixture = provenanceFixtureOf(caseData);
+    return gradeProvenance({
+      key: caseData.key,
+      original: fixture.original,
+      fixtureIndex: fixture.index,
+      after,
+      dir,
+      versions,
+      setupVersions: setup.versions,
+    });
+  }
   if (caseData.kind === 'item') {
     return gradeItem({ key: caseData.key, baseline: setup.baseline, after, dir, versions, setupVersions: setup.versions });
   }

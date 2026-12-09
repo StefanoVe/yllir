@@ -4,8 +4,9 @@
 // and ends with `exit: <code>`.
 // Usage: node engine.mjs <command> <root> [options]
 //   context <root> [--subjects "a,b"] [--place id] [--session id] [--out .campaign/state/<file>]
-//   check   <root> [--files "a,b"] [--files-from <file>] [--deletes "c"] [--sources "d"] [--sources-from <file>]
-//   commit  <root> [--files "a,b"] [--files-from <file>] [--deletes "c"] [--sources "d"] [--sources-from <file>] --message "<text>" [--note "<text>"]
+//   check   <root> [--files "a,b"] [--files-from <file>] [--deletes "c"] [--sources "d"] [--sources-from <file>] [--promote "e"]
+//   commit  <root> [--files "a,b"] [--files-from <file>] [--deletes "c"] [--sources "d"] [--sources-from <file>] [--promote "e"] --message "<text>" [--note "<text>"]
+//     (--promote lists the documents that go from provenance generated to master: the master confirms he wrote them)
 //     (--files-from and --sources-from read campaign-relative paths, one per line; blank lines and lines starting with # are ignored)
 //   review  <root> --outcome APPLY|FIX --drafts-hash <hash>   (records the batch reviewer's answer for the last check)
 //   query   <root> <name> [args...]
@@ -39,9 +40,10 @@ import { expandPathList } from './lib/path-list.mjs';
 const USAGE = [
   'usage: node engine.mjs <command> <root> [options]',
   '  context <root> [--subjects "a,b"] [--place id] [--session id] [--out .campaign/state/<file>]',
-  '  check   <root> [--files "a,b"] [--files-from <file>] [--deletes "c"] [--sources "d"] [--sources-from <file>]',
-  '  commit  <root> [--files "a,b"] [--files-from <file>] [--deletes "c"] [--sources "d"] [--sources-from <file>] --message "<text>" [--note "<text>"]',
-  '    check, commit and links: list flags (--files, --deletes, --sources) may be repeated; a path containing a comma works when given as its own --files value',
+  '  check   <root> [--files "a,b"] [--files-from <file>] [--deletes "c"] [--sources "d"] [--sources-from <file>] [--promote "e"]',
+  '  commit  <root> [--files "a,b"] [--files-from <file>] [--deletes "c"] [--sources "d"] [--sources-from <file>] [--promote "e"] --message "<text>" [--note "<text>"]',
+  '    check, commit and links: list flags (--files, --deletes, --sources, --promote) may be repeated; a path containing a comma works when given as its own --files value',
+  '    --promote lists the documents that go from provenance generated to master: the master confirms he wrote them',
   '  review  <root> --outcome APPLY|FIX --drafts-hash <hash>',
   '  query   <root> <name> [args...]',
   '  index   <root>',
@@ -55,8 +57,8 @@ const USAGE = [
 
 const COMMANDS = {
   context: ['subjects', 'place', 'session', 'out'],
-  check: ['files', 'files-from', 'deletes', 'sources', 'sources-from'],
-  commit: ['files', 'files-from', 'deletes', 'sources', 'sources-from', 'message', 'note'],
+  check: ['files', 'files-from', 'deletes', 'sources', 'sources-from', 'promote'],
+  commit: ['files', 'files-from', 'deletes', 'sources', 'sources-from', 'promote', 'message', 'note'],
   review: ['outcome', 'drafts-hash'],
   query: null, // positional: <name> [args...], no options
   index: [],
@@ -78,7 +80,7 @@ function print(value) {
 }
 
 // Flags that may appear several times: their values are collected into an array.
-const REPEATABLE = new Set(['files', 'deletes', 'sources', 'subjects']);
+const REPEATABLE = new Set(['files', 'deletes', 'sources', 'promote', 'subjects']);
 
 function parseArgs(argv) {
   const [command, root, ...rest] = argv;
@@ -193,6 +195,7 @@ async function run(parsed) {
         files: mergedList(options, 'files', root),
         deletes: listOption(options, 'deletes', root),
         sources: mergedList(options, 'sources', root),
+        promote: listOption(options, 'promote', root),
       });
       return { code: result.ok ? 0 : 1, value: result };
     }
@@ -204,6 +207,7 @@ async function run(parsed) {
         files: mergedList(options, 'files', root),
         deletes: listOption(options, 'deletes', root),
         sources: mergedList(options, 'sources', root),
+        promote: listOption(options, 'promote', root),
         message: options.message,
         note: options.note ?? '',
       });

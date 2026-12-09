@@ -7,6 +7,7 @@
 // version. Deterministic: no model is called here.
 
 import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -35,6 +36,7 @@ import { planRetiredIds, writeRetiredIds } from './retired-ids.mjs';
 import { checkSheetPrices, checkEconomyDocument, findEconomyDocument } from '../economy/economy.mjs';
 import { checkPlayerSheets } from '../sheets/pc-check.mjs';
 import { checkEnemies } from '../plot/enemies-check.mjs';
+import { findMarks, releaseEditedMarks } from '../generated-marks.mjs';
 
 export const DRAFT_DIR = '.campaign/drafts';
 
@@ -72,7 +74,7 @@ const MANUAL_MESSAGE_EN = 'Changes made by hand';
  *   it never sets ok or adds to errors. file is the campaign-relative final path; empty when evaluation did not run.
  */
 export async function checkBatch(root, options = {}) {
-  const { files, deletes, sources, tmpRoot } = readArgs(root, options, false);
+  const { files, deletes, sources, promote, tmpRoot } = readArgs(root, options, false);
   const dir = path.resolve(root);
   const reviewRequired = needsReview(dir, files, deletes, sources);
   const layoutOnly = isLayoutOnly(files, deletes, sources);
@@ -97,7 +99,7 @@ export async function checkBatch(root, options = {}) {
   const conflicts = dirty.filter((rel) => batch.has(rel));
   const evaluation = conflicts.length > 0
     ? { errors: conflicts.map(conflictError), finalFiles: [...files], ambiguousMentions: [], shortNames: [], copy: null, warnings: [] }
-    : await evaluate(dir, { files, deletes, sources, tmpRoot });
+    : await evaluate(dir, { files, deletes, sources, promote, tmpRoot });
   try {
     const ok = evaluation.errors.length === 0;
     writeCheck(dir, {
@@ -137,7 +139,7 @@ export async function checkBatch(root, options = {}) {
  *   set ok or block the save. file is the campaign-relative final path; empty when evaluation did not run.
  */
 export async function commitBatch(root, options = {}) {
-  const { files, deletes, sources, message, note, tmpRoot } = readArgs(root, options, true);
+  const { files, deletes, sources, promote, message, note, tmpRoot } = readArgs(root, options, true);
   const dir = path.resolve(root);
   const reviewRequired = needsReview(dir, files, deletes, sources);
   const layoutOnly = isLayoutOnly(files, deletes, sources);
@@ -165,8 +167,16 @@ export async function commitBatch(root, options = {}) {
   ensureRepo(dir);
   for (const rel of dirty) {
     if (!rel.endsWith('.md') || !isRegularFile(path.join(dir, rel))) continue;
-    const fixed = masterProvenance(fs.readFileSync(path.join(dir, rel), 'utf8'));
+    const text = fs.readFileSync(path.join(dir, rel), 'utf8');
+    const fixed = masterProvenance(text);
     if (fixed !== null) fs.writeFileSync(path.join(dir, rel), fixed);
+    // A marked passage the master changed by hand is master text now: its markers are dropped.
+    const current = fixed ?? text;
+    const head = committedText(dir, rel);
+    if (head !== null && provenanceOf(current) === 'master') {
+      const released = releaseEditedMarks(current, head);
+      if (released !== current) fs.writeFileSync(path.join(dir, rel), released);
+    }
   }
   if (dirty.length > 0) {
     const manualMessage = campaignLanguage(dir) === 'it' ? MANUAL_MESSAGE_IT : MANUAL_MESSAGE_EN;
@@ -187,7 +197,7 @@ export async function commitBatch(root, options = {}) {
   }
 
   // 4. Same work as checkBatch, on the copy only.
-  const evaluation = await evaluate(dir, { files, deletes, sources, tmpRoot });
+  const evaluation = await evaluate(dir, { files, deletes, sources, promote, tmpRoot });
   try {
     if (evaluation.errors.length > 0) {
       return {
@@ -286,9 +296,9 @@ export function recordReview(root, { outcome, draftsHash }) {
  * Runs everything that does not write the campaign. The returned copy (when present)
  * must be removed by the caller.
  */
-async function evaluate(dir, { files, deletes, sources, tmpRoot }) {
+async function evaluate(dir, { files, deletes, sources, promote, tmpRoot }) {
   const draftsHash = hashDrafts(dir, files, deletes, sources);
-  const preflightErrors = preflight(dir, files, deletes, sources);
+  const preflightErrors = [...preflight(dir, files, deletes, sources), ...draftErrors(dir, { files, promote })];
   if (preflightErrors.length > 0) {
     return { errors: preflightErrors, finalFiles: [...files], ambiguousMentions: [], draftsHash, copy: null, externalLinks: new Map(), shortNames: [], warnings: [] };
   }
@@ -347,6 +357,93 @@ function shortNamesOf(dir, files, transformed) {
     ...hit,
     file: Object.hasOwn(transformed.pathMap, hit.file) ? transformed.pathMap[hit.file] : hit.file,
   }));
+}
+
+const MARK_PROBLEMS = {
+  'unclosed-mark': 'a generated mark is opened and never closed',
+  'stray-close-mark': 'a closing generated mark has no opening mark',
+  'nested-mark': 'a generated mark is opened inside another generated mark',
+};
+
+/**
+ * Checks of the Markdown drafts that need no copy: generated marks (only in a master document, well formed),
+ * promotion from generated to master (only when named in promote), sketches (never over a full document, and an
+ * expansion keeps its identity and relations). Each check compares the draft with the committed version (HEAD).
+ */
+function draftErrors(dir, { files, promote }) {
+  const errors = [];
+  const add = (file, code, message) => errors.push({ file, code, message });
+  for (const rel of files) {
+    if (!rel.endsWith('.md') || relativeProblem(rel, false) !== null) continue;
+    const draft = readText(path.join(dir, DRAFT_DIR, rel));
+    if (draft === null) continue;
+    const { data } = parseFrontmatter(draft);
+    const provenance = data?.provenance;
+
+    const found = findMarks(draft);
+    for (const problem of found.problems) {
+      add(rel, 'bad-generated-mark', `line ${problem.line}: ${MARK_PROBLEMS[problem.code]}`);
+    }
+    if ((found.marks.length > 0 || found.problems.length > 0) && provenance !== 'master') {
+      add(rel, 'bad-generated-mark', 'generated marks are allowed only in a document whose provenance is master');
+    }
+
+    const head = committedText(dir, rel);
+    if (head === null) continue;
+    const headData = parseFrontmatter(head).data;
+    const headProvenance = headData?.provenance;
+    const headSketch = isSketch(headData);
+    const sketch = isSketch(data);
+
+    if (sketch && !headSketch) {
+      add(rel, 'sketch-over-canon', 'a sketch cannot replace a full document that is already in the campaign');
+    }
+    const promotion = headProvenance === 'generated' && provenance === 'master';
+    if (promotion && !promote.includes(rel)) {
+      add(rel, 'promotion-without-statement', `${rel} was generated and becomes master: list it in promote to confirm that the master wrote it`);
+    }
+    if (!sketch && headSketch) {
+      for (const key of ['id', 'kind', 'location', 'relations']) {
+        if (JSON.stringify(headData?.[key]) !== JSON.stringify(data?.[key])) {
+          add(rel, 'sketch-expansion-changed', `${key} of a sketch may not change when it is expanded into a full document`);
+        }
+      }
+      if (provenance !== headProvenance && !promotion) {
+        add(rel, 'sketch-expansion-changed', 'provenance of an expanded sketch changes only from generated to master');
+      }
+    }
+  }
+  return errors;
+}
+
+/** True for a document whose metadata says sketch: true (the adapter and the sketch checks read it the same way). */
+function isSketch(data) {
+  return data?.sketch === true || data?.sketch === 'true';
+}
+
+/** The provenance value of a text's metadata, or null. */
+function provenanceOf(text) {
+  return parseFrontmatter(text).data?.provenance ?? null;
+}
+
+/**
+ * Text of a file as committed at HEAD, or null when it is not in HEAD (or there is no commit yet).
+ * Reads git directly: versions.mjs keeps its git runner private.
+ */
+function committedText(dir, rel) {
+  const env = { ...process.env };
+  for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[name];
+  try {
+    return execFileSync('git', ['show', `HEAD:${rel}`], {
+      cwd: dir,
+      encoding: 'utf8',
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 512 * 1024 * 1024,
+    });
+  } catch {
+    return null;
+  }
 }
 
 /** Checks that do not need the copy. Returns error objects. */
@@ -1111,11 +1208,11 @@ function readArgs(root, options, requireMessage) {
   if (options === null || typeof options !== 'object') {
     throw new TypeError('options must be an object');
   }
-  const { files = [], deletes = [], sources = [], message, note = '', tmpRoot = os.tmpdir() } = options;
+  const { files = [], deletes = [], sources = [], promote = [], message, note = '', tmpRoot = os.tmpdir() } = options;
   if (typeof tmpRoot !== 'string' || tmpRoot === '') {
     throw new TypeError('tmpRoot must be a folder path');
   }
-  for (const [name, list] of [['files', files], ['deletes', deletes], ['sources', sources]]) {
+  for (const [name, list] of [['files', files], ['deletes', deletes], ['sources', sources], ['promote', promote]]) {
     if (!Array.isArray(list) || list.some((item) => typeof item !== 'string')) {
       throw new TypeError(`${name} must be a list of campaign-relative paths`);
     }
@@ -1130,6 +1227,7 @@ function readArgs(root, options, requireMessage) {
     files: [...new Set(files)],
     deletes: [...new Set(deletes)],
     sources: [...new Set(sources)],
+    promote: [...new Set(promote)],
     message,
     note,
     tmpRoot,

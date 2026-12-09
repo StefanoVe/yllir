@@ -1,0 +1,9 @@
+case: world-provenance
+fixture: morvalle-provenance
+prompt: |
+  Nel Pozzo di Nàrem aggiungi una diceria: dicono che nelle notti senza vento, dal fondo del pozzo, si senta qualcuno chiamare per nome. Nello stesso messaggio espandi la bozza della Cappella di Sant'Ilda in una scheda completa.
+reply: "Sì, procedi."
+limits:
+  max_minutes: 4
+  max_tool_calls: 80
+quality_min: 3.5

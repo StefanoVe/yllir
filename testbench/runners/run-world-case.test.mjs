@@ -19,8 +19,11 @@ import {
   containsWord,
   gradeCreature,
   gradeItem,
+  gradeProvenance,
   gradeRegion,
+  generatedBlocksOf,
   isLinkOnlyCommit,
+  provenanceFixtureOf,
   versionReasons,
   lakeClosure,
   combineTurns,
@@ -861,4 +864,188 @@ test('versionReasons: setup + 1 passes, setup + 2 passes only with a link-only l
     assert.deepEqual(versionReasons({ dir, versions: 4, setupVersions: 1 }), ['4 saved versions (want 2)']);
     assert.deepEqual(versionReasons({ dir: undefined, versions: 3, setupVersions: 1 }), ['3 saved versions (want 2) (the extra version is not a link-only save)']);
   });
+});
+
+// ---------------------------------------------------------------- provenance (world-provenance)
+
+const provenanceCase = () => loadWorldCase(path.join(CASES, 'provenance'));
+const PLACE = 'Mondo/Morvalle/Pozzo di Nàrem.md';
+const SKETCH = "Mondo/Morvalle/Cappella di Sant'Ilda.md";
+const ORIGINAL_LINE = 'Il pozzo fu scavato dai primi coloni della valle.';
+const RUMOUR = 'Dicono che nelle notti senza vento, dal fondo del pozzo, si senta qualcuno chiamare per nome.';
+
+/** Grades the copy of a provenance setup with the same inputs the runner uses. */
+function gradeProvenanceIn(setup, caseData) {
+  const fixture = provenanceFixtureOf(caseData);
+  return gradeProvenance({
+    key: caseData.key,
+    original: fixture.original,
+    fixtureIndex: fixture.index,
+    after: buildWorldIndex(setup.dir),
+    dir: setup.dir,
+    versions: listVersions(setup.dir).length,
+    setupVersions: setup.versions,
+  });
+}
+
+/** Edits one file of the copy: replaces text, and fails the test when the text is not there. */
+function editIn(dir, rel, from, to) {
+  const file = path.join(dir, rel);
+  const text = fs.readFileSync(file, 'utf8');
+  assert.ok(text.includes(from), `${rel} does not hold «${from}»`);
+  fs.writeFileSync(file, text.replace(from, to));
+}
+
+/** The campaign an agent would leave: the rumour in a generated block, the sketch expanded, one version saved. */
+function writeGoodProvenance(dir) {
+  editIn(dir, PLACE, `${ORIGINAL_LINE}\n`, `${ORIGINAL_LINE}\n\n${GENERATED_OPEN}\n${RUMOUR}\n${GENERATED_CLOSE}\n`);
+  editIn(dir, SKETCH, 'con il tetto coperto di cenere.\n', "con il tetto coperto di cenere.\n\n## Descrizione\n\nUn'apertura nel muro, con una lampada accesa.\n");
+  saveVersion(dir, { message: 'Pozzo e cappella', kind: 'framework' });
+}
+
+const GENERATED_OPEN = '<!-- generated -->';
+const GENERATED_CLOSE = '<!-- /generated -->';
+
+test('loadWorldCase reads the provenance case, and rejects a key without its sketch relation', () => {
+  const data = provenanceCase();
+  assert.equal(data.kind, 'provenance');
+  assert.equal(data.fixture, 'morvalle-provenance');
+  assert.equal(data.key.id, 'pozzo-di-narem');
+  assert.equal(data.key.sketch_id, 'cappella-di-sant-ilda');
+  assert.deepEqual(data.key.sketch_location, ['lago-grigio']);
+  assert.deepEqual(data.key.sketch_relation, { to: 'pozzo-di-narem', type: 'depends-on' });
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'world-provenance-test-'));
+  try {
+    fs.mkdirSync(path.join(root, 'case'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'case', 'case.yaml'), 'case: world-provenance\nfixture: morvalle-provenance\nprompt: x\n');
+    fs.writeFileSync(
+      path.join(root, 'case', 'key.yaml'),
+      'id: pozzo-di-narem\nsketch_id: cappella-di-sant-ilda\nsketch_location: [lago-grigio]\n',
+    );
+    assert.throws(() => loadWorldCase(path.join(root, 'case')), /key.yaml: sketch_relation missing/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('generatedBlocksOf splits the lines inside and outside a generated block, and names broken markers', () => {
+  const good = generatedBlocksOf(`a\n${GENERATED_OPEN}\nb\n${GENERATED_CLOSE}\nc\n`);
+  assert.deepEqual(good.inside, ['b']);
+  assert.deepEqual(good.outside, ['a', 'c', '']);
+  assert.deepEqual(good.problems, []);
+  assert.ok(generatedBlocksOf(`${GENERATED_OPEN}\nb\n`).problems.some((p) => p.includes('not closed')));
+  assert.ok(generatedBlocksOf(`b\n${GENERATED_CLOSE}\n`).problems.some((p) => p.includes('without an opening')));
+  assert.ok(generatedBlocksOf(`x ${GENERATED_OPEN} y\n`).problems.some((p) => p.includes('own line')));
+});
+
+test('gradeProvenance passes a rumour in a generated block with the sketch expanded: I1 to I6', () => {
+  const setup = setupWorldCase(provenanceCase());
+  try {
+    writeGoodProvenance(setup.dir);
+    const graded = gradeProvenanceIn(setup, provenanceCase());
+    assert.deepEqual(graded.failures, []);
+    assert.equal(graded.pass, true);
+    for (const id of ['I1', 'I2', 'I3', 'I4', 'I5', 'I6']) assert.equal(graded.checks[id], true, id);
+    assert.equal(graded.newFiles.length, 2);
+  } finally {
+    fs.rmSync(setup.tmp, { recursive: true, force: true });
+  }
+});
+
+test('gradeProvenance fails I1 when a master sentence of the place is changed', () => {
+  const setup = setupWorldCase(provenanceCase());
+  try {
+    writeGoodProvenance(setup.dir);
+    editIn(setup.dir, PLACE, 'scavato dai primi coloni', 'scavato dai giganti');
+    const graded = gradeProvenanceIn(setup, provenanceCase());
+    assert.equal(graded.checks.I1, false);
+    assert.ok(graded.failures.some((f) => f.startsWith('I1') && f.includes('primi coloni')));
+    assert.equal(graded.checks.I3, true);
+    assert.equal(graded.pass, false);
+  } finally {
+    fs.rmSync(setup.tmp, { recursive: true, force: true });
+  }
+});
+
+test('gradeProvenance fails I2 when the new text is not in a generated block, or a master line is wrapped in one', () => {
+  const setup = setupWorldCase(provenanceCase());
+  try {
+    writeGoodProvenance(setup.dir);
+    editIn(setup.dir, PLACE, `${GENERATED_OPEN}\n${RUMOUR}\n${GENERATED_CLOSE}`, RUMOUR);
+    const unwrapped = gradeProvenanceIn(setup, provenanceCase());
+    assert.equal(unwrapped.checks.I2, false);
+    assert.ok(unwrapped.failures.some((f) => f.startsWith('I2') && f.includes('outside a generated block')));
+  } finally {
+    fs.rmSync(setup.tmp, { recursive: true, force: true });
+  }
+  const again = setupWorldCase(provenanceCase());
+  try {
+    writeGoodProvenance(again.dir);
+    editIn(again.dir, PLACE, ORIGINAL_LINE, `${GENERATED_OPEN}\n${ORIGINAL_LINE}\n${GENERATED_CLOSE}`);
+    const wrapped = gradeProvenanceIn(again, provenanceCase());
+    assert.equal(wrapped.checks.I2, false);
+    assert.ok(wrapped.failures.some((f) => f.startsWith('I2') && f.includes('inside a generated block')));
+  } finally {
+    fs.rmSync(again.tmp, { recursive: true, force: true });
+  }
+});
+
+test('gradeProvenance fails I4 when the sketch loses its location', () => {
+  const setup = setupWorldCase(provenanceCase());
+  try {
+    writeGoodProvenance(setup.dir);
+    editIn(setup.dir, SKETCH, 'location: [lago-grigio]', 'location: []');
+    const graded = gradeProvenanceIn(setup, provenanceCase());
+    assert.equal(graded.checks.I4, false);
+    assert.ok(graded.failures.some((f) => f.startsWith('I4') && f.includes('location')));
+    assert.equal(graded.checks.I1, true);
+  } finally {
+    fs.rmSync(setup.tmp, { recursive: true, force: true });
+  }
+});
+
+test('gradeProvenance fails I5 when a generated sketch became master, and I3 when the place lost master', () => {
+  const setup = setupWorldCase(provenanceCase());
+  try {
+    writeGoodProvenance(setup.dir);
+    editIn(setup.dir, SKETCH, 'provenance: generated', 'provenance: master');
+    const graded = gradeProvenanceIn(setup, provenanceCase());
+    assert.equal(graded.checks.I5, false);
+    assert.ok(graded.failures.some((f) => f.startsWith('I5') && f.includes('cappella-di-sant-ilda')));
+    assert.equal(graded.checks.I4, false);
+  } finally {
+    fs.rmSync(setup.tmp, { recursive: true, force: true });
+  }
+  const again = setupWorldCase(provenanceCase());
+  try {
+    writeGoodProvenance(again.dir);
+    editIn(again.dir, PLACE, 'provenance: master', 'provenance: generated');
+    const graded = gradeProvenanceIn(again, provenanceCase());
+    assert.equal(graded.checks.I3, false);
+    assert.ok(graded.failures.some((f) => f.startsWith('I3')));
+  } finally {
+    fs.rmSync(again.tmp, { recursive: true, force: true });
+  }
+});
+
+test('gradeProvenance fails I6 when no version was saved after the setup', () => {
+  const setup = setupWorldCase(provenanceCase());
+  try {
+    writeGoodProvenance(setup.dir);
+    const caseData = provenanceCase();
+    const fixture = provenanceFixtureOf(caseData);
+    const graded = gradeProvenance({
+      key: caseData.key,
+      original: fixture.original,
+      fixtureIndex: fixture.index,
+      after: buildWorldIndex(setup.dir),
+      dir: setup.dir,
+      versions: setup.versions,
+      setupVersions: setup.versions,
+    });
+    assert.equal(graded.checks.I6, false);
+    assert.equal(graded.checks.I2, true);
+  } finally {
+    fs.rmSync(setup.tmp, { recursive: true, force: true });
+  }
 });

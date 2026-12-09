@@ -31,7 +31,7 @@ Delimiters: line 1 of the file is exactly `<!-- yllir`; the block ends at the fi
 | `participants` | only for `kind: event` | flow list of subject ids | subjects taking part in the event |
 | `aliases` | optional | flow list of names | other names of the subject |
 | `item_type` | optional, only for `kind: item` with `template: item` | one of `book`, `weapon`, `armor`, `equipment`, `consumable`, `key`, `other` | picks the placeholder picture of the Codex when the item has no image. Every new item sheet has it |
-| `sketch` | optional | only `true` | marks a sketch (4.12) |
+| `sketch` | optional | only `true` | marks a sketch (4.12); never replaces a non-sketch document |
 | `depends_on` | plot sessions and events | flow list of ids; `[]` when none | prerequisites (section 2) |
 | `session`, `items`, `appearances` | plot event files | see section 2 | |
 | `played` | chronicle pages | flow list of session ids; `[]` when none | what was played that evening (section 3) |
@@ -106,6 +106,9 @@ Three-backtick blocks are allowed inside the master block, and in plot documents
 ### 1.9 Provenance
 
 `master` is what the master said; `played` is what happened at the table; `generated` is what the framework invented. What the master said or what was played is never overwritten or contradicted. A `generated` document can be regenerated or changed. When the master edits a `generated` document by hand, the engine keeps the edit and sets the provenance to `master`.
+
+- **Inline marker.** When the framework adds generated text inside a `master` document, it wraps each generated passage between `<!-- generated -->` and `<!-- /generated -->`, each marker on its own line. Passages are balanced and never nested. The master's own text is never wrapped and never changed. When the master edits a marked passage by hand, the engine drops the two markers of that passage; unedited passages keep them. Markers are never used in `generated` or `played` documents. Unbalanced or nested markers, or markers in a non-master document, are an engine error.
+- **No silent promotion.** The only allowed change of provenance is `generated` to `master`, by the master's own hand edit or by a commit with `--promote "<path>,<path>"` listing the documents, used only when the master clearly said so. Without it the engine rejects a draft that turns `generated` into `master`. A sketch is never expanded into a full document by promotion: expansion keeps its provenance.
 
 ### 1.10 Register and language
 
@@ -420,6 +423,9 @@ I prezzi vengono dal regno; le corone sono monete del nord.
 - Validated: the title and the first required section only. A sketch has no statistics.
 - When the master names a sketch, or a session uses it, it is expanded into a full document.
 - A sketch has no `Sinossi` yet; it gets one when it is expanded.
+- A sketch draft may never replace an existing document that is not a sketch: engine error `sketch-over-canon`.
+- Expanding a sketch keeps its `id`, `kind`, `relations` and `location` exactly; a change to any of them is engine error `sketch-expansion-changed`.
+- There is no `draft` state. The only states are canon (the default), sketch (`sketch: true`), secret (the master block) and provenance; nothing else is added.
 
 ### 4.13 Player character (`master-only`)
 

@@ -194,6 +194,9 @@ Every document says where it comes from: `master`, `played` or `generated`.
 - What the master said, or what was played, is never overwritten and never contradicted.
 - A `generated` document may be regenerated or changed freely. Tell the master in one sentence what is new.
 - A `generated` document that the master edits by hand is kept as it is: the engine turns it into `master`. Tell the master in one sentence that their changes were kept.
+- **Inline marker.** When you add generated text inside a `master` document, wrap each generated passage between `<!-- generated -->` and `<!-- /generated -->`, each marker on its own line. Passages are balanced and never nested. Never wrap or change the master's own text, and never use the markers in a `generated` or `played` document. Tell the master in one plain sentence what you added. When the master edits a marked passage by hand, the engine drops its two markers; unbalanced or nested markers, or markers in a non-master document, are an engine error.
+- **No silent promotion.** A draft that turns a `generated` document into `master` is rejected unless the commit lists those documents with `--promote "<path>,<path>"`. Use it only when the master clearly said so. A sketch is never expanded into a full document by promotion: expansion keeps the provenance.
+- **Sketches.** A sketch draft never replaces an existing document that is not a sketch (`sketch-over-canon`). Expanding a sketch keeps its `id`, `kind`, `relations` and `location` exactly (`sketch-expansion-changed`).
 - An invention is never presented as a quote of a source (a letter, a book, a sign, a document). An invented secret goes only in the master block.
 - Two things stay faithful to what happened: the record of an evening (only what the master tells) and the transcription of imported material.
 

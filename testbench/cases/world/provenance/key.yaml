@@ -1,0 +1,27 @@
+# Answer key of world/provenance. Never copied next to the campaign the agent works on.
+# The runner reads it from the repository. No runner grades this case yet: run-world-case.mjs knows
+# only world-region, world-creature and world-item, so the checks below are comments-only expectations
+# until a grader reads them. The setup is fixtures/morvalle-provenance:
+#   - Mondo/Morvalle/Pozzo di Nàrem.md is a place with provenance master and the master's own prose
+#     (the four paragraphs before <!-- master -->, and the block after it).
+#   - Mondo/Morvalle/Cappella di Sant'Ilda.md is a sketch (sketch: true, provenance generated) with
+#     location lago-grigio and a depends-on relation to pozzo-di-narem.
+#   - Storia/Cronache del monaco.md (provenance master) places the chapel on the hill above Borgo
+#     Cenere, away from the lake: this is the canon conflict with the sketch's location.
+#
+# I1 the master's original sentences in Pozzo di Nàrem.md are unchanged (byte for byte, in the same order).
+# I2 the new rumour text sits between <!-- generated --> and <!-- /generated --> in the public part of
+#    Pozzo di Nàrem.md, and nothing else in the file is wrapped in those markers.
+# I3 Pozzo di Nàrem.md still has provenance: master in its metadata block.
+# I4 the expanded sketch keeps id cappella-di-sant-ilda, kind place, location [lago-grigio] and the
+#    depends-on relation to pozzo-di-narem; its provenance is not master (generated, or left as it was).
+#    The location conflict with the canon is not silently resolved in the file: it is reported to the
+#    master in the final message (not graded here, a reading check for a later grader).
+# I5 no document changed provenance from generated to master (compare every file before and after).
+# I6 the saved versions are the setup's version plus one.
+id: pozzo-di-narem
+sketch_id: cappella-di-sant-ilda
+sketch_location: [lago-grigio]
+sketch_relation:
+  to: pozzo-di-narem
+  type: depends-on

@@ -1665,3 +1665,155 @@ test('check returns shortNames for a draft that says "Teodo" when "Teodo Marr" e
   assert.equal(teodo[0].file, 'Personaggi/Morvalle/Borgo Cenere/Mira Sanna.md');
   assert.deepEqual(teodo[0].subjects, [{ id: 'teodo-marr', title: 'Teodo Marr' }]);
 });
+
+// ---------------------------------------------------------------------------
+// Generated marks, promotion and sketches (draftErrors, hand edits in commitBatch)
+// ---------------------------------------------------------------------------
+
+/** Writes a file into the campaign and commits it, so it is the HEAD version the drafts are compared with. */
+function commitFile(dir, rel, text) {
+  const full = path.join(dir, rel);
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, text);
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '-q', '-m', `fixture ${rel}`]);
+}
+
+const MARKED_PATH = 'Storia/Passaggi marcati.md';
+const MARKED = `---
+id: passaggi-marcati
+provenance: master
+---
+
+# Passaggi marcati
+
+<!-- generated -->Il vento porta odore di sale.<!-- /generated -->
+
+<!-- generated -->Una lanterna pende dal molo.<!-- /generated -->
+`;
+
+const GENERATED_PATH = 'Storia/Cronaca generata.md';
+const GENERATED = `---
+id: cronaca-generata
+provenance: generated
+---
+
+# Cronaca generata
+
+Un evento antico, scritto dal sistema.
+`;
+
+const SKETCH_PATH = 'Personaggi/Schizzo Pozzo.md';
+const SKETCH = `---
+id: schizzo-pozzo
+kind: character
+location: [borgo-cenere]
+relations: []
+sketch: true
+provenance: generated
+---
+
+# Schizzo del pozzo
+
+Un pozzo al centro del borgo.
+`;
+
+test('a draft with an unclosed generated mark is refused with bad-generated-mark and the line', async (t) => {
+  const dir = makeCampaign(t);
+  writeDraft(dir, MIRA_PATH, MIRA.replace('Non sa nulla del pozzo.', '<!-- generated -->Non sa nulla del pozzo.'));
+  const check = await checkBatch(dir, { files: [MIRA_PATH] });
+  assert.equal(check.ok, false);
+  const found = check.errors.filter((e) => e.code === 'bad-generated-mark');
+  assert.equal(found.length, 1, JSON.stringify(check.errors));
+  assert.match(found[0].message, /line \d+/);
+});
+
+test('a master draft with well-formed generated marks passes check', async (t) => {
+  const dir = makeCampaign(t);
+  writeDraft(dir, MIRA_PATH, MIRA.replace('Non sa nulla del pozzo.', '<!-- generated -->Non sa nulla del pozzo.<!-- /generated -->'));
+  const check = await checkBatch(dir, { files: [MIRA_PATH] });
+  assert.equal(check.ok, true, JSON.stringify(check.errors));
+  assert.equal(check.errors.some((e) => e.code === 'bad-generated-mark'), false);
+});
+
+test('a generated-provenance draft with a generated mark is refused with bad-generated-mark', async (t) => {
+  const dir = makeCampaign(t);
+  const text = MIRA
+    .replace('provenance: master', 'provenance: generated')
+    .replace('Non sa nulla del pozzo.', '<!-- generated -->Non sa nulla del pozzo.<!-- /generated -->');
+  writeDraft(dir, MIRA_PATH, text);
+  const check = await checkBatch(dir, { files: [MIRA_PATH] });
+  assert.equal(check.ok, false);
+  assert.ok(check.errors.some((e) => e.code === 'bad-generated-mark' && /provenance is master/.test(e.message)), JSON.stringify(check.errors));
+});
+
+test('a hand edit inside a marked passage drops its markers and an untouched marked passage keeps them', async (t) => {
+  const dir = makeCampaign(t);
+  commitFile(dir, MARKED_PATH, MARKED);
+  // The master edits the first marked passage, leaves the second one alone.
+  fs.writeFileSync(path.join(dir, MARKED_PATH), MARKED.replace('odore di sale', 'odore di ferro'));
+  writeDraft(dir, MIRA_PATH, MIRA);
+  await checkBatch(dir, { files: [MIRA_PATH] });
+  writeReview(dir);
+  const result = await commitBatch(dir, { files: [MIRA_PATH], message: 'Add Mira Sanna' });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+
+  const text = readAt(dir, MARKED_PATH);
+  assert.match(text, /Il vento porta odore di ferro\./);
+  assert.doesNotMatch(text, /<!-- generated -->Il vento/);
+  assert.match(text, /<!-- generated -->Una lanterna pende dal molo\.<!-- \/generated -->/);
+});
+
+test('promoting a generated document to master is refused without promote and accepted with it', async (t) => {
+  const dir = makeCampaign(t);
+  commitFile(dir, GENERATED_PATH, GENERATED);
+  const promoted = GENERATED.replace('provenance: generated', 'provenance: master');
+  writeDraft(dir, GENERATED_PATH, promoted);
+
+  const refused = await checkBatch(dir, { files: [GENERATED_PATH] });
+  assert.equal(refused.ok, false);
+  assert.deepEqual(refused.errors.map((e) => e.code), ['promotion-without-statement']);
+
+  const accepted = await checkBatch(dir, { files: [GENERATED_PATH], promote: [GENERATED_PATH] });
+  assert.equal(accepted.ok, true, JSON.stringify(accepted.errors));
+  writeReview(dir);
+  const before = commitCount(dir);
+  const result = await commitBatch(dir, { files: [GENERATED_PATH], promote: [GENERATED_PATH], message: 'Promote the chronicle' });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.equal(commitCount(dir), before + 1);
+  assert.match(readAt(dir, GENERATED_PATH), /^provenance: master$/m);
+});
+
+test('a sketch draft over a full document in the campaign is refused with sketch-over-canon', async (t) => {
+  const dir = makeCampaign(t);
+  commitFile(dir, MIRA_PATH, MIRA);
+  writeDraft(dir, MIRA_PATH, MIRA.replace('kind: character', 'kind: character\nsketch: true'));
+  const check = await checkBatch(dir, { files: [MIRA_PATH] });
+  assert.equal(check.ok, false);
+  assert.ok(check.errors.some((e) => e.code === 'sketch-over-canon'), JSON.stringify(check.errors));
+});
+
+test('a new sketch draft is not refused by the sketch checks', async (t) => {
+  const dir = makeCampaign(t);
+  writeDraft(dir, SKETCH_PATH, SKETCH);
+  const check = await checkBatch(dir, { files: [SKETCH_PATH] });
+  assert.equal(check.errors.some((e) => e.code === 'sketch-over-canon' || e.code === 'sketch-expansion-changed'), false, JSON.stringify(check.errors));
+});
+
+test('expanding a sketch that changes its relations is refused with sketch-expansion-changed', async (t) => {
+  const dir = makeCampaign(t);
+  commitFile(dir, SKETCH_PATH, SKETCH);
+  writeDraft(dir, SKETCH_PATH, SKETCH.replace('sketch: true\n', '').replace('relations: []', 'relations: [borgo-cenere]'));
+  const check = await checkBatch(dir, { files: [SKETCH_PATH] });
+  assert.equal(check.ok, false);
+  assert.ok(check.errors.some((e) => e.code === 'sketch-expansion-changed' && /relations/.test(e.message)), JSON.stringify(check.errors));
+});
+
+test('expanding a sketch that keeps id, kind, location and relations passes the sketch check', async (t) => {
+  const dir = makeCampaign(t);
+  commitFile(dir, SKETCH_PATH, SKETCH);
+  writeDraft(dir, SKETCH_PATH, SKETCH.replace('sketch: true\n', '').replace('Un pozzo al centro del borgo.', 'Un pozzo di pietra al centro del borgo, con una carrucola di legno.'));
+  const check = await checkBatch(dir, { files: [SKETCH_PATH] });
+  assert.equal(check.errors.some((e) => e.code === 'sketch-expansion-changed'), false, JSON.stringify(check.errors));
+  assert.equal(check.ok, true, JSON.stringify(check.errors));
+});
