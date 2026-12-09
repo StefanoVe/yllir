@@ -31,12 +31,17 @@ const SETTINGS_PATH = '.claude/settings.json';
 // The Bash rules come from the allowed-tools of every skill (see projectSettingsText).
 // The master's rules go in .claude/settings.local.json, which is never generated.
 const SKILLS_DIR = path.join(PLUGIN_DIR, 'skills');
+// Skill allowed-tools grants stop applying after a sub-agent launch, so reading the
+// plugin folder (templates, authoring.md, lexicon.md) needs a project rule.
+// `//**/yllir/**` matches both an installed plugin (~/.claude/plugins/cache/<marketplace>/yllir/<version>/)
+// and a plugin-dir checkout.
 const FIXED_RULES = [
   'Skill(yllir:*)',
   'Edit(.campaign/state/**)',
   'Edit(.campaign/drafts/**)',
   'Edit(.campaign/image-providers/**)',
   'Edit(.campaign/styles/**)',
+  'Read(//**/yllir/**)',
 ];
 const PLUGIN_UPDATE_COMMANDS = new Set(['claude plugin update *', 'claude plugin marketplace update *']);
 const ALLOWED_TOOLS_LINE = /^allowed-tools:[ \t]*(.*)$/m;

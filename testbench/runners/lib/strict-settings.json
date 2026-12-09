@@ -66,6 +66,7 @@
       "Edit(.campaign/image-providers/**)",
       "Edit(.campaign/state/**)",
       "Edit(.campaign/styles/**)",
+      "Read(//**/yllir/**)",
       "Skill(yllir:*)"
     ]
   }

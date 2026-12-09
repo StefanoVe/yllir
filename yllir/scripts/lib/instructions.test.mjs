@@ -71,6 +71,7 @@ describe('project allow rules', () => {
       'Edit(.campaign/drafts/**)',
       'Edit(.campaign/image-providers/**)',
       'Edit(.campaign/styles/**)',
+      'Read(//**/yllir/**)',
       'Bash(claude plugin update *)',
       'Bash(claude plugin marketplace update *)',
     ]) {
@@ -136,6 +137,7 @@ describe('project allow rules', () => {
       'Edit(.campaign/image-providers/**)',
       'Edit(.campaign/state/**)',
       'Edit(.campaign/styles/**)',
+      'Read(//**/yllir/**)',
       'Skill(yllir:*)',
     ]);
   });
