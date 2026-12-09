@@ -11,6 +11,7 @@ import { parseYamlLite } from '../yaml-lite.mjs';
 import { analyzeMarkdown } from '../zones.mjs';
 import { compareStrings } from '../subjects.mjs';
 import { findEconomyDocument } from '../economy/economy.mjs';
+import { sceneCharactersFromText } from '../plot/scene-characters.mjs';
 
 const SUMMARY_LIMIT = 300;
 const MASTER_MARK = '<!-- master -->';
@@ -56,7 +57,7 @@ export function buildContext(root, { subjects = [], place = null, session = null
         .filter((subject) => subject.categoryType === 'plot' && (subject.file === sessionDoc.file || subject.file.startsWith(prefix)))
         .sort((a, b) => compareStrings(a.file, b.file));
       for (const doc of tree) {
-        for (const id of plotIds(readText(root, doc.file, textCache))) addFocus(id);
+        for (const id of plotIds(root, doc.file, readText(root, doc.file, textCache))) addFocus(id);
       }
       sessionOut = {
         id: session,
@@ -216,13 +217,17 @@ function openThreadsOf(root, subjects, textCache) {
   return [{ file: latest.file, items }];
 }
 
-/** Ids named by a plot document (its own frontmatter), in any order. */
-function plotIds(text) {
+/**
+ * Ids named by a plot document, in any order: the characters linked from its body (derived,
+ * never read from a field), and the items, location and appearances of its frontmatter.
+ * The pack is read by the canon writers, so the master-only block counts too.
+ */
+function plotIds(root, file, text) {
   if (text === null) return [];
   const { data } = parseFrontmatter(text);
   if (data === null) return [];
-  const ids = [];
-  for (const key of ['characters', 'items', 'location']) ids.push(...listOf(data[key]));
+  const ids = sceneCharactersFromText(root, file, text, { includeMaster: true });
+  for (const key of ['items', 'location']) ids.push(...listOf(data[key]));
   if (Array.isArray(data.appearances)) {
     for (const item of data.appearances) {
       if (item === null || typeof item !== 'object') continue;

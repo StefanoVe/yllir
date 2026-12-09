@@ -79,8 +79,8 @@ const WORLD = {
   ),
   'Trama/Sessione 1/Sessione 1.md': page(['id: sessione-1', 'provenance: played'], '# Sessione 1\n\nPrima sessione.\n'),
   'Trama/Sessione 1/Eventi/Sul lago.md': page(
-    ['id: sessione-1-lago', 'session: sessione-1', 'provenance: played', 'depends_on: []', 'location: [lago-grigio]', 'characters: [lino-valdes]'],
-    '# Sul lago\n\nIl lago è fermo.\n',
+    ['id: sessione-1-lago', 'session: sessione-1', 'provenance: played', 'depends_on: []', 'location: [lago-grigio]'],
+    '# Sul lago\n\nIl lago è fermo. Sul molo c\'è [Lino Valdes](../../../Personaggi/lino.md).\n',
   ),
   'Cronaca/2026-10-03.md': page(
     ['id: cronaca-03', 'provenance: played'],

@@ -15,10 +15,10 @@ import {
 // Spec 7.2: the allowed meta keys, in write order.
 const META_ORDER = [
   'id', 'kind', 'template', 'item_type', 'session', 'provenance', 'location', 'status', 'ended',
-  'when', 'depends_on', 'participants', 'characters', 'items', 'played', 'aliases', 'appearances',
+  'when', 'depends_on', 'participants', 'items', 'played', 'aliases', 'appearances',
   'enemies', 'relations', 'sketch',
 ];
-const LIST_KEYS = new Set(['location', 'participants', 'depends_on', 'characters', 'items', 'played', 'aliases']);
+const LIST_KEYS = new Set(['location', 'participants', 'depends_on', 'items', 'played', 'aliases']);
 const SLUG = /^[a-z0-9][a-z0-9-]*$/;
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|svg)$/i;
 // Text parts may not carry the reserved block markers or an HTML comment end (spec 8.5).

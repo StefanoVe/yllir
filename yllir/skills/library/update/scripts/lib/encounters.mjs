@@ -1,5 +1,6 @@
-// encounters-v1: the event files (plot scenes) with a creature in their characters and no
-// `enemies` key yet. The inventory is the migration's own state
+// encounters-v1: the event files (plot scenes) with a creature among their characters and no
+// `enemies` key yet. The characters are the legacy `characters` field (legacy campaigns) united
+// with the character sheets the body links to (the current source), master-only links included. The inventory is the migration's own state
 // (.campaign/state/update/encounters.json): one record per event file, status pending,
 // complete or no-fight. The guided part decides each pending event from its text and writes
 // the `enemies` block; checkEnemies (plot/enemies-check.mjs) validates the written block.
@@ -8,6 +9,7 @@ import path from 'node:path';
 import { readStructure, listSheets, buildSubjectIndex, compareStrings } from '../../../../../scripts/lib/subjects.mjs';
 import { parseFrontmatter } from '../../../../../scripts/lib/frontmatter.mjs';
 import { checkEnemies, readEnemies } from '../../../../../scripts/lib/plot/enemies-check.mjs';
+import { sceneCharacters } from '../../../../../scripts/lib/plot/scene-characters.mjs';
 
 const STATE = '.campaign/state/update/encounters.json';
 const FIGHT_TEMPLATES = new Set(['enemy', 'creature']);
@@ -28,7 +30,7 @@ function isEventFile(rel, plotFolders) {
 /**
  * Scans the event files of the campaign.
  * @returns {{ status: 'ok'|'failed', files: string[], found: Map<string, string[]>, errors: object[] }}
- *   found: event files with no `enemies` key that have a creature in `characters`, with the ids of those creatures.
+ *   found: event files with no `enemies` key that have a creature among their characters, with the ids of those creatures.
  */
 export function scanEvents(root) {
   const { structure, errors: configErrors } = readStructure(root);
@@ -67,8 +69,9 @@ export function scanEvents(root) {
     }
     const { data } = parseFrontmatter(text);
     if (!data || Object.hasOwn(data, 'enemies')) continue;
-    const characters = Array.isArray(data.characters) ? data.characters.filter((id) => typeof id === 'string') : [];
-    const ids = characters.filter((id) => sheets.has(id) && FIGHT_TEMPLATES.has(templateOf(id)));
+    const legacy = Array.isArray(data.characters) ? data.characters.filter((id) => typeof id === 'string') : [];
+    const linked = sceneCharacters(root, file, { includeMaster: true });
+    const ids = [...new Set([...legacy, ...linked])].filter((id) => sheets.has(id) && FIGHT_TEMPLATES.has(templateOf(id)));
     if (ids.length > 0) found.set(file, [...new Set(ids)].sort(compareStrings));
   }
   return { status: errors.length > 0 ? 'failed' : 'ok', files, found, errors };

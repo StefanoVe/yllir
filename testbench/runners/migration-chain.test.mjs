@@ -29,7 +29,7 @@ const OLD = '0.0.1';
 // an update, unless it is listed in NOT_APPLICABLE. So a new guided migration is pending here without
 // any hand edit. The result keeps the registry order.
 // The fixture has no content that triggers these two guided migrations, so they leave nothing pending.
-const NOT_APPLICABLE = ['encounters-v1', 'place-kinds-v1']; // no fight events in the fixture; no places of the kinds they look for
+const NOT_APPLICABLE = ['encounters-v1', 'place-kinds-v1', 'characters-field-v1']; // no fight events in the fixture; no places of the kinds they look for; no scene has a characters field
 // The migration objects in the order of the registry.
 const MIGRATIONS = loadRegistry().migrations;
 const PENDING = MIGRATIONS

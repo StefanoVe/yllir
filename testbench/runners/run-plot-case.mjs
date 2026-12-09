@@ -15,7 +15,8 @@
 // after the setup, every one of them of kind framework, and a clean git status; K3 every key node matches exactly one scene of the new activity; K4 expected
 // edges present; K5 forbidden edges absent; K6 first nodes have depends_on []; K7 no plot error that is
 // not in the baseline; K8 unchanged files are byte-identical; L-time and L-calls from the limits.
-// Metrics (recorded, not pass/fail): edges_missing, edges_false, characters_drift.
+// Metrics (recorded, not pass/fail): edges_missing, edges_false. characters_drift is not applicable:
+// the characters of a scene are derived from its body links, so there is nothing to drift from.
 // Exit codes: 0 every run passes (or the setup is done); 1 some run fails; 2 the case or key cannot be used.
 
 import fs from 'node:fs';
@@ -398,30 +399,11 @@ export function gradePlot({ key, baseline, snap, agentError = null }) {
         if (matched[a].depends_on.includes(matched[b].id) && !isExpected(a, b)) edgesFalse.push([a, b]);
       }
     }
-    const namedNotListed = [];
-    const listedNotNamed = [];
-    for (const e of events) {
-      const { data, body } = parseFrontmatter(snap.files[e.file] ?? '');
-      const listed = Array.isArray(data?.characters) ? data.characters : [];
-      const text = body.toLowerCase();
-      for (const sub of snap.subjects) {
-        if (sub.title && text.includes(sub.title.toLowerCase()) && !listed.includes(sub.id)) {
-          namedNotListed.push({ scene: e.id, id: sub.id });
-        }
-      }
-      for (const id of listed) {
-        const sub = snap.subjects.find((s) => s.id === id);
-        if (!sub || !sub.title || !text.includes(sub.title.toLowerCase())) listedNotNamed.push({ scene: e.id, id });
-      }
-    }
     metrics = {
       edges_missing: edgesMissing,
       edges_false: edgesFalse,
-      characters_drift: {
-        named_not_listed: namedNotListed,
-        listed_not_named: listedNotNamed,
-        counts: { named_not_listed: namedNotListed.length, listed_not_named: listedNotNamed.length },
-      },
+      // A scene has no characters field any more: its characters are the sheets its body links to.
+      characters_drift: { applicable: false, reason: 'derived from body links' },
     };
   }
 

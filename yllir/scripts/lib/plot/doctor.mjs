@@ -2,7 +2,7 @@
 // - unreachableNodes: plot sessions and events that can never become ready
 //   (a missing dependency, a dependency cycle, or a dependency on such a node);
 // - forgottenCharacters: character subjects that no plot or chronicle document
-//   mentions (metadata characters/participants/enemies, or a link to the sheet).
+//   mentions (metadata participants/enemies, or a link to the sheet).
 // Both are read-only and never throw on a malformed campaign: they return what
 // they can. Deterministic: code-unit sorting only.
 
@@ -125,8 +125,9 @@ function unreachableIn(nodes) {
  * Character subjects that no plot or chronicle document refers to.
  * A character is a subject with kind character, or with a character template
  * (npc, vendor, enemy, creature) in its metadata. A reference is an id in
- * `characters`, `participants` or `enemies` of a plot or chronicle file, or a
- * Markdown link in such a file whose target is the character's sheet.
+ * `participants` or `enemies` of a plot or chronicle file, or a Markdown link in
+ * such a file whose target is the character's sheet. A character is not referenced
+ * by a `characters` field: that field is no longer written, and the links are the source.
  * @param {string} root absolute path to the campaign folder
  * @returns {Array<{ id: string, title: string|null, file: string, sketch: boolean }>}
  */
@@ -181,7 +182,7 @@ function collectReferences(root, file, ids, linked) {
   const parsed = parseFrontmatter(text);
   const data = parsed.data !== null && typeof parsed.data === 'object' ? parsed.data : {};
 
-  for (const key of ['characters', 'participants']) {
+  for (const key of ['participants']) {
     if (Array.isArray(data[key])) {
       for (const value of data[key]) if (value !== null && value !== undefined) ids.add(String(value));
     }

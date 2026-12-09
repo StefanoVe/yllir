@@ -126,13 +126,24 @@ test('a clean plot has no unreachable nodes', (t) => {
   assert.deepEqual(unreachableNodes(root), []);
 });
 
-test('a character named in an event is not forgotten', (t) => {
+test('a character linked from an event body is not forgotten', (t) => {
+  const root = makeCampaign(t, {
+    'Trama/s1/s1.md': session('s1', []),
+    'Trama/s1/Eventi/e1.md': '---\nid: e1\nsession: s1\ndepends_on: []\n---\n\n# e1\n\nIncontro con [Teodo](../../../Personaggi/teodo.md).\n',
+    'Personaggi/teodo.md': character('teodo'),
+  });
+  assert.deepEqual(forgottenCharacters(root), []);
+});
+
+test('a character named only in a legacy characters field is forgotten', (t) => {
   const root = makeCampaign(t, {
     'Trama/s1/s1.md': session('s1', []),
     'Trama/s1/Eventi/e1.md': event('e1', 's1', [], 'characters: [teodo]\n'),
     'Personaggi/teodo.md': character('teodo'),
   });
-  assert.deepEqual(forgottenCharacters(root), []);
+  assert.deepEqual(forgottenCharacters(root), [
+    { id: 'teodo', title: 'teodo', file: 'Personaggi/teodo.md', sketch: false },
+  ]);
 });
 
 test('a character linked from a chronicle page is not forgotten', (t) => {

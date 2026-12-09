@@ -74,6 +74,16 @@ test('an event with a creature among its characters and no enemies key is a cand
   assert.deepEqual(saved.events, [{ file: FIGHT, status: 'pending' }]);
 });
 
+test('a creature only linked from the body of an event is a candidate', async () => {
+  const LINKED = 'Trama/Sessione 3/Eventi/Il branco.md';
+  const root = campaign({
+    [LINKED]: '<!-- yllir\nid: evento-branco\nsession: sessione-03\n-->\n\nIl branco attacca: [Lupo](../../../Creature/Lupo.md).\n',
+  });
+  const result = await prepareEncounters(root);
+  assert.deepEqual(ids(result), [LINKED, FIGHT]);
+  assert.deepEqual(result.events.find((e) => e.file === LINKED).candidates, ['lupo']);
+});
+
 test('an event that already has an enemies key is not listed', async () => {
   const root = campaign({ [DONE]: event(['guardiano-di-sale'], VALID) });
   const result = await prepareEncounters(root);

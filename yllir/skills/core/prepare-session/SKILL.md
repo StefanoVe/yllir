@@ -62,7 +62,7 @@ Output: the scene plan.
    - a sketch otherwise: `sketch: true`, a title, one sentence, its kind, its provenance, its relations and its location.
 3. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/engine.mjs" query . sketches`. A sketch the session uses is expanded into a full sheet in the same batch, with the same `id`.
 4. Use the field lists and the templates of the content format, as authoring.md gives them. Write the fields in these forms:
-   - `location: [place-id]` and `characters: [id1, id2]` and `items: [id1]`: flow lists;
+   - `location: [place-id]` and `items: [id1]`: flow lists;
    - `relations`: a block list, one entry for each relation, with `to` (an id) and `type`, which is one of `member-of`, `kin-of`, `ally-of`, `rival-of`, `depends-on`:
      ```yaml
      relations:
@@ -82,7 +82,7 @@ Output: the list of new and expanded subjects, and the list of invented facts.
 
 **Step 5 — Write the batch.** Write every file of the session as drafts, then run the write cycle once for the whole batch:
 - the session's main file, `<PLOT FOLDER>/<Session folder>/<Session folder>.md`, as a STUB: metadata block with only `id`, `depends_on` (the session prerequisites from Step 3) and `provenance: generated`, and no body. Do not draft its body or its scene list: the engine derives them at the commit. The stub is still needed, because the plot map ignores every scene file whose session has no main file (it reports `event-session-mismatch`), and the engine rebuilds the stub's metadata block and body from the scene files.
-- one file per scene: `<PLOT FOLDER>/<Session folder>/Eventi/<Scene>.md`. Metadata block: `id`, `session` (the id of the session), `depends_on` (from Step 3, a list of scene ids; `[]` for the first scenes), `location` when the scene has one, `characters` and `items` when they matter, `appearances` (the block form of Step 4) only where the scene explicitly places a subject in a place, `enemies` (see Fights below) only where the scene is a fight, and `provenance: generated`. Body: the scene in the campaign language, with links to the subjects it names.
+- one file per scene: `<PLOT FOLDER>/<Session folder>/Eventi/<Scene>.md`. Metadata block: `id`, `session` (the id of the session), `depends_on` (from Step 3, a list of scene ids; `[]` for the first scenes), `location` when the scene has one, `items` when they matter, `appearances` (the block form of Step 4) only where the scene explicitly places a subject in a place, `enemies` (see Fights below) only where the scene is a fight, and `provenance: generated`. Never write a `characters` field: the engine derives the scene's characters from the character sheets linked in its body. Body: the scene in the campaign language, with a link to every character, npc, vendor, enemy, creature or player character that the scene names or makes act, and links to the other subjects it names. A character named in plain text without a link does not count as present.
   - Fights. A scene that is a fight has an `enemies` key in its metadata block: a block list, one entry for each kind of enemy, each entry with exactly two keys, `id` (an existing creature sheet, or one written in this batch under Step 4) and `count` (a positive integer). Each `id` appears once in the list. A scene with no fight has no `enemies` key. Example for a fight with three guards and one leader:
     ```yaml
     enemies:

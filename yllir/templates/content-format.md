@@ -33,12 +33,12 @@ Delimiters: line 1 of the file is exactly `<!-- yllir`; the block ends at the fi
 | `item_type` | optional, only for `kind: item` with `template: item` | one of `book`, `weapon`, `armor`, `equipment`, `consumable`, `key`, `other` | picks the placeholder picture of the Codex when the item has no image. Every new item sheet has it |
 | `sketch` | optional | only `true` | marks a sketch (4.12) |
 | `depends_on` | plot sessions and events | flow list of ids; `[]` when none | prerequisites (section 2) |
-| `session`, `characters`, `items`, `appearances` | plot event files | see section 2 | |
+| `session`, `items`, `appearances` | plot event files | see section 2 | |
 | `played` | chronicle pages | flow list of session ids; `[]` when none | what was played that evening (section 3) |
 | `merged_ids` | after a merge | flow list of ids | absorbed identities |
 | `generated` | derived main file of a session only | `true` | never written by hand |
 
-Rules of form: keys are lowercase; lists are flow lists `[a, b]`, except `relations`, a block list. A reference (`location`, `depends_on`, `characters`, `items`, `participants`, `appearances`) always points to an `id`, never to a file name or a link. The name and the category are not repeated in the metadata block. The metadata block holds no secret.
+Rules of form: keys are lowercase; lists are flow lists `[a, b]`, except `relations`, a block list. A reference (`location`, `depends_on`, `items`, `participants`, `appearances`) always points to an `id`, never to a file name or a link. The name and the category are not repeated in the metadata block. The metadata block holds no secret.
 
 #### 1.2.1 Relations
 
@@ -162,7 +162,7 @@ The engine regenerates the main file from the event files at every commit. It ho
 ### 2.2 Event files
 
 - The file name is the event's name. There is no `#` title; the text starts at once.
-- Metadata block: `id`, `session` (the id of its session), `depends_on` (required; `[]` when none), and optionally `location`, `characters`, `items`, `appearances`, `enemies`.
+- Metadata block: `id`, `session` (the id of its session), `depends_on` (required; `[]` when none), and optionally `location`, `items`, `appearances`, `enemies`. No `characters` field is written.
 - `enemies`: only on an event with a fight. A block list, each entry with exactly the keys `id` and `count`:
 
   ```yaml
@@ -177,8 +177,8 @@ The engine regenerates the main file from the event files at every commit. It ho
   - `count`: a positive integer.
   - The same `id` appears only once in the list.
   - An event with no fight has no `enemies` key.
-- `characters`: the characters the event names and makes act or speak; each must have a sheet. `items`: relevant items used in the event, when they have value, effects, secrets or a plot role; each id must have an item sheet.
-- `appearances`: a list of `subject` and `location` pairs (`subject: <id>`, `location: [<place ids>]`), only for presences the text states. Presence is never inferred from `characters`, `items`, names or mentions.
+- Characters are not a field. The characters of an event are the character sheets linked in its text, derived by the engine: the event links each character it names or makes act or speak, and each must have a sheet. `items`: relevant items used in the event, when they have value, effects, secrets or a plot role; each id must have an item sheet.
+- `appearances`: a list of `subject` and `location` pairs (`subject: <id>`, `location: [<place ids>]`), only for presences the text states. Presence is never inferred from `items`, links, names or mentions.
 - `##` is a minor action inside the event.
 - `###` is used only for checks. A check is a heading `### Check: <value>` (Italian: `### Prova: <value>`), an optional line under it that says who rolls or when, then two headings `#### Success` and `#### Failure` (Italian: `#### Successo` and `#### Fallimento`), each followed by a paragraph that says what happens and what the players learn or get. An outcome is never a single word, and never "succeeds" or "fails".
 - The value is in the adapter's format: for D&D 2024, `<Ability> (<Skill>) DC <n>`, `<Ability> DC <n>` or `<Ability> saving throw DC <n>` (Italian: `<Caratteristica> (<Abilità>) CD <n>`, `<Caratteristica> CD <n>` or `Tiro salvezza su <Caratteristica> CD <n>`). For Fabula Ultima, the value is `<A> + <B> DL <n>` with n 7, 10, 13 or 16, or `<A> + <B> contrapposta` (English `opposed`), with the attributes DES, INT, VIG, VOL (English DEX, INS, MIG, WLP). Without an adapter (`system.adapter: none`), the value is in words, with the difficulty in words: `### Prova: convincere Sibilla (difficile)` (English: `### Check: persuade Sibilla (hard)`).

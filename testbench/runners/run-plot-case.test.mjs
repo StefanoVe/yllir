@@ -110,7 +110,7 @@ test('fork-rejoin: the correct graph passes the graph checks, with no decoy edge
     assert.equal(result.new_activity.id, SESSION_ID);
     assert.deepEqual(result.metrics.edges_false, []);
     assert.deepEqual(result.metrics.edges_missing, []);
-    assert.deepEqual(result.metrics.characters_drift.named_not_listed, []);
+    assert.deepEqual(result.metrics.characters_drift, { applicable: false, reason: 'derived from body links' });
   } finally {
     copy.close();
   }
@@ -143,22 +143,19 @@ test('fork-rejoin: araldo after incendio fails K5 and K6', () => {
   }
 });
 
-test('fork-rejoin: a scene that names Lino Valdes without listing him is reported as drift', () => {
+test('fork-rejoin: characters drift is not applicable, a named but unlinked character is not a metric', () => {
   const copy = openCopy('fork-rejoin');
   try {
     writeForkSession(copy);
-    // Rewrite the mill scene: the body still names Lino, but characters is empty.
+    // Rewrite the mill scene: the body names Lino in plain text, with no link to his sheet.
     copy.write(
       `${SESSION_DIR}/Eventi/Il mulino.md`,
-      `<!-- yllir\nid: ${sceneId('mulino')}\nsession: ${SESSION_ID}\ndepends_on: [${sceneId('traghettatore')}, ${sceneId('nuoto')}]\nlocation: []\ncharacters: []\nprovenance: generated\n-->\n# Il mulino abbandonato\n\nNel mulino Lino Valdes aspetta il gruppo.\n`,
+      `<!-- yllir\nid: ${sceneId('mulino')}\nsession: ${SESSION_ID}\ndepends_on: [${sceneId('traghettatore')}, ${sceneId('nuoto')}]\nlocation: []\nprovenance: generated\n-->\n# Il mulino abbandonato\n\nNel mulino Lino Valdes aspetta il gruppo.\n`,
     );
     const result = gradePlot({ key: copy.key, baseline: copy.setup.state, snap: copy.snap() });
     assert.equal(result.checks.K3, true);
-    assert.equal(
-      result.metrics.characters_drift.named_not_listed.some((x) => x.id === 'lino-valdes' && x.scene === sceneId('mulino')),
-      true,
-      JSON.stringify(result.metrics.characters_drift),
-    );
+    assert.deepEqual(result.metrics.characters_drift, { applicable: false, reason: 'derived from body links' });
+    assert.equal('named_not_listed' in result.metrics.characters_drift, false);
   } finally {
     copy.close();
   }

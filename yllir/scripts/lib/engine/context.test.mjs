@@ -81,17 +81,17 @@ const WORLD = {
   ),
   'Trama/Sessione 1/Sessione 1.md': page(['id: sessione-1', 'provenance: played'], '# Sessione 1\n\nPrima sessione.\n'),
   'Trama/Sessione 1/Eventi/Arrivo.md': page(
-    ['id: sessione-1-arrivo', 'session: sessione-1', 'provenance: played', 'depends_on: []', 'location: [borgo-cenere]', 'characters: [teodo-marr]', 'items: [lanterna]', 'appearances:', '  - subject: oria-schizzo', '    location: [borgo-cenere]'],
-    '# Arrivo al borgo\n\nIl gruppo arriva.\n',
+    ['id: sessione-1-arrivo', 'session: sessione-1', 'provenance: played', 'depends_on: []', 'location: [borgo-cenere]', 'items: [lanterna]', 'appearances:', '  - subject: oria-schizzo', '    location: [borgo-cenere]'],
+    '# Arrivo al borgo\n\nIl gruppo arriva. Li guida [Teodo](../../../Personaggi/teodo.md).\n',
   ),
   'Trama/Sessione 1/Eventi/Sul lago.md': page(
-    ['id: sessione-1-lago', 'session: sessione-1', 'provenance: played', 'depends_on: []', 'location: [lago-grigio]', 'characters: [lino-valdes, fantasma]'],
-    '# Sul lago\n\nIl lago è fermo.\n',
+    ['id: sessione-1-lago', 'session: sessione-1', 'provenance: played', 'depends_on: []', 'location: [lago-grigio]'],
+    '# Sul lago\n\nIl lago è fermo. Con il gruppo c\'è [Lino](../../../Personaggi/lino.md).\n',
   ),
   'Trama/Sessione 2/Sessione 2.md': page(['id: sessione-2', 'provenance: played'], '# Sessione 2\n\nSeconda sessione.\n'),
   'Trama/Sessione 2/Eventi/Altro.md': page(
-    ['id: sessione-2-altro', 'session: sessione-2', 'provenance: played', 'depends_on: []', 'characters: [lino-valdes]'],
-    '# Altro\n\nUn altro evento.\n',
+    ['id: sessione-2-altro', 'session: sessione-2', 'provenance: played', 'depends_on: []'],
+    '# Altro\n\nUn altro evento, con [Lino](../../../Personaggi/lino.md).\n',
   ),
   'Cronaca/2026-10-02.md': page(['id: cronaca-02', 'provenance: played'], '# Cronaca del 2 ottobre\n\n## Fili aperti\n\n- Vecchio filo.\n'),
   'Cronaca/2026-10-03.md': page(
@@ -198,9 +198,23 @@ test('a session collects the ids of its plot documents and lists its event files
     'oria-schizzo',
     'teodo-marr',
   ]);
-  assert.deepEqual(pack.unknown, ['fantasma']);
+  assert.deepEqual(pack.unknown, []);
   assert.equal(pack.focus.some((card) => card.id === 'sessione-1'), false, 'the session document is not a card');
   assert.equal(pack.neighbours.some((card) => card.id === 'sessione-2-altro'), false, 'another session is not in the tree');
+});
+
+test('a character only named in a legacy characters field is not in the session pack, a linked one is', (t) => {
+  const root = makeCampaign(t, {
+    'Trama/Sessione 1/Eventi/Sul lago.md': page(
+      ['id: sessione-1-lago', 'session: sessione-1', 'provenance: played', 'depends_on: []', 'location: [lago-grigio]', 'characters: [fantasma]'],
+      '# Sul lago\n\nIl lago è fermo. Con il gruppo c\'è [Lino](../../../Personaggi/lino.md).\n',
+    ),
+  });
+  const pack = buildContext(root, { session: 'sessione-1' });
+  assert.equal(pack.focus.some((card) => card.id === 'lino-valdes'), true, 'the linked character is in the pack');
+  assert.deepEqual(pack.unknown, [], 'the legacy field does not add an unknown id');
+  assert.equal(pack.focus.some((card) => card.id === 'fantasma'), false, 'the legacy field does not add the character');
+  assert.equal(pack.neighbours.some((card) => card.id === 'fantasma'), false);
 });
 
 test('a session that is not a plot document of the campaign is unknown and gives a null session', (t) => {

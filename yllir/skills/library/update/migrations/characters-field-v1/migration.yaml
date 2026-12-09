@@ -1,0 +1,7 @@
+id: characters-field-v1
+after: [public-knowledge-v1, metadata-comment-v1]
+introduced_in: 0.110.0
+needed: detect
+deterministic: deterministic.mjs
+guided: guided.md
+complete: complete.mjs

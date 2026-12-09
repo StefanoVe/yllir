@@ -576,7 +576,6 @@ test('spec 7.2: event file with null title drops the first H1 and renders the bl
           session: 'sessione-1',
           depends_on: ['a'],
           location: ['x'],
-          characters: ['c'],
           items: [],
           provenance: 'master',
           appearances: [{ subject: 'c', location: ['x'] }],
@@ -589,7 +588,7 @@ test('spec 7.2: event file with null title drops the first H1 and renders the bl
     assert.equal(
       draftOf(root, 'Trama/sessione-1/Eventi/Avvicinarsi.md'),
       '<!-- yllir\nid: avvicinarsi-alla-cappella\nsession: sessione-1\nprovenance: master\n'
-      + 'location: [x]\ndepends_on: [a]\ncharacters: [c]\nitems: []\n'
+      + 'location: [x]\ndepends_on: [a]\nitems: []\n'
       + 'appearances:\n  - subject: c\n    location: [x]\n'
       + 'enemies:\n  - id: e\n    count: 3\n'
       + '-->\n\nTesto dell evento.\n',
@@ -618,6 +617,17 @@ test('spec 7.2: played renders as a flow list, an unlisted key is an unknown-key
   } finally {
     cleanup(root, input);
   }
+});
+
+test('the legacy characters key is not an allowed meta key: a plan with it is refused, nothing is written', () => {
+  assertPlanError({ 'Trama/sessione-1/Eventi/Taverna.md': '# Taverna\nTesto.\n' }, (input) => planFor(input, {
+    documents: [{
+      target: 'Trama/sessione-1/Eventi/Taverna.md',
+      title: 'Taverna',
+      meta: { id: 'taverna', session: 'sessione-1', characters: ['oste'], provenance: 'played' },
+      parts: [{ file: 'Trama/sessione-1/Eventi/Taverna.md', from: 1, to: 2, heading: null, shift: 0 }],
+    }],
+  }), 'unknown-key');
 });
 
 test('spec 7.2: a meta key outside the allowed list is unknown-key, with null title', () => {
