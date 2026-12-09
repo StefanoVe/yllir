@@ -13,6 +13,7 @@ The GitHub issues of `StefanoVe/yllir` are the single backlog and the home of sc
 - Keep the issues up to date as you work: open a new issue for new work or a newly found problem, add a comment for progress, decisions and findings, and change the state (close, reopen, labels) when it changes. Do it without waiting to be asked; the standing authorization covers issues of this repo only. A fix not yet pushed is not closed: the `Fixes #N` line closes it on the author's push.
 - Every issue is in English, carries the `story` label (or `epic` for a macro topic), one `area:*`, one kind (`new-feature`, `enhancement` or `bug`) and one scope (`scope:yllir` for the product, `scope:repo` for the development repo), plus `testbench` when it only changes the testbench. Add the new issue to its area epic checklist.
 - An issue holds everything needed to develop it without the docs: story, context, decisions (decided vs proposal), requirements, open questions, acceptance, tests. Do not silently resolve an open question: ask, then record the answer in a comment.
+- Opening another issue does not resolve an issue. Close an issue, or call it resolved, only when its acceptance is met by the work itself. If part of the work is split off, the original stays open until its own acceptance is met, or until the author agrees to narrow its scope (record that decision in a comment).
 - Use the `issues` skill for the mechanics. Wherever this file points to `docs/`, read it as "the matching issue" once the docs are gone.
 
 ## What this is
