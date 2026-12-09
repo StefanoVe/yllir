@@ -832,3 +832,131 @@ describe('statSummary: action tables', () => {
     assert.deepEqual(statSummary(withoutTable, TABLE_SHEET).actions, []);
   });
 });
+
+describe('removing the combatant that is up', () => {
+  const THREE = [
+    { op: 'add', name: 'A', side: 'pc', hp: 10, initiative: 20 },
+    { op: 'add', name: 'B', side: 'enemy', hp: 10, initiative: 15 },
+    { op: 'add', name: 'C', side: 'pc', hp: 10, initiative: 10 },
+  ];
+
+  function step(state, op) {
+    const result = recordEvent(REAL, state, op, ctx);
+    assert.equal(result.ok, true, result.error?.message);
+    return result;
+  }
+
+  function turnNotice(result) {
+    const notice = result.notices.find((n) => n.kind === 'turn');
+    assert.ok(notice, 'expected a turn notice');
+    return notice;
+  }
+
+  function idOf(state, name) {
+    return state.combatants.find((c) => c.name === name).id;
+  }
+
+  test('the next combatant keeps the current round when the one up is removed, and the round then goes on as usual', () => {
+    let state = fighting(THREE);
+    state = apply(state, { op: 'next' });
+    state = apply(state, { op: 'next' }); // B is up
+    state = step(state, { op: 'remove', id: idOf(state, 'B') }).state;
+    assert.equal(state.vacated, 'same');
+
+    const following = step(state, { op: 'next' });
+    const notice = turnNotice(following);
+    assert.deepEqual({ name: notice.name, round: notice.round, newRound: notice.newRound }, { name: 'C', round: 1, newRound: false });
+    state = following.state;
+    assert.equal(state.vacated, undefined);
+
+    const wrapped = step(state, { op: 'next' });
+    const again = turnNotice(wrapped);
+    assert.deepEqual({ name: again.name, round: again.round, newRound: again.newRound }, { name: 'A', round: 2, newRound: true });
+  });
+
+  test('removing the combatant up when it is the last of the round wraps to the next round', () => {
+    let state = fighting(THREE);
+    state = apply(state, { op: 'next' });
+    state = apply(state, { op: 'next' });
+    state = apply(state, { op: 'next' }); // C is up, last of the round
+    state = step(state, { op: 'remove', id: idOf(state, 'C') }).state;
+    assert.equal(state.vacated, 'wrap');
+
+    const again = turnNotice(step(state, { op: 'next' }));
+    assert.deepEqual({ name: again.name, round: again.round, newRound: again.newRound }, { name: 'A', round: 2, newRound: true });
+  });
+
+  test('a condition ending at the end of the following combatant turn is not removed early by the removal', () => {
+    let state = fighting(THREE);
+    state = apply(state, { op: 'next' });
+    state = apply(state, { op: 'next' }); // B is up
+    const cId = idOf(state, 'C');
+    state = apply(state, { op: 'condition-add', id: cId, condition: 'blinded', duration: 'end_of_turn' });
+    state = step(state, { op: 'remove', id: idOf(state, 'B') }).state;
+
+    const following = step(state, { op: 'next' });
+    assert.equal(following.notices.some((n) => n.kind === 'condition-ended'), false);
+    const c = following.state.combatants.find((x) => x.id === cId);
+    assert.deepEqual(c.conditions.map((x) => [x.id, x.duration]), [['blinded', 'end_of_turn']]);
+
+    const ended = step(following.state, { op: 'next' });
+    const notice = ended.notices.find((n) => n.kind === 'condition-ended');
+    assert.ok(notice, 'expected a condition-ended notice at the end of C turn');
+    assert.deepEqual({ id: notice.id, condition: notice.condition }, { id: cId, condition: 'blinded' });
+    assert.deepEqual(ended.state.combatants.find((x) => x.id === cId).conditions, []);
+  });
+
+  test('removing a combatant before the one up leaves the turn on the same combatant and sets no vacated mark', () => {
+    let state = fighting(THREE);
+    state = apply(state, { op: 'next' });
+    state = apply(state, { op: 'next' }); // B is up
+    const bId = idOf(state, 'B');
+    const after = step(state, { op: 'remove', id: idOf(state, 'A') }).state;
+    assert.equal(after.order[after.turn], bId);
+    assert.equal(after.vacated, undefined);
+  });
+
+  test('removing a combatant after the one up leaves the turn on the same combatant and sets no vacated mark', () => {
+    let state = fighting(THREE);
+    state = apply(state, { op: 'next' });
+    state = apply(state, { op: 'next' }); // B is up
+    const bId = idOf(state, 'B');
+    const after = step(state, { op: 'remove', id: idOf(state, 'C') }).state;
+    assert.equal(after.order[after.turn], bId);
+    assert.equal(after.vacated, undefined);
+  });
+
+  test('validateState accepts vacated same, wrap, null and an absent field', () => {
+    const state = fighting(THREE);
+    assert.deepEqual(validateState(REAL, { ...state, vacated: 'same' }), []);
+    assert.deepEqual(validateState(REAL, { ...state, vacated: 'wrap' }), []);
+    assert.deepEqual(validateState(REAL, { ...state, vacated: null }), []);
+    assert.deepEqual(validateState(REAL, state), []);
+  });
+
+  test('validateState refuses any other vacated value with bad-vacated', () => {
+    const state = fighting(THREE);
+    const codes = validateState(REAL, { ...state, vacated: 'x' }).map((e) => e.code);
+    assert.ok(codes.includes('bad-vacated'), `expected bad-vacated, got ${codes.join(', ') || 'no errors'}`);
+  });
+
+  test('a state saved before the field existed validates with no errors', () => {
+    let state = fighting(THREE);
+    state = apply(state, { op: 'next' });
+    assert.equal('vacated' in state, false);
+    assert.deepEqual(validateState(REAL, state), []);
+  });
+
+  test('when the following combatant is removed too, the next turn is the first combatant in round 2', () => {
+    let state = fighting(THREE);
+    state = apply(state, { op: 'next' });
+    state = apply(state, { op: 'next' }); // B is up
+    state = step(state, { op: 'remove', id: idOf(state, 'B') }).state;
+    state = step(state, { op: 'remove', id: idOf(state, 'C') }).state;
+    assert.equal(state.vacated, 'wrap');
+    assert.deepEqual(state.combatants.map((c) => c.name), ['A']);
+
+    const again = turnNotice(step(state, { op: 'next' }));
+    assert.deepEqual({ name: again.name, round: again.round, newRound: again.newRound }, { name: 'A', round: 2, newRound: true });
+  });
+});

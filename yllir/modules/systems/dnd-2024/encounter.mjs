@@ -31,7 +31,11 @@
 // - resources whose recovery is `turn` or `round` in the adapter are NOT refilled by
 //   the tracker: the master says when they come back, as a resource op;
 // - a new combatant id is `c-<n>`, where n is one more than the largest number in use.
-//   Ids of removed combatants can therefore come back after the highest one is removed.
+//   Ids of removed combatants can therefore come back after the highest one is removed;
+// - removing the combatant that is up leaves nobody up until the next `next`, which starts
+//   the following combatant's turn with its normal notice and applies no end-of-turn
+//   effects; a condition lives on its bearer in this game, so removing a combatant takes
+//   its own conditions with it.
 
 const MAX_EVENTS = 200;
 const SIDES = ['pc', 'ally', 'enemy'];
@@ -163,6 +167,7 @@ export function endEncounter(adapter, state, ctx = {}) {
   if (!state.active) return fail('not-active', 'no combat is running');
   const next = copyState(state);
   next.active = false;
+  delete next.vacated;
   const text = next.round > 0 ? `Combat ends in round ${next.round}` : 'Combat ends';
   return done(next, [text], ctx);
 }
@@ -203,12 +208,33 @@ function opAdd(state, op, ctx) {
   return done(next, [{ text: `${name} joins the fight (${SIDE_WORDS[op.side]}${detail})`, notice }], ctx);
 }
 
+// Removing the combatant that is up leaves nobody up until the next `next`. The turn then
+// points at the combatant that follows, and `vacated` tells the next step how to start:
+// - 'same': the following combatant is up in the current round;
+// - 'wrap': the removed combatant was the last of the round, so the next step starts the
+//   next round (the turn is 0).
+// `vacated` is absent otherwise. advanceTurn reads it and deletes it.
 function opRemove(state, op, ctx) {
   const c = find(state, op.id);
   if (!c) return unknownCombatant(op.id);
+  // Also true while `vacated` is set: order[turn] is then the pending following combatant.
+  const wasUp = state.round > 0 && state.order[state.turn] === op.id;
+  const idx = state.turn;
   const next = copyState(state);
   next.combatants = next.combatants.filter((x) => x.id !== op.id);
   resort(next);
+  if (wasUp) {
+    if (next.order.length === 0) {
+      next.turn = 0;
+      delete next.vacated;
+    } else if (idx < next.order.length) {
+      next.turn = idx;
+      next.vacated = state.vacated === 'wrap' ? 'wrap' : 'same';
+    } else {
+      next.turn = 0;
+      next.vacated = 'wrap';
+    }
+  }
   return done(next, [`${c.name} leaves the fight`], ctx);
 }
 
@@ -412,8 +438,12 @@ export function advanceTurn(adapter, state, ctx = {}) {
     return done(next, [{ text: `Round 1: ${who.name} is up`, notice }], ctx);
   }
 
+  // After the combatant up was removed (see opRemove), nothing ticks: the following
+  // combatant is the one whose turn starts now, and the search below lands on it.
+  const vacated = state.vacated === 'same' || state.vacated === 'wrap';
+  if (vacated) delete next.vacated;
   const entries = [];
-  const bearer = find(next, next.order[state.turn]);
+  const bearer = vacated ? null : find(next, next.order[state.turn]);
   if (bearer) {
     const kept = [];
     for (const cond of bearer.conditions) {
@@ -436,8 +466,10 @@ export function advanceTurn(adapter, state, ctx = {}) {
     bearer.conditions = kept;
   }
 
-  let index = state.turn;
-  let round = state.round;
+  // With `vacated`, the search starts one step before the pending combatant, so that
+  // combatant is the first candidate; a 'wrap' starts the next round.
+  let index = vacated ? state.turn - 1 : state.turn;
+  let round = state.round + (state.vacated === 'wrap' ? 1 : 0);
   let found = -1;
   for (let step = 0; step < count; step++) {
     index += 1;
@@ -503,6 +535,7 @@ export function validateState(adapter, state) {
   if (!nonNegInt(state.round)) errors.push({ code: 'negative-round', message: 'the round cannot be negative' });
   const turnOk = isInt(state.turn) && (state.order.length > 0 ? state.turn >= 0 && state.turn < state.order.length : state.turn === 0);
   if (!turnOk) errors.push({ code: 'turn-out-of-range', message: 'the turn points outside the initiative order' });
+  if (![undefined, null, 'same', 'wrap'].includes(state.vacated)) errors.push({ code: 'bad-vacated', message: 'vacated must be null, same or wrap' });
   return errors;
 }
 
