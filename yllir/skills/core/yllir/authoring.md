@@ -94,6 +94,8 @@ One line per subject in `.campaign/drafts/outline.md`, with every relation alrea
 - `sentence`: one sentence in the campaign language, what the subject is.
 - `when`: the timeline number when `kind` is `event`; `-` for every other kind.
 
+The outline file groups its lines under `## Full` and `## Sketches`, then a `## Seed` section. Check it with `node "${CLAUDE_PLUGIN_ROOT}/scripts/engine.mjs" outline-check .` (nothing added).
+
 Examples:
 `Borgo Cenere | borgo-cenere | place | [lago-grigio] | rival-of:pescatori-lago-grigio | Villaggio di minatori, governato da Teodo Marr. | -`
 `Incendio della torre | incendio-della-torre | event | [costa-di-selce] | none | L'incendio distrugge la torre del sale. | 312`
@@ -102,8 +104,8 @@ Examples:
 
 Use passes when the master asks for many contents together ("crea la regione intorno al lago", "riempi il villaggio di personaggi"). A single request ("un oste burbero al Vecchio Mulino") is a batch of one: no outline.
 
-1. **Outline.** Write one line per subject in `.campaign/drafts/outline.md`. Decide every relation here, in one place: this is what keeps the batch coherent.
-2. **Expansion.** Every outline line becomes a document. Lines needed now become full documents. Every other line becomes a sketch: the same document with `sketch: true` in the metadata block, a title, one sentence, kind, provenance, relations, location and, for an event, `when`. Nothing from the outline is skipped.
+1. **Outline.** Write one line per subject in `.campaign/drafts/outline.md`, under `## Full` or `## Sketches` (section 5). Decide every relation here, in one place: this is what keeps the batch coherent. For a region, add 2 to 5 supporting sketch lines (at least one place or event, and one rival, neighbour or secondary person) that the new subjects imply.
+2. **Expansion.** A line under `## Full` becomes a full document; a line under `## Sketches` becomes a sketch. "Full" means the master named the subject (its kind and its count, or its name) or a session needs it; every other subject is a sketch. A sketch is the same document with `sketch: true` in the metadata block, a title, one sentence, kind, provenance, relations, location and, for an event, `when`. Nothing from the outline is skipped.
    - Up to 3 full documents: write them yourself with the Write tool.
    - More than 3: launch one `yllir:sheet-expander` per full document, all in one message, through the Agent tool.
    - Sketches: write them yourself.
