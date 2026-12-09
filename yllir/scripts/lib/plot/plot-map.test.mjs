@@ -503,3 +503,158 @@ test('depends_on_declared is true when the main file has a depends_on key, false
   assert.equal(byId['s-02'].depends_on_declared, false);
   assert.deepEqual(byId['s-02'].depends_on, []);
 });
+
+/** A group main file (`Trama/<Group>/<Group>.md`); `dependsOn` undefined omits depends_on. */
+function groupFile(dependsOn) {
+  const deps = dependsOn === undefined ? '' : `depends_on: [${dependsOn.join(', ')}]\n`;
+  return `---\ntitle: Gruppo\n${deps}---\n\n# Gruppo\n\nTesto.\n`;
+}
+
+test('plotMap grouped: a group with two activities and no main file is two sessions of one arc', (t) => {
+  const root = makeCampaign(t, {
+    'Trama/Viaggio/Capitolo 1/Capitolo 1.md': plot('v-1', []),
+    'Trama/Viaggio/Capitolo 2/Capitolo 2.md': plot('v-2', ['v-1']),
+  });
+  const result = plotMap(root);
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(
+    result.sessions.map((s) => [s.id, s.arc, s.group, s.name]),
+    [
+      ['v-1', 'Viaggio', 'Viaggio', 'Capitolo 1'],
+      ['v-2', 'Viaggio', 'Viaggio', 'Capitolo 2'],
+    ],
+  );
+  assert.deepEqual(result.sessions.map((s) => s.group_depends_on), [[], []]);
+  assert.deepEqual(result.arcs, [{ arc: 'Viaggio', sessions: ['v-1', 'v-2'], next_number: 3 }]);
+});
+
+test('plotMap grouped: scenes in Eventi/ or Events/ of an activity are listed in dependency order', (t) => {
+  const root = makeCampaign(t, {
+    'Trama/Viaggio/Capitolo 1/Capitolo 1.md': plot('v-1', []),
+    'Trama/Viaggio/Capitolo 1/Eventi/b.md': event('ev-b', 'v-1', ['ev-a']),
+    'Trama/Viaggio/Capitolo 1/Eventi/a.md': event('ev-a', 'v-1', []),
+    'Trama/Viaggio/Capitolo 2/Capitolo 2.md': plot('v-2', []),
+    'Trama/Viaggio/Capitolo 2/Events/e.md': event('ev-e', 'v-2', []),
+  });
+  const result = plotMap(root);
+  assert.deepEqual(result.errors, []);
+  const eventsOf = Object.fromEntries(result.sessions.map((s) => [s.id, s.events.map((e) => e.id)]));
+  assert.deepEqual(eventsOf, { 'v-1': ['ev-a', 'ev-b'], 'v-2': ['ev-e'] });
+});
+
+test('plotMap grouped: the group folder is the arc and wins over an arc field in the activity', (t) => {
+  const root = makeCampaign(t, {
+    'Trama/Viaggio/Capitolo 1/Capitolo 1.md': plot('v-1', [], 'Atto II'),
+  });
+  const result = plotMap(root);
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.sessions[0].arc, 'Viaggio');
+  assert.deepEqual(result.arcs, [{ arc: 'Viaggio', sessions: ['v-1'], next_number: 2 }]);
+});
+
+test('plotMap grouped: the group depends_on applies to every activity until its prerequisite is played', (t) => {
+  const shape = {
+    'Trama/X/X.md': plot('x', []),
+    'Trama/Viaggio/Viaggio.md': groupFile(['x']),
+    'Trama/Viaggio/Capitolo 1/Capitolo 1.md': plot('v-1', []),
+    'Trama/Viaggio/Capitolo 2/Capitolo 2.md': plot('v-2', []),
+  };
+  const waiting = plotMap(makeCampaign(t, shape));
+  assert.deepEqual(waiting.errors, []);
+  assert.deepEqual(statuses(waiting), { x: 'ready', 'v-1': 'waiting', 'v-2': 'waiting' });
+
+  const played = plotMap(makeCampaign(t, { ...shape, 'Cronaca/c.md': chronicle('c-1', ['x']) }));
+  assert.deepEqual(played.errors, []);
+  assert.deepEqual(statuses(played), { x: 'played', 'v-1': 'ready', 'v-2': 'ready' });
+  const byId = Object.fromEntries(played.sessions.map((s) => [s.id, s]));
+  assert.deepEqual(byId['v-1'].depends_on, []);
+  assert.deepEqual(byId['v-1'].group_depends_on, ['x']);
+  assert.deepEqual(byId['v-2'].group_depends_on, ['x']);
+});
+
+test('plotMap grouped: an activity played before its group prerequisite is played-before-prerequisite', (t) => {
+  const root = makeCampaign(t, {
+    'Trama/X/X.md': plot('x', []),
+    'Trama/Viaggio/Viaggio.md': groupFile(['x']),
+    'Trama/Viaggio/Capitolo 1/Capitolo 1.md': plot('v-1', []),
+    'Cronaca/c.md': chronicle('c-1', ['v-1']),
+  });
+  const result = plotMap(root);
+  assert.deepEqual(codes(result), ['played-before-prerequisite']);
+  assert.equal(result.errors[0].file, 'Trama/Viaggio/Capitolo 1/Capitolo 1.md');
+  assert.match(result.errors[0].message, /\bx\b/);
+});
+
+test('plotMap grouped: a group depends_on that names one of its own activities is one cycle', (t) => {
+  const root = makeCampaign(t, {
+    'Trama/Viaggio/Viaggio.md': groupFile(['b']),
+    'Trama/Viaggio/a/a.md': plot('a', []),
+    'Trama/Viaggio/b/b.md': plot('b', []),
+  });
+  const result = plotMap(root);
+  assert.deepEqual(codes(result), ['cycle']);
+  assert.match(result.errors[0].message, /\bb\b/);
+});
+
+test('plotMap grouped: an unknown id in the group depends_on is reported at the group file', (t) => {
+  const root = makeCampaign(t, {
+    'Trama/Viaggio/Viaggio.md': groupFile(['nope']),
+    'Trama/Viaggio/a/a.md': plot('a', []),
+  });
+  const result = plotMap(root);
+  assert.deepEqual(codes(result), ['unknown-dependency']);
+  assert.equal(result.errors[0].file, 'Trama/Viaggio/Viaggio.md');
+  assert.equal(statuses(result).a, 'waiting');
+});
+
+test('plotMap grouped: a group depends_on that is not a list is invalid-depends-on at the group file', (t) => {
+  const root = makeCampaign(t, {
+    'Trama/Viaggio/Viaggio.md': '---\ntitle: Gruppo\ndepends_on: yes\n---\n\n# Gruppo\n',
+    'Trama/Viaggio/a/a.md': plot('a', []),
+  });
+  const result = plotMap(root);
+  assert.deepEqual(codes(result), ['invalid-depends-on']);
+  assert.equal(result.errors[0].file, 'Trama/Viaggio/Viaggio.md');
+});
+
+test('plotMap grouped: a group main file without depends_on is no error', (t) => {
+  const root = makeCampaign(t, {
+    'Trama/Viaggio/Viaggio.md': groupFile(undefined),
+    'Trama/Viaggio/a/a.md': plot('a', []),
+  });
+  const result = plotMap(root);
+  assert.deepEqual(result.errors, []);
+  assert.equal(statuses(result).a, 'ready');
+});
+
+test('plotMap grouped: a flat session folder is still a session with no group, next to a grouped one', (t) => {
+  const root = makeCampaign(t, {
+    'Trama/Solo/Solo.md': plot('solo', []),
+    'Trama/Viaggio/Capitolo 1/Capitolo 1.md': plot('v-1', []),
+  });
+  const result = plotMap(root);
+  assert.deepEqual(result.errors, []);
+  const byId = Object.fromEntries(result.sessions.map((s) => [s.id, s]));
+  assert.equal(byId.solo.group, '');
+  assert.deepEqual(byId.solo.group_depends_on, []);
+  assert.equal(byId.solo.arc, '');
+  assert.equal(byId['v-1'].group, 'Viaggio');
+});
+
+test('plotMap grouped: a session two folders deep is still a legacy file', (t) => {
+  const root = makeCampaign(t, { 'Trama/A/B/C/C.md': plot('c', []) });
+  const result = plotMap(root);
+  assert.deepEqual(codes(result), ['legacy-session-layout']);
+  assert.equal(result.errors[0].file, 'Trama/A/B/C/C.md');
+  assert.equal(result.sessions.length, 0);
+});
+
+test('plotMap grouped: a chronicle that plays a grouped activity recognises its id', (t) => {
+  const root = makeCampaign(t, {
+    'Trama/Viaggio/Capitolo 1/Capitolo 1.md': plot('v-1', []),
+    'Cronaca/c.md': chronicle('c-1', ['v-1']),
+  });
+  const result = plotMap(root);
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(statuses(result), { 'v-1': 'played' });
+});

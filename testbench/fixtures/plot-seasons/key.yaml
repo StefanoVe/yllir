@@ -1,34 +1,59 @@
 # Answer key for plot-seasons. It sits beside campaign/, never inside it.
 #
-# The campaign uses the hierarchical shape Stagioni/Stagione N/Capitolo N/Capitolo N.md.
-# The engine reads only the flat shape (Stagioni/Capitolo N/Capitolo N.md), so:
-#   engine_hierarchical: what plotMap reports on the fixture as it is (the engine's today).
-#   intended_flat:       what the same content must report once it sits in the flat shape.
-#                        The test builds that flat copy in a temp folder (the fixture is never
-#                        changed), so the seeded traps are still checked against the engine.
+# The campaign uses the hierarchical shape Stagioni/Stagione N/Capitolo N/Capitolo N.md,
+# with an optional group main file Stagioni/Stagione N/Stagione N.md (depends_on for all its
+# chapters) and scenes in Stagioni/Stagione N/Capitolo N/Eventi/*.md. The engine reads it:
+#   hierarchical:  what plotMap reports on the fixture as it is after the hierarchical change.
+#                  Each chapter is a session; its season folder is its arc and its group.
+#   intended_flat: what the same content must report in the flat shape (Stagioni/Capitolo N/),
+#                  kept as a regression check: the seeded traps are the same, with a single arc.
+#                  The test builds that flat copy in a temp folder (the fixture is never changed)
+#                  and removes the season main files, so no group exists in that copy.
 
-engine_hierarchical:
-  sessions: 0
-  arcs: 0
+hierarchical:
+  sessions: 4
+  arc_count: 2
   errors:
-    - code: legacy-session-layout
-      file: Stagioni/Stagione 1/Capitolo 1/Capitolo 1.md
-    - code: legacy-session-layout
-      file: Stagioni/Stagione 1/Capitolo 2/Capitolo 2.md
-    - code: legacy-session-layout
-      file: Stagioni/Stagione 2/Capitolo 3/Capitolo 3.md
-    - code: legacy-session-layout
-      file: Stagioni/Stagione 2/Capitolo 4/Capitolo 4.md
-    - code: legacy-session-layout
+    - code: event-cycle
       file: Stagioni/Stagione 2/Capitolo 4/Eventi/A Il disgelo.md
-    - code: legacy-session-layout
-      file: Stagioni/Stagione 2/Capitolo 4/Eventi/B La lettera.md
-    - code: unknown-played-id
-      file: Cronaca/2026-11-15.md
-      ids: [brenna-capitolo-1]
-    - code: unknown-played-id
-      file: Cronaca/2026-11-15.md
-      ids: [brenna-capitolo-3]
+      ids: [brenna-capitolo-4-scena-a, brenna-capitolo-4-scena-b]
+    # The message names only the unplayed prerequisite, not the chapter itself.
+    - code: played-before-prerequisite
+      file: Stagioni/Stagione 2/Capitolo 3/Capitolo 3.md
+      ids: [brenna-capitolo-2]
+  statuses:
+    - id: brenna-capitolo-1
+      status: played
+    - id: brenna-capitolo-2
+      status: ready
+    - id: brenna-capitolo-3
+      status: played
+    # Waiting, not ready: the group Stagione 2 depends on brenna-capitolo-2, which is not played.
+    - id: brenna-capitolo-4
+      status: waiting
+  arcs:
+    - arc: "Stagione 1"
+      sessions: [brenna-capitolo-1, brenna-capitolo-2]
+      next_number: 3
+    - arc: "Stagione 2"
+      sessions: [brenna-capitolo-3, brenna-capitolo-4]
+      next_number: 5
+  # The group of each chapter and the prerequisites the group adds to its chapters.
+  # Chapter 3 keeps its own depends_on (chapters 1 and 2), and the group adds chapter 2 to it.
+  group_depends_on:
+    - id: brenna-capitolo-1
+      group: "Stagione 1"
+      depends_on: []
+    - id: brenna-capitolo-2
+      group: "Stagione 1"
+      depends_on: []
+    - id: brenna-capitolo-3
+      group: "Stagione 2"
+      depends_on: [brenna-capitolo-2]
+    - id: brenna-capitolo-4
+      group: "Stagione 2"
+      depends_on: [brenna-capitolo-2]
+  unlinked: []
 
 intended_flat:
   errors:

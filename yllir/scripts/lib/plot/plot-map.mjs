@@ -1,10 +1,24 @@
 // Plot map: reads the plot documents (categories of type `plot`) and the
 // chronicle pages (categories of type `chronicle`), and derives for every
-// session whether it is played, ready to be played, or waiting. A session lives
-// in its own folder, `<Session>/<Session>.md`, and its events live in
-// `<Session>/Eventi/` (or `<Session>/Events/`), one file per event. It also
-// reports the errors of the plot graph. Deterministic: no clock, no randomness,
+// session whether it is played, ready to be played, or waiting. It also reports
+// the errors of the plot graph. Deterministic: no clock, no randomness,
 // code-unit sorting only.
+//
+// Layouts, by path relative to the plot category folder:
+// - Flat session: `<S>/<S>.md`. Its events are in `<S>/Eventi/` (or `Events/`),
+//   one file per event: `<S>/Eventi/<f>.md`.
+// - Grouped session (activity A of group G): `<G>/<A>/<A>.md`. Its events are in
+//   `<G>/<A>/Eventi/<f>.md`. The group is the folder G, and the group is the arc.
+// - Group main file: `<G>/<G>.md`, only when folder G holds at least one grouped
+//   session. It is not a session: it has no id, and its optional `depends_on`
+//   applies to every activity of the group. Without activities it is a flat session.
+// - Anything else is `legacy` and reported as `legacy-session-layout`.
+//
+// The effective prerequisites of a session are its own depends_on followed by the
+// depends_on of its group, unique and in that order. They drive the graph, `ready`
+// and `played-before-prerequisite`. The unknown ids of the session's own list are
+// reported at the session file; the unknown ids of a group are reported once per
+// group, at the group main file.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,13 +46,16 @@ export function plotMap(root) {
     structure.filter((c) => c.type === type && typeof c.folder === 'string');
 
   // 1. Plot files, classified by their place inside the category folder.
-  const plotFiles = new Map(); // file -> 'session' | 'event' | 'legacy' (first category listing it wins)
+  const plotFiles = new Map(); // file -> kind (first category listing it wins)
   for (const category of categoriesOf('plot')) {
     const folder = path.posix.normalize(category.folder);
-    for (const file of listCanonicalSheets(root, category.folder)) {
-      if (plotFiles.has(file)) continue;
-      plotFiles.set(file, classifyPlotFile(path.posix.relative(folder, file)));
-    }
+    const files = listCanonicalSheets(root, category.folder);
+    const rels = files.map((file) => path.posix.relative(folder, file));
+    const groupNames = groupFolderNames(rels);
+    files.forEach((file, i) => {
+      if (plotFiles.has(file)) return;
+      plotFiles.set(file, classifyPlotFile(rels[i], groupNames));
+    });
   }
   const plotFilesSorted = [...plotFiles.keys()].sort(compareStrings);
 
@@ -52,12 +69,31 @@ export function plotMap(root) {
     }
   }
 
-  // 2. Sessions: main files, one per session folder, in file order.
+  // 2. Groups: the main file of each group folder. Its depends_on is optional and
+  // applies to every activity of the group. A parse error leaves the group with [].
+  const groupByDir = new Map(); // group folder -> { file, depends_on }
+  for (const file of plotFilesSorted) {
+    if (plotFiles.get(file) !== 'group') continue;
+    const parsed = readDocument(root, file);
+    if (parsed.errors.length > 0) {
+      errors.push(invalidFrontmatter(file, parsed.errors[0]));
+      continue;
+    }
+    const data = parsed.data ?? {};
+    const dependsOn =
+      data.depends_on === undefined
+        ? []
+        : readDependsOn(data, file, errors, 'missing-depends-on', 'invalid-depends-on');
+    groupByDir.set(path.posix.dirname(file), { file, depends_on: dependsOn });
+  }
+
+  // 3. Sessions: main files, one per session folder, in file order.
   const sessions = []; // accepted session documents, in file order
   const sessionById = new Map();
   const sessionByDir = new Map(); // folder of a session -> session document
   for (const file of plotFilesSorted) {
-    if (plotFiles.get(file) !== 'session') continue;
+    const kind = plotFiles.get(file);
+    if (kind !== 'session' && kind !== 'grouped') continue;
     const parsed = readDocument(root, file);
     if (parsed.errors.length > 0) {
       errors.push(invalidFrontmatter(file, parsed.errors[0]));
@@ -80,6 +116,12 @@ export function plotMap(root) {
       }
     }
 
+    // A grouped session takes its group as its arc and as its group; the file's arc is still checked.
+    const groupDir = kind === 'grouped' ? path.posix.dirname(path.posix.dirname(file)) : null;
+    const group = groupDir === null ? '' : path.posix.basename(groupDir);
+    const groupDependsOn = groupDir === null ? [] : (groupByDir.get(groupDir)?.depends_on ?? []).slice();
+    if (groupDir !== null) arc = group;
+
     if (sessionById.has(data.id)) {
       errors.push({
         code: 'duplicate-id',
@@ -96,6 +138,9 @@ export function plotMap(root) {
       name: path.posix.basename(file, '.md'),
       depends_on: dependsOn,
       depends_on_declared: Object.hasOwn(data, 'depends_on'),
+      group,
+      group_depends_on: groupDependsOn,
+      prerequisites: uniqueValues([...dependsOn, ...groupDependsOn]),
       location: readLocation(data),
       provenance: readProvenance(data),
     };
@@ -104,7 +149,7 @@ export function plotMap(root) {
     sessionByDir.set(path.posix.dirname(file), doc);
   }
 
-  // 3. Events: one file each, in the Eventi/Events folder of their session.
+  // 4. Events: one file each, in the Eventi/Events folder of their session.
   const events = []; // event documents with a valid, unique id, in file order
   const eventById = new Map();
   for (const file of plotFilesSorted) {
@@ -157,13 +202,24 @@ export function plotMap(root) {
     eventById.set(doc.id, doc);
   }
 
-  // 4. Dependencies: unknown ones, then the graphs (cycles and topological order).
+  // 5. Dependencies: unknown ones, then the graphs (cycles and topological order).
   for (const doc of sessions) {
     for (const dep of doc.depends_on) {
       if (!sessionById.has(dep)) {
         errors.push({
           code: 'unknown-dependency',
           file: doc.file,
+          message: `depends on ${dep}, which is not a plot document`,
+        });
+      }
+    }
+  }
+  for (const group of groupByDir.values()) {
+    for (const dep of uniqueValues(group.depends_on)) {
+      if (!sessionById.has(dep)) {
+        errors.push({
+          code: 'unknown-dependency',
+          file: group.file,
           message: `depends on ${dep}, which is not a plot document`,
         });
       }
@@ -183,7 +239,7 @@ export function plotMap(root) {
 
   const edges = new Map(); // session id -> unique known dependency ids, in declared order
   for (const doc of sessions) {
-    edges.set(doc.id, uniqueKnown(doc.depends_on, sessionById));
+    edges.set(doc.id, uniqueKnown(doc.prerequisites, sessionById));
   }
   const eventEdges = new Map(); // event id -> unique known dependency ids, in declared order
   for (const doc of events) {
@@ -196,7 +252,7 @@ export function plotMap(root) {
   const topo = topologicalPositions(sessions, edges);
   const eventTopo = topologicalPositions(events, eventEdges);
 
-  // 5. Played set, from the chronicle pages.
+  // 6. Played set, from the chronicle pages.
   const playedSet = new Set();
   const playedRefs = []; // { id, file } for every id listed in a chronicle page
   const chronicleFiles = new Map();
@@ -234,10 +290,10 @@ export function plotMap(root) {
     }
   }
 
-  // 6. Status, and played-before-prerequisite.
+  // 7. Status, and played-before-prerequisite.
   for (const doc of sessions) {
     if (!playedSet.has(doc.id)) continue;
-    const unplayed = doc.depends_on.filter((dep) => !playedSet.has(dep));
+    const unplayed = doc.prerequisites.filter((dep) => !playedSet.has(dep));
     if (unplayed.length > 0) {
       errors.push({
         code: 'played-before-prerequisite',
@@ -265,7 +321,7 @@ export function plotMap(root) {
 
   const result = sessions.map((doc) => {
     const played = playedSet.has(doc.id);
-    const ready = !played && doc.depends_on.every((dep) => playedSet.has(dep));
+    const ready = !played && doc.prerequisites.every((dep) => playedSet.has(dep));
     return {
       id: doc.id,
       file: doc.file,
@@ -273,6 +329,8 @@ export function plotMap(root) {
       name: doc.name,
       depends_on: doc.depends_on.slice(),
       depends_on_declared: doc.depends_on_declared,
+      group: doc.group,
+      group_depends_on: doc.group_depends_on.slice(),
       location: doc.location.slice(),
       provenance: doc.provenance,
       played,
@@ -287,7 +345,7 @@ export function plotMap(root) {
       compareStrings(a.file, b.file),
   );
 
-  // 7. Arcs: sessions in topological order, and the number of the next session.
+  // 8. Arcs: sessions in topological order, and the number of the next session.
   const arcNames = [...new Set(result.map((s) => s.arc))].sort(compareStrings);
   const arcs = arcNames.map((arc) => {
     const inArc = result.filter((s) => s.arc === arc);
@@ -303,7 +361,7 @@ export function plotMap(root) {
     };
   });
 
-  // 8. Unlinked sessions: two or more events, and no event depends on another event of the same session.
+  // 9. Unlinked sessions: two or more events, and no event depends on another event of the same session.
   const unlinked = result
     .filter((s) => s.events.length >= 2 && !hasInternalLink(s.events))
     .map((s) => s.id)
@@ -318,12 +376,42 @@ function hasInternalLink(sessionEvents) {
   return sessionEvents.some((e) => e.depends_on.some((dep) => dep !== e.id && ids.has(dep)));
 }
 
-/** Kind of a plot file from its path relative to the category folder. */
-function classifyPlotFile(rel) {
+/**
+ * Kind of a plot file from its path relative to the category folder:
+ * 'session' (flat), 'grouped' (activity of a group), 'group' (group main file),
+ * 'event', or 'legacy'.
+ * @param {string} rel path relative to the category folder, with '/' separators
+ * @param {Set<string>} groupNames the group folders of the category (see groupFolderNames)
+ */
+function classifyPlotFile(rel, groupNames) {
   const parts = rel.split('/');
-  if (parts.length === 2 && parts[1] === `${parts[0]}.md`) return 'session';
+  if (parts.length === 2 && parts[1] === `${parts[0]}.md`) {
+    return groupNames.has(parts[0]) ? 'group' : 'session';
+  }
+  if (isActivityPath(parts)) return 'grouped';
   if (parts.length === 3 && EVENT_FOLDERS.has(parts[1])) return 'event';
+  if (parts.length === 4 && EVENT_FOLDERS.has(parts[2])) return 'event';
   return 'legacy';
+}
+
+/** True for `<G>/<A>/<A>.md` (path parts relative to the category): an activity of a group. */
+function isActivityPath(parts) {
+  return parts.length === 3 && parts[2] === `${parts[1]}.md` && !EVENT_FOLDERS.has(parts[1]);
+}
+
+/** The group folders of a category: the first folder of every activity path. */
+function groupFolderNames(rels) {
+  const names = new Set();
+  for (const rel of rels) {
+    const parts = rel.split('/');
+    if (isActivityPath(parts)) names.add(parts[0]);
+  }
+  return names;
+}
+
+/** The values of a list without repeats, in their first order. */
+function uniqueValues(values) {
+  return [...new Set(values)];
 }
 
 /** Reads depends_on of a document; a missing or non-list value counts as no prerequisites. */

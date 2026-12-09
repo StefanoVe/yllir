@@ -3,6 +3,11 @@
 // plotMap runs on a temporary copy of each campaign; the fixtures are never written.
 // Expected values come from key.yaml, which sits outside campaign/.
 //
+// plot-seasons reads the hierarchical shape (Stagioni/Stagione N/Capitolo N/...): each season
+// folder is a group and the arc of its chapters, and an optional group main file adds its
+// depends_on to every chapter of the group. The flattened copy checks the flat shape as a
+// regression, with the same seeded traps and a single arc.
+//
 // Where the engine behaves differently from what the fixture intends, the assertion
 // records what the engine does today and a `// FINDING:` comment says why. Those tests
 // pass on purpose: they document the gap, they do not hide it.
@@ -32,13 +37,19 @@ function copyCampaign(t, name) {
   return root;
 }
 
-/** Moves Stagioni/Stagione N/Capitolo N to Stagioni/Capitolo N: the flat shape the engine reads. */
+/**
+ * Moves Stagioni/Stagione N/Capitolo N to Stagioni/Capitolo N: the flat shape the engine reads.
+ * The season main files are removed first, because the flat shape has no groups.
+ */
 function flattenSeasons(root) {
   const stagioni = path.join(root, 'Stagioni');
   for (const season of fs.readdirSync(stagioni)) {
     const seasonDir = path.join(stagioni, season);
+    fs.rmSync(path.join(seasonDir, `${season}.md`), { force: true });
     for (const chapter of fs.readdirSync(seasonDir)) {
-      fs.renameSync(path.join(seasonDir, chapter), path.join(stagioni, chapter));
+      const from = path.join(seasonDir, chapter);
+      if (!fs.statSync(from).isDirectory()) continue;
+      fs.renameSync(from, path.join(stagioni, chapter));
     }
     fs.rmdirSync(seasonDir);
   }
@@ -133,17 +144,49 @@ test('plot-missions: unknown prerequisite is dropped from the arc order, so Miss
 
 // ---------------------------------------------------------------- plot-seasons
 
-test('plot-seasons: the hierarchical shape is not read; the engine reports only legacy files and played ids', (t) => {
+test('plot-seasons: the hierarchical shape is read: sessions, arcs, no legacy layout', (t) => {
   const key = loadKey('plot-seasons');
   const result = plotMap(copyCampaign(t, 'plot-seasons'));
-  // FINDING: the engine accepts a session only at <Folder>/<Folder>.md and an event only at
-  // <Folder>/<Events folder>/<file>.md. Chapters at Stagioni/Stagione N/Capitolo N/... are
-  // classified as legacy, so no session exists, no arc exists and the chronicle ids are unknown.
-  assert.equal(result.sessions.length, key.engine_hierarchical.sessions);
-  assert.equal(result.arcs.length, key.engine_hierarchical.arcs);
-  assert.deepEqual(result.unlinked, []);
-  assert.deepEqual(signatures(result.errors), keySignatures(key.engine_hierarchical.errors));
-  assertIdsNamed(result.errors, key.engine_hierarchical.errors);
+  assert.equal(result.sessions.length, key.hierarchical.sessions);
+  assert.equal(result.arcs.length, key.hierarchical.arc_count);
+  assert.ok(!result.errors.some((e) => e.code === 'legacy-session-layout'), 'no legacy-session-layout');
+  assert.ok(!result.errors.some((e) => e.code === 'unknown-played-id'), 'no unknown-played-id');
+  assert.deepEqual(signatures(result.errors), keySignatures(key.hierarchical.errors));
+  assertIdsNamed(result.errors, key.hierarchical.errors);
+});
+
+test('plot-seasons: played ids are recognised and statuses follow the group prerequisites', (t) => {
+  const key = loadKey('plot-seasons');
+  const result = plotMap(copyCampaign(t, 'plot-seasons'));
+  assert.deepEqual(statuses(result), statusMap(key.hierarchical.statuses));
+});
+
+test('plot-seasons: the group of a chapter is its arc, and the group depends_on applies to its chapters', (t) => {
+  const key = loadKey('plot-seasons');
+  const result = plotMap(copyCampaign(t, 'plot-seasons'));
+  const arcs = result.arcs.map((a) => ({ arc: a.arc, sessions: a.sessions, next_number: a.next_number }));
+  assert.deepEqual(arcs, key.hierarchical.arcs);
+  for (const exp of key.hierarchical.group_depends_on) {
+    const session = result.sessions.find((s) => s.id === exp.id);
+    assert.ok(session, `session ${exp.id} exists`);
+    assert.equal(session.group, exp.group, `group of ${exp.id}`);
+    assert.deepEqual(session.group_depends_on, exp.depends_on, `group_depends_on of ${exp.id}`);
+  }
+  // The session's own depends_on stays as written; the group prerequisite is not merged into it.
+  const c4 = result.sessions.find((s) => s.id === 'brenna-capitolo-4');
+  assert.deepEqual(c4.depends_on, ['brenna-capitolo-3']);
+});
+
+test('plot-seasons: the scenes of a chapter inside a season are listed under that chapter', (t) => {
+  const key = loadKey('plot-seasons');
+  const result = plotMap(copyCampaign(t, 'plot-seasons'));
+  const c4 = result.sessions.find((s) => s.id === 'brenna-capitolo-4');
+  assert.ok(c4, 'brenna-capitolo-4 exists');
+  assert.deepEqual(
+    c4.events.map((e) => e.id).sort(),
+    ['brenna-capitolo-4-scena-a', 'brenna-capitolo-4-scena-b'],
+  );
+  assert.deepEqual(result.unlinked, key.hierarchical.unlinked);
 });
 
 test('plot-seasons: flattened to the shape the engine reads, the seeded traps are reported', (t) => {
