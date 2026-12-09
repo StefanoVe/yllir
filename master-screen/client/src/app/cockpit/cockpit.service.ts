@@ -1,4 +1,4 @@
-import { Injectable, inject, signal } from "@angular/core";
+import { DestroyRef, Injectable, inject, signal } from "@angular/core";
 import { I18n } from "../i18n";
 import { ChatSource } from "./chat/chat-source";
 import type {
@@ -49,7 +49,25 @@ export class CockpitService implements ChatSource {
   readonly stateTick = signal(0);
   private generation = 0;
   private source: EventSource | null = null;
+  /** The attached session, kept while its stream is closed for a hidden tab. */
+  private attachedId: string | null = null;
   private readonly i18n = inject(I18n);
+
+  constructor() {
+    document.addEventListener("visibilitychange", this.onVisibilityChange);
+    inject(DestroyRef).onDestroy(() =>
+      document.removeEventListener("visibilitychange", this.onVisibilityChange),
+    );
+  }
+
+  /** A hidden tab closes the session stream; a visible one reopens it (the server sends a snapshot on connect). */
+  private readonly onVisibilityChange = (): void => {
+    if (document.visibilityState === "hidden") {
+      this.closeStream();
+      return;
+    }
+    if (this.attachedId && !this.source) this.openStream(this.attachedId);
+  };
 
   /** The session `/live` should open: the last one used, else the most recent. */
   async defaultSessionId() {
@@ -135,6 +153,11 @@ export class CockpitService implements ChatSource {
     }
     this.closeStream();
     if (generation !== this.generation) return;
+    this.attachedId = id;
+    this.openStream(id);
+  }
+  private openStream(id: string) {
+    if (document.visibilityState === "hidden") return;
     const source = new EventSource(
       `/api/cockpit/sessions/${encodeURIComponent(id)}/events`,
     );
@@ -157,6 +180,7 @@ export class CockpitService implements ChatSource {
   }
   private detach() {
     this.session.set(null);
+    this.attachedId = null;
     this.closeStream();
     try {
       localStorage.removeItem(STORAGE_KEY);
@@ -300,6 +324,7 @@ export class CockpitService implements ChatSource {
   }
   destroy() {
     this.generation++;
+    this.attachedId = null;
     this.session.set(null);
     this.closeStream();
   }

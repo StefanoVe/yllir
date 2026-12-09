@@ -1,4 +1,4 @@
-import { Injectable, inject, signal } from "@angular/core";
+import { DestroyRef, Injectable, inject, signal } from "@angular/core";
 import { I18n } from "../../i18n";
 import { ChatSource, type ChatThreadView } from "../chat/chat-source";
 import type { CockpitEvent, CockpitSessionView } from "@shared/cockpit-types";
@@ -16,7 +16,45 @@ export class CombatChatService extends ChatSource {
   private generation = 0;
   /** The thread being loaded, so repeated binds to it do not start another load. */
   private pending: string | null = null;
+  /** The bound thread, kept while its stream is closed for a hidden tab. */
+  private boundThread: string | null = null;
   private readonly i18n = inject(I18n);
+
+  constructor() {
+    super();
+    document.addEventListener("visibilitychange", this.onVisibilityChange);
+    inject(DestroyRef).onDestroy(() =>
+      document.removeEventListener("visibilitychange", this.onVisibilityChange),
+    );
+  }
+
+  /**
+   * A hidden tab closes the thread stream. A visible one refetches the thread (this
+   * stream sends no snapshot on connect) and then reopens it, unless the generation moved on.
+   */
+  private readonly onVisibilityChange = (): void => {
+    if (document.visibilityState === "hidden") {
+      this.closeStream();
+      return;
+    }
+    const threadId = this.boundThread;
+    if (!threadId || this.source || this.pending) return;
+    void this.resume(threadId);
+  };
+
+  private async resume(threadId: string): Promise<void> {
+    const generation = this.generation;
+    try {
+      const view = await this.request<CockpitSessionView>(
+        `/api/cockpit/sessions/${encodeURIComponent(threadId)}`,
+      );
+      if (generation !== this.generation || this.boundThread !== threadId) return;
+      this.session.set({ id: threadId, messages: view.messages, turns: view.turns });
+      this.openStream(threadId);
+    } catch {
+      /* the thread is gone or the server is down: the chat keeps what it shows */
+    }
+  }
 
   /** Follows the given combat thread of the table; a null thread clears the chat. */
   async bind(tableId: string | null, threadId: string | null): Promise<void> {
@@ -25,6 +63,7 @@ export class CombatChatService extends ChatSource {
     const generation = ++this.generation;
     this.closeStream();
     this.pending = threadId;
+    this.boundThread = threadId;
     this.session.set(null);
     if (!threadId) return;
     const view = await this.request<CockpitSessionView>(
@@ -33,6 +72,12 @@ export class CombatChatService extends ChatSource {
     if (generation !== this.generation) return;
     this.pending = null;
     this.session.set({ id: threadId, messages: view.messages, turns: view.turns });
+    this.openStream(threadId);
+  }
+
+  private openStream(threadId: string): void {
+    if (document.visibilityState === "hidden") return;
+    this.closeStream();
     const source = new EventSource(
       `/api/cockpit/sessions/${encodeURIComponent(threadId)}/events`,
     );
@@ -89,6 +134,7 @@ export class CombatChatService extends ChatSource {
   destroy(): void {
     this.generation++;
     this.pending = null;
+    this.boundThread = null;
     this.session.set(null);
     this.closeStream();
   }
@@ -139,6 +185,7 @@ export class CombatChatService extends ChatSource {
         turns: [...s.turns.filter((t) => t.id !== event.turn.id), event.turn],
       }));
     else if (event.type === "deleted") {
+      this.boundThread = null;
       this.session.set(null);
       this.closeStream();
     }
