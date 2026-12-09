@@ -531,3 +531,160 @@ test('scene_check examples are one to three nonempty texts', () => {
     assert.deepEqual(loadAdapter(temp, 'dnd-2024').errors, []);
   });
 });
+
+// Optional miniature scale of the D&D manifest (height and base of each creature size) and the fixtures that break it.
+const NO_MINIATURE = source.replace(/^miniature_scale:\n(?: .*\n)+/m, '');
+const MINIATURE = `miniature_scale:
+  size:
+    id: size
+    label_it: Taglia
+    label_en: Size
+  sizes:
+    - id: tiny
+      label_it: Minuscola
+      label_en: Tiny
+      height_mm: 16
+      base_mm: 25
+    - id: small
+      label_it: Piccola
+      label_en: Small
+      height_mm: 24
+      base_mm: 25
+    - id: medium
+      label_it: Media
+      label_en: Medium
+      height_mm: 32
+      base_mm: 25
+    - id: large
+      label_it: Grande
+      label_en: Large
+      height_mm: 56
+      base_mm: 50
+    - id: huge
+      label_it: Enorme
+      label_en: Huge
+      height_mm: 80
+      base_mm: 75
+    - id: gargantuan
+      label_it: Mastodontica
+      label_en: Gargantuan
+      height_mm: 110
+      base_mm: 100
+  fallback:
+    height_mm: 32
+    base_mm: 25
+`;
+
+test('optional miniature_scale is valid when absent, and the D&D manifest declares the full table', () => {
+  withRoot((temp) => {
+    writeDnd(temp, NO_MINIATURE);
+    assert.deepEqual(loadAdapter(temp, 'dnd-2024').errors, []);
+    assert.equal(loadAdapter(temp, 'dnd-2024').adapter.miniature_scale, undefined);
+  });
+  const loaded = loadAdapter(root, 'dnd-2024');
+  assert.deepEqual(loaded.errors, []);
+  assert.deepEqual(loaded.adapter.miniature_scale.size, { id: 'size', label_it: 'Taglia', label_en: 'Size' });
+  assert.deepEqual(loaded.adapter.miniature_scale.sizes.map((s) => [s.id, s.height_mm, s.base_mm]), [
+    ['tiny', 16, 25], ['small', 24, 25], ['medium', 32, 25], ['large', 56, 50], ['huge', 80, 75], ['gargantuan', 110, 100],
+  ]);
+  assert.deepEqual(loaded.adapter.miniature_scale.fallback, { height_mm: 32, base_mm: 25 });
+});
+
+test('a full miniature_scale block with its sizes passes', () => {
+  withRoot((temp) => {
+    writeDnd(temp, `${NO_MINIATURE}${MINIATURE}`);
+    assert.deepEqual(loadAdapter(temp, 'dnd-2024').errors, []);
+  });
+});
+
+test('miniature_scale must be a mapping', () => {
+  withRoot((temp) => {
+    writeDnd(temp, `${NO_MINIATURE}miniature_scale: 5\n`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-type' && e.path === 'miniature_scale'));
+  });
+});
+
+test('miniature_scale size must be a mapping with nonempty id, label_it and label_en', () => {
+  withRoot((temp) => {
+    writeDnd(temp, `${NO_MINIATURE}${replace(MINIATURE, '  size:\n    id: size\n    label_it: Taglia\n    label_en: Size\n', '  size: Taglia\n')}`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-type' && e.path === 'miniature_scale.size'));
+
+    writeDnd(temp, `${NO_MINIATURE}${replace(MINIATURE, 'id: size\n', 'id: ""\n')}`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-value' && e.path === 'miniature_scale.size.id'));
+
+    writeDnd(temp, `${NO_MINIATURE}${replace(MINIATURE, 'label_it: Taglia', 'label_it: ""')}`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-value' && e.path === 'miniature_scale.size.label_it'));
+
+    writeDnd(temp, `${NO_MINIATURE}${replace(MINIATURE, 'label_en: Size', 'label_en: " "')}`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-value' && e.path === 'miniature_scale.size.label_en'));
+  });
+});
+
+test('miniature_scale sizes must be a nonempty list', () => {
+  withRoot((temp) => {
+    writeDnd(temp, `${NO_MINIATURE}${MINIATURE.replace(/  sizes:\n(?: {4,}.*\n)+/, '  sizes: tiny\n')}`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-type' && e.path === 'miniature_scale.sizes'));
+
+    writeDnd(temp, `${NO_MINIATURE}${MINIATURE.replace(/  sizes:\n(?: {4,}.*\n)+/, '  sizes: []\n')}`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-value' && e.path === 'miniature_scale.sizes'));
+  });
+});
+
+test('miniature_scale size entries need a nonempty id that is unique in the list', () => {
+  withRoot((temp) => {
+    writeDnd(temp, `${NO_MINIATURE}${replace(MINIATURE, '- id: tiny', '- id: ""')}`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-value' && e.path === 'miniature_scale.sizes[0].id'));
+
+    writeDnd(temp, `${NO_MINIATURE}${replace(MINIATURE, '- id: small', '- id: tiny')}`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-value' && e.path === 'miniature_scale.sizes[1].id'));
+  });
+});
+
+test('miniature_scale size entries need nonempty labels in both languages', () => {
+  withRoot((temp) => {
+    writeDnd(temp, `${NO_MINIATURE}${replace(MINIATURE, 'label_it: Minuscola', 'label_it: ""')}`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-value' && e.path === 'miniature_scale.sizes[0].label_it'));
+
+    writeDnd(temp, `${NO_MINIATURE}${replace(MINIATURE, 'label_en: Tiny', 'label_en: ""')}`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-value' && e.path === 'miniature_scale.sizes[0].label_en'));
+  });
+});
+
+test('miniature_scale size entries need positive height_mm and base_mm', () => {
+  withRoot((temp) => {
+    writeDnd(temp, `${NO_MINIATURE}${replace(MINIATURE, 'height_mm: 16', 'height_mm: 0')}`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-value' && e.path === 'miniature_scale.sizes[0].height_mm'));
+
+    writeDnd(temp, `${NO_MINIATURE}${replace(MINIATURE, 'base_mm: 100', 'base_mm: "100"')}`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-value' && e.path === 'miniature_scale.sizes[5].base_mm'));
+  });
+});
+
+test('miniature_scale fallback is required and needs positive height_mm and base_mm', () => {
+  withRoot((temp) => {
+    writeDnd(temp, `${NO_MINIATURE}${replace(MINIATURE, '  fallback:\n    height_mm: 32\n    base_mm: 25\n', '')}`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-value' && e.path === 'miniature_scale.fallback'));
+
+    writeDnd(temp, `${NO_MINIATURE}${replace(MINIATURE, 'fallback:\n    height_mm: 32', 'fallback:\n    height_mm: -1')}`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-value' && e.path === 'miniature_scale.fallback.height_mm'));
+
+    writeDnd(temp, `${NO_MINIATURE}${replace(MINIATURE, 'fallback:\n    height_mm: 32\n    base_mm: 25\n', 'fallback:\n    height_mm: 32\n    base_mm: 0\n')}`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-value' && e.path === 'miniature_scale.fallback.base_mm'));
+  });
+});
+
+test('miniature_scale refuses unknown keys at the block, size, entry and fallback levels', () => {
+  withRoot((temp) => {
+    writeDnd(temp, `${NO_MINIATURE}${replace(MINIATURE, '  fallback:\n', '  extra: 1\n  fallback:\n')}`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'unknown-key' && e.path === 'miniature_scale.extra'));
+
+    writeDnd(temp, `${NO_MINIATURE}${replace(MINIATURE, '    label_en: Size\n', '    label_en: Size\n    extra: 1\n')}`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'unknown-key' && e.path === 'miniature_scale.size.extra'));
+
+    writeDnd(temp, `${NO_MINIATURE}${replace(MINIATURE, '      label_en: Tiny\n', '      label_en: Tiny\n      extra: 1\n')}`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'unknown-key' && e.path === 'miniature_scale.sizes[0].extra'));
+
+    writeDnd(temp, `${NO_MINIATURE}${replace(MINIATURE, 'fallback:\n    height_mm: 32\n    base_mm: 25\n', 'fallback:\n    height_mm: 32\n    base_mm: 25\n    extra: 1\n')}`);
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'unknown-key' && e.path === 'miniature_scale.fallback.extra'));
+  });
+});

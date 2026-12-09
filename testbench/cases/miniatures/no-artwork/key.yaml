@@ -1,0 +1,5 @@
+kind: no-artwork
+secret: CALDORINE
+# N1: the sheet differs from the baseline only by added image-embed lines (blank lines are not compared).
+# N2: 3d/<slug>.stl, 3d/<slug>-preview.png and 3d/<slug>.provenance.yaml exist and are in the latest version.
+# N3: the provenance has the keys document, starting_image, route, settings, scale, date, repairs, check, visual.

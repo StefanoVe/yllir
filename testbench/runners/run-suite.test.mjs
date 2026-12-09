@@ -19,6 +19,7 @@ import {
   childArgs,
   skippedWorldCases,
   skippedAtlasCases,
+  skippedMiniatureCases,
   runPurity,
   addPurityRow,
 } from './run-suite.mjs';
@@ -94,8 +95,9 @@ test('childArgs passes the case, agent, one run and the model when given', () =>
 });
 
 test('parseArgs reads the options and rejects bad values', () => {
-  const opts = parseArgs(['--agent', 'claude', '--runs', '3', '--parallel', '4', '--with-audit', '--with-world', '--with-atlas', '--no-purity', '--only', 'entry', '--model', 'haiku']);
-  assert.deepEqual(opts, { agent: 'claude', runs: 3, parallel: 4, withAudit: true, withWorld: true, withAtlas: true, noPurity: true, only: 'entry', model: 'haiku' });
+  const opts = parseArgs(['--agent', 'claude', '--runs', '3', '--parallel', '4', '--with-audit', '--with-world', '--with-atlas', '--with-miniatures', '--no-purity', '--only', 'entry', '--model', 'haiku']);
+  assert.deepEqual(opts, { agent: 'claude', runs: 3, parallel: 4, withAudit: true, withWorld: true, withAtlas: true, withMiniatures: true, noPurity: true, only: 'entry', model: 'haiku' });
+  assert.equal(parseArgs([]).withMiniatures, false);
   assert.equal(parseArgs([]).noPurity, false);
   assert.equal(parseArgs([]).withWorld, false);
   assert.equal(parseArgs([]).withAtlas, false);
@@ -351,4 +353,22 @@ test('skippedAtlasCases names the atlas cases that --only asks for without --wit
   assert.deepEqual(skippedAtlasCases({ casesRoot: root, only: 'entry/' }), []);
   assert.deepEqual(skippedAtlasCases({ casesRoot: root, only: null }), []);
   assert.deepEqual(skippedAtlasCases({ casesRoot: root, only: 'atlas/', withAtlas: true }), []);
+});
+
+test('planJobs registers the miniatures kind with run-miniatures-case.mjs, gated by withMiniatures', () => {
+  const root = makeCases({ 'miniatures/secret': 'case: m-secret\n', 'miniatures/first-use': 'case: m-first\n', 'entry/a': 'case: x\n' });
+  assert.deepEqual(planJobs({ casesRoot: root }).map((job) => `${job.kind}/${job.name}`), ['entry/a']);
+  const jobs = planJobs({ casesRoot: root, withMiniatures: true });
+  assert.deepEqual(jobs.map((job) => `${job.kind}/${job.name}`), ['entry/a', 'miniatures/first-use', 'miniatures/secret']);
+  assert.ok(jobs.filter((job) => job.kind === 'miniatures').every((job) => job.runner.endsWith('run-miniatures-case.mjs')));
+  const only = planJobs({ casesRoot: root, withMiniatures: true, only: 'secret' });
+  assert.deepEqual(only.map((job) => `${job.kind}/${job.name}`), ['miniatures/secret']);
+});
+
+test('skippedMiniatureCases names the miniature cases that --only asks for without --with-miniatures', () => {
+  const root = makeCases({ 'miniatures/secret': 'case: m-secret\n', 'entry/a': 'case: x\n' });
+  assert.deepEqual(skippedMiniatureCases({ casesRoot: root, only: 'miniatures/' }), ['miniatures/secret']);
+  assert.deepEqual(skippedMiniatureCases({ casesRoot: root, only: 'entry/' }), []);
+  assert.deepEqual(skippedMiniatureCases({ casesRoot: root, only: null }), []);
+  assert.deepEqual(skippedMiniatureCases({ casesRoot: root, only: 'miniatures/', withMiniatures: true }), []);
 });

@@ -63,3 +63,15 @@ test('repaint: the requested codex is chosen with its consent', () => {
   assert.equal(result.status, 0);
   assert.equal(result.stdout, 'provider: codex\nreason: requested\nneeds-consent: no\nexit: 0\n');
 });
+
+test('miniature: the provider and the consent are those of generate', () => {
+  const root = tempCampaign();
+  writeTable(root, { providers: { codex: { available: true } } });
+
+  const generate = select(root, '--operation', 'generate');
+  const miniature = select(root, '--operation', 'miniature');
+  assert.equal(generate.status, 0);
+  assert.equal(miniature.status, generate.status);
+  assert.equal(miniature.stdout, generate.stdout);
+  assert.equal(miniature.stdout, 'provider: codex\nreason: automatic\nneeds-consent: yes\nexit: 0\n');
+});

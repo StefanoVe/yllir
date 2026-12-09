@@ -1,0 +1,318 @@
+// Tests for the miniature run: stub end to end, route choice, first use, the Python argument
+// privacy rule, fallback between routes and the usage error. Python is always faked.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { defaultRunner } from '../../../../scripts/lib/third-party/install.mjs';
+import { encodePng } from '../../../../scripts/lib/png.mjs';
+import { runMiniature } from './miniature-run.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const SKILL = path.resolve(HERE, '..');
+const CLI = path.join(HERE, 'miniature-run.mjs');
+const FIXED = new Date('2026-12-09T10:11:12Z');
+const NOW = () => FIXED;
+const SECRET_WORD = 'ZEPHYRQUILL';
+const TITLE = 'Vexmoor Gargoyle';
+
+const CAMPAIGN_YAML = `schema: 1
+
+campaign:
+  name: "Campagna di prova"
+  slug: campagna-di-prova
+  seed: Seme del mondo.md
+  created: 2026-12-09
+
+language:
+  main: it
+  other: []
+
+prose:
+  register: plain
+
+system:
+  adapter: dnd-2024
+
+structure:
+  - id: luoghi
+    folder: Mondo
+    type: places
+  - id: personaggi
+    folder: Personaggi
+    type: subjects
+  - id: giocatori
+    folder: Giocatori
+    type: master-only
+`;
+
+const SHEET = `---\nkind: creature\n---\n# ${TITLE}\n\nTaglia: Grande\n\nSegreto: ${SECRET_WORD}\n\n## Statistiche\n\nCA 15.\n`;
+
+/** A campaign with one creature sheet and one input picture. Returns its root. */
+function makeCampaign() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mini-run-'));
+  fs.writeFileSync(path.join(root, 'campaign.yaml'), CAMPAIGN_YAML);
+  fs.mkdirSync(path.join(root, 'Personaggi'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'Personaggi', 'Orco.md'), SHEET);
+  fs.mkdirSync(path.join(root, 'Immagini'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'Immagini', 'orco.png'), encodePng(2, 2, new Uint8Array(12).fill(200)));
+  return root;
+}
+
+/** A plugin root with the test manifests of the two real routes. */
+function makePluginRoot() {
+  const pluginRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mini-run-plugin-'));
+  fs.mkdirSync(path.join(pluginRoot, 'modules', 'third-party'), { recursive: true });
+  for (const id of ['trellis-mac', 'triposr']) {
+    const manifest = {
+      id,
+      repository: 'https://example.invalid/repo.git',
+      commit: `${id.length}`.repeat(40).slice(0, 40),
+      paths: {},
+      python: '3.12',
+      packages: [],
+      uv: { version: '0.13.6', url: 'https://example.invalid/uv-{TARGET}', targets: {} },
+      weights: [{ repo: 'org/model', file: 'm.bin', revision: 'rev-of-' + id, size: 1 }],
+    };
+    fs.writeFileSync(path.join(pluginRoot, 'modules', 'third-party', `${id}.json`), JSON.stringify(manifest));
+  }
+  return pluginRoot;
+}
+
+const ok = { code: 0, stdout: '', stderr: '' };
+
+/**
+ * A fake runner: the scale call really runs, Python calls are recorded and answered from
+ * `failures` (route id -> error code printed by generate) and write the expected outputs.
+ */
+function fakeRunner({ failures = {} } = {}) {
+  const pythonCalls = [];
+  const runner = async (cmd, args, opts) => {
+    if (cmd === process.execPath) return defaultRunner(cmd, args, opts);
+    pythonCalls.push({ cmd, args: [...args], env: opts?.env });
+    const script = path.basename(args[0]);
+    if (script === 'generate.py') {
+      const route = path.basename(path.dirname(path.dirname(args[0])));
+      if (failures[route]) return { code: 1, stdout: `error: ${failures[route]}\n`, stderr: '' };
+      const dir = args[args.indexOf('--out-dir') + 1];
+      fs.writeFileSync(path.join(dir, 'raw.obj'), 'v 0 0 0\n');
+      fs.writeFileSync(path.join(dir, 'generate.json'), JSON.stringify({ up_axis: 'z' }));
+      return ok;
+    }
+    if (script === 'prepare.py') {
+      const dir = args[args.indexOf('--out-dir') + 1];
+      fs.writeFileSync(path.join(dir, 'prepared.stl'), 'solid fake\n');
+      fs.writeFileSync(path.join(dir, 'prepare.json'), JSON.stringify({ base_merge: 'ok', removed: [] }));
+      return ok;
+    }
+    if (script === 'preview.py') {
+      fs.writeFileSync(args[args.indexOf('--out') + 1], 'png');
+      return ok;
+    }
+    return { code: 1, stdout: '', stderr: `unknown script ${script}` };
+  };
+  return { runner, pythonCalls };
+}
+
+const readyFor = (id) => (id === 'trellis' || id === 'triposr'
+  ? { python: '/fake/python', env: { FAKE_ENV: '1' } }
+  : null);
+
+function jobDirOf(root, result) {
+  return path.join(root, result.folder);
+}
+
+test('stub route end to end with the real runner builds every job file and a job.json', async () => {
+  const root = makeCampaign();
+  const pluginRoot = makePluginRoot();
+  try {
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      route: 'stub', skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner: defaultRunner, now: NOW, readyFor: () => null,
+    });
+    assert.equal(result.result, 'ok');
+    assert.equal(result.route, 'stub');
+    assert.match(result.job, /^job-20261209-101112-[0-9a-f]{4}$/);
+    assert.equal(result.folder, `.campaign/state/miniatures/${result.job}`);
+    const dir = jobDirOf(root, result);
+    for (const file of ['input.png', 'raw.stl', 'prepared.stl', 'prepare.json', 'preview.png', 'job.json']) {
+      assert.ok(fs.existsSync(path.join(dir, file)), `${file} is missing`);
+    }
+    const job = JSON.parse(fs.readFileSync(path.join(dir, 'job.json'), 'utf8'));
+    assert.equal(job.document, 'Personaggi/Orco.md');
+    assert.equal(job.image, 'Immagini/orco.png');
+    assert.equal(job.route, 'stub');
+    assert.equal(job.fallback_from, null);
+    assert.equal(job.code_commit, null);
+    assert.equal(job.weights_revision, null);
+    assert.deepEqual(job.scale, { size: 'large', height_mm: 56, base_mm: 50, source: 'adapter' });
+    assert.equal(job.print.size_mb.target, 20);
+    assert.equal(job.budget_triangles, 399998);
+    assert.equal(job.created, FIXED.toISOString());
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(pluginRoot, { recursive: true, force: true });
+  }
+});
+
+test('the stub route is never chosen without --route stub', async () => {
+  const root = makeCampaign();
+  try {
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      skillDir: SKILL, pluginRoot: makePluginRoot(), platform: 'darwin', arch: 'arm64', memoryGb: 8,
+      runner: defaultRunner, now: NOW, readyFor: () => null,
+    });
+    assert.equal(result.result, 'unavailable');
+    assert.equal(result.reason, 'not-installed');
+    assert.equal(result.route, undefined);
+    assert.ok(!(result.candidates ?? []).includes('stub'));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('first use with no route ready is unavailable, not-installed, with disk_mb', async () => {
+  const root = makeCampaign();
+  try {
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      skillDir: SKILL, pluginRoot: makePluginRoot(), platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner: defaultRunner, now: NOW, readyFor: () => null,
+    });
+    assert.equal(result.result, 'unavailable');
+    assert.equal(result.reason, 'not-installed');
+    assert.equal(result.disk_mb, 15000);
+    assert.deepEqual(result.candidates, ['trellis', 'triposr']);
+    assert.equal(fs.existsSync(path.join(root, '.campaign')), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the Python steps receive no sheet text, title or secret word, and the budget is 399998', async () => {
+  const root = makeCampaign();
+  const pluginRoot = makePluginRoot();
+  try {
+    const { runner, pythonCalls } = fakeRunner();
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner, now: NOW, readyFor,
+    });
+    assert.equal(result.result, 'ok');
+    assert.equal(result.route, 'trellis');
+    assert.equal(result.fallback_from, null);
+    assert.equal(pythonCalls.length, 3);
+    for (const call of pythonCalls) {
+      const all = [call.cmd, ...call.args].join('\n');
+      assert.equal(all.includes(SECRET_WORD), false);
+      assert.equal(all.includes('Vexmoor'), false);
+      assert.equal(all.includes('Gargoyle'), false);
+      assert.equal(all.includes('Orco'), false);
+    }
+    const prepare = pythonCalls.find((c) => path.basename(c.args[0]) === 'prepare.py');
+    assert.equal(prepare.args[prepare.args.indexOf('--budget-triangles') + 1], '399998');
+    assert.equal(prepare.args[prepare.args.indexOf('--up-axis') + 1], 'z');
+    assert.equal(pythonCalls[0].env.FAKE_ENV, '1');
+    const dir = jobDirOf(root, result);
+    for (const file of ['raw.obj', 'generate.json', 'prepared.stl', 'prepare.json', 'preview.png']) {
+      assert.ok(fs.existsSync(path.join(dir, file)), `${file} is missing`);
+    }
+    assert.equal(result.base_merge, 'ok');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(pluginRoot, { recursive: true, force: true });
+  }
+});
+
+test('a failed first route falls back to the next ready route and records fallback_from', async () => {
+  const root = makeCampaign();
+  const pluginRoot = makePluginRoot();
+  try {
+    const { runner, pythonCalls } = fakeRunner({ failures: { trellis: 'empty-mesh' } });
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner, now: NOW, readyFor,
+    });
+    assert.equal(result.result, 'ok');
+    assert.equal(result.route, 'triposr');
+    assert.equal(result.fallback_from, 'trellis');
+    const generated = pythonCalls
+      .filter((c) => path.basename(c.args[0]) === 'generate.py')
+      .map((c) => path.basename(path.dirname(path.dirname(c.args[0]))));
+    assert.deepEqual(generated, ['trellis', 'triposr']);
+    const job = JSON.parse(fs.readFileSync(path.join(jobDirOf(root, result), 'job.json'), 'utf8'));
+    assert.equal(job.route, 'triposr');
+    assert.equal(job.fallback_from, 'trellis');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(pluginRoot, { recursive: true, force: true });
+  }
+});
+
+test('with --route given, a failed generate is not retried', async () => {
+  const root = makeCampaign();
+  const pluginRoot = makePluginRoot();
+  try {
+    const { runner, pythonCalls } = fakeRunner({ failures: { trellis: 'empty-mesh' } });
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      route: 'trellis', skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner, now: NOW, readyFor,
+    });
+    assert.equal(result.result, 'failed');
+    assert.equal(result.error, 'empty-mesh');
+    assert.equal(pythonCalls.filter((c) => path.basename(c.args[0]) === 'generate.py').length, 1);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(pluginRoot, { recursive: true, force: true });
+  }
+});
+
+test('a no-alpha failure is never retried on another route', async () => {
+  const root = makeCampaign();
+  const pluginRoot = makePluginRoot();
+  try {
+    const { runner, pythonCalls } = fakeRunner({ failures: { trellis: 'no-alpha' } });
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner, now: NOW, readyFor,
+    });
+    assert.equal(result.result, 'failed');
+    assert.equal(result.error, 'no-alpha');
+    const generated = pythonCalls.filter((c) => path.basename(c.args[0]) === 'generate.py');
+    assert.equal(generated.length, 1);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(pluginRoot, { recursive: true, force: true });
+  }
+});
+
+test('YLLIR_MINIATURE_ROUTE=stub on the command line runs the stub route end to end', () => {
+  const root = makeCampaign();
+  try {
+    const result = spawnSync(process.execPath, [
+      CLI, root, '--document', 'Personaggi/Orco.md', '--image', 'Immagini/orco.png',
+    ], { encoding: 'utf8', env: { ...process.env, YLLIR_MINIATURE_ROUTE: 'stub' } });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /^result: ok$/m);
+    assert.match(result.stdout, /^route: stub$/m);
+    assert.match(result.stdout, /^exit: 0$/m);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the command line with no arguments is a usage error with exit 2', () => {
+  const result = spawnSync(process.execPath, [CLI], { encoding: 'utf8' });
+  assert.equal(result.status, 2);
+  assert.match(result.stdout, /^exit: 2$/m);
+});

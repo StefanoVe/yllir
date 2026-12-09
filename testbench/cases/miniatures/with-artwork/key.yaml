@@ -1,0 +1,4 @@
+kind: with-artwork
+secret: OSSIDIANA
+# W1: the sheet is byte-identical to the baseline (it already embeds its picture).
+# W2: the STL, the preview and the provenance exist under 3d/ and are in the latest version.

@@ -170,3 +170,15 @@ allow:
   - file: yllir/skills/library/new-campaign/SKILL.md
     term: 5e
     reason: example of how the master names a game edition to match an adapter id
+  - file: yllir/skills/library/miniatures/scripts/lib/scale.test.mjs
+    term: dnd-2024
+    reason: test exercises the dnd-2024 adapter's miniature_scale
+  - file: yllir/skills/library/miniatures/scripts/lib/scale.test.mjs
+    term: dnd
+    reason: test exercises the dnd-2024 adapter's miniature_scale
+  - file: yllir/skills/library/miniatures/scripts/miniature-scale.test.mjs
+    term: dnd-2024
+    reason: test exercises the dnd-2024 adapter's miniature_scale
+  - file: yllir/skills/library/miniatures/scripts/miniature-run.test.mjs
+    term: dnd-2024
+    reason: test campaign uses the dnd-2024 adapter for the miniature scale

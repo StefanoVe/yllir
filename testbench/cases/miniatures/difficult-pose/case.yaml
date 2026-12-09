@@ -1,0 +1,9 @@
+case: miniatures/difficult-pose
+fixture: atlas-morvalle
+sheet: pose
+stub: true
+prompt: "Fammi la miniatura di Arpia di Sennor."
+runs: 3
+limits:
+  max_minutes: 6
+  max_tool_calls: 120

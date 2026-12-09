@@ -1,0 +1,112 @@
+// Reads the miniature scale of a character or creature sheet: the size of the
+// creature and the height and base of its miniature, from the adapter's
+// miniature_scale block. Only the public part of the sheet is read.
+
+import { publicBody } from '../../../../../scripts/lib/public-text.mjs';
+
+const SECTION_HEADINGS = ['statistiche', 'statistics'];
+
+function escapeRe(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// Whole-word match: the word is not part of a longer letter or digit run.
+function wordRe(word) {
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(word)}(?![\\p{L}\\p{N}])`, 'iu');
+}
+
+function fallbackOf(scale) {
+  const fb = scale?.fallback ?? { height_mm: 32, base_mm: 25 };
+  return { size: 'unknown', height_mm: fb.height_mm, base_mm: fb.base_mm, source: 'fallback' };
+}
+
+function entryOf(scale, entry) {
+  return { size: entry.id, height_mm: entry.height_mm, base_mm: entry.base_mm, source: 'adapter' };
+}
+
+// Returns { label, value } when a line is a `Label: value` row, with the bold markers removed.
+function labelRow(line) {
+  const plain = line.replace(/\*/g, '').replace(/^\s*[-+]\s+/, '').trim();
+  const match = /^([^:|]+):\s*(.+)$/.exec(plain);
+  return match ? { label: match[1].trim().toLowerCase(), value: match[2].trim() } : null;
+}
+
+// Returns { label, value } when a line is a two-cell table row, or null.
+function tableRow(line) {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith('|')) return null;
+  const cells = trimmed.replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.replace(/\*/g, '').trim());
+  if (cells.length < 2 || cells[0] === '' || /^:?-+:?$/.test(cells[0])) return null;
+  return { label: cells[0].toLowerCase(), value: cells[1] };
+}
+
+function sizeFromValue(scale, value) {
+  for (const entry of scale.sizes) {
+    const names = [entry.id, entry.label_it, entry.label_en].filter(Boolean);
+    if (names.some((name) => wordRe(name).test(value))) return entry;
+  }
+  return null;
+}
+
+// Step 1: a labelled row whose label is the size label of the adapter.
+function fromLabelledRow(scale, lines) {
+  const labels = [scale.size.label_it, scale.size.label_en].filter(Boolean).map((l) => l.trim().toLowerCase());
+  for (const line of lines) {
+    const row = labelRow(line) ?? tableRow(line);
+    if (!row || !labels.includes(row.label)) continue;
+    const entry = sizeFromValue(scale, row.value);
+    if (entry) return entryOf(scale, entry);
+  }
+  return null;
+}
+
+// Lines the type search may read: the statistics sections and the line right below the title.
+function typeSearchLines(markdown) {
+  const lines = publicBody(markdown).split(/\r?\n/);
+  const picked = [];
+  let titleSeen = false;
+  let belowTitle = false;
+  let section = null; // level of the statistics heading being read
+  for (const line of lines) {
+    const heading = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
+    if (heading) {
+      const level = heading[1].length;
+      if (section !== null && level <= section) section = null;
+      if (section === null && SECTION_HEADINGS.includes(heading[2].trim().toLowerCase())) section = level;
+      if (!titleSeen && level === 1) { titleSeen = true; belowTitle = true; }
+      continue;
+    }
+    if (belowTitle && line.trim() !== '') { picked.push(line); belowTitle = false; continue; }
+    if (section !== null) picked.push(line);
+  }
+  return picked;
+}
+
+// Step 2: the first whole-word size label in the type lines, longest labels first.
+function fromTypeLine(scale, markdown) {
+  const names = [];
+  for (const entry of scale.sizes) {
+    for (const name of [entry.label_it, entry.label_en]) {
+      if (name) names.push({ name, entry });
+    }
+  }
+  names.sort((a, b) => b.name.length - a.name.length);
+  const text = typeSearchLines(markdown).join('\n');
+  for (const { name, entry } of names) {
+    if (wordRe(name).test(text)) return entryOf(scale, entry);
+  }
+  return null;
+}
+
+/**
+ * Returns the miniature scale of a sheet from the adapter's miniature_scale block.
+ * The language is accepted for the calling convention; both label languages are always tried.
+ * @param {{ markdown: string, adapter: object|null, language?: string }} input
+ * @returns {{ size: string, height_mm: number, base_mm: number, source: 'adapter'|'fallback' }}
+ */
+export function miniatureScale({ markdown, adapter }) {
+  const scale = adapter?.miniature_scale;
+  if (!scale) return { size: 'unknown', height_mm: 32, base_mm: 25, source: 'fallback' };
+  const lines = publicBody(String(markdown)).split(/\r?\n/);
+  return fromLabelledRow(scale, lines) ?? fromTypeLine(scale, markdown) ?? fallbackOf(scale);
+}

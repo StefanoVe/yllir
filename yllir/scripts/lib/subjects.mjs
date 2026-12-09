@@ -11,6 +11,9 @@ import { foldForm } from './fold.mjs';
 
 const SUBJECT_TYPES = new Set(['places', 'subjects', 'objects', 'free', 'master-only']);
 
+// Folders that hold media, not sheets: the subject walkers never enter them.
+const SKIPPED_DIRS = new Set(['img', '3d']);
+
 // The plot flowchart is one agent-kept file at the root of a plot category. It is
 // not a sheet, so every sheet lister skips it (see listSheets).
 const PLOT_FLOWCHART_NAMES = new Set(['Plot map.md', 'Mappa della trama.md']);
@@ -112,7 +115,7 @@ export function listSheets(campaignRoot, folder) {
     for (const entry of entries) {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (entry.name !== 'img') walk(full);
+        if (!SKIPPED_DIRS.has(entry.name)) walk(full);
       } else if (dir === base && PLOT_FLOWCHART_NAMES.has(entry.name)) {
         continue; // the plot flowchart is not a sheet
       } else if (entry.name.endsWith('.md') && isRegularFile(full, entry)) {
@@ -230,7 +233,7 @@ export function listExternalSheets(campaignRoot, folder, exclude = []) {
         continue;
       }
       if (stat.isDirectory()) {
-        if (entry.name !== 'img') walk(full, rel);
+        if (!SKIPPED_DIRS.has(entry.name)) walk(full, rel);
       } else if (stat.isFile() && entry.name.endsWith('.md')) {
         const real = realpathOrNull(full);
         if (real === null || seenFiles.has(real)) continue;

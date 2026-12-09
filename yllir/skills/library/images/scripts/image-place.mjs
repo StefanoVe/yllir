@@ -4,7 +4,9 @@
 // With --kind map, places the files of a finished map job instead.
 // With --file (an upload), --source-url and --source-page (both https, given together) record where the image came from,
 // with optional --author, --license and --ai-screen, in the sidecar.
-// Usage: node image-place.mjs <root> --document <relPath> --alt "<text>" --provider <id> (--job <jobId> | --file <absPath>) [--review "<text>"]
+// With --embed-if-missing, the draft is written only when the public part of the document has no image embed yet;
+// otherwise the image and its sidecar are placed and the output says draft: none.
+// Usage: node image-place.mjs <root> --document <relPath> --alt "<text>" --provider <id> (--job <jobId> | --file <absPath>) [--review "<text>"] [--embed-if-missing]
 //          [--source-url <https url> --source-page <https url> [--author "<text>"] [--license "<text>"] [--ai-screen "<text>"]] (source only with --file)
 //        node image-place.mjs <root> --kind map --document <relPath> --alt "<text>" --provider <id> --job <imageJobId> --map-job <mapJobId> [--review "<text>"]
 // Exit codes: 0 placed, 1 refused (error: and message: lines), 2 usage error.
@@ -15,7 +17,7 @@ import { placeMap } from './lib/map-place.mjs';
 import { exitWith, runCli } from '../../../../scripts/lib/cli-exit.mjs';
 
 const USAGE =
-  'usage: node image-place.mjs <root> --document <relPath> --alt "<text>" --provider <id> (--job <jobId> | --file <absPath>) [--review "<text>"] ' +
+  'usage: node image-place.mjs <root> --document <relPath> --alt "<text>" --provider <id> (--job <jobId> | --file <absPath>) [--review "<text>"] [--embed-if-missing] ' +
   '[--source-url <https url> --source-page <https url> [--author "<text>"] [--license "<text>"] [--ai-screen "<text>"] (source only with --file)] ' +
   '[--kind image|map --map-job <mapJobId> (map only, with --job and no --file)]';
 
@@ -52,6 +54,7 @@ function parseArgs(argv) {
     file: null,
     review: null,
     kind: 'image',
+    embedIfMissing: false,
     mapJob: null,
     sourceUrl: null,
     sourcePage: null,
@@ -61,7 +64,9 @@ function parseArgs(argv) {
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (VALUE_OPTIONS.has(arg)) {
+    if (arg === '--embed-if-missing') {
+      opts.embedIfMissing = true;
+    } else if (VALUE_OPTIONS.has(arg)) {
       const value = argv[i + 1];
       if (value === undefined || value.startsWith('--')) return null;
       opts[OPTION_NAMES[arg] ?? arg.slice(2)] = value;
@@ -78,7 +83,7 @@ function parseArgs(argv) {
   if (opts.kind !== 'image' && opts.kind !== 'map') return null;
   if (opts.kind === 'map') {
     // A map is placed from a generate job (--job) and a map job (--map-job); it has no upload.
-    if (opts.job === null || opts.file !== null || opts.mapJob === null) return null;
+    if (opts.job === null || opts.file !== null || opts.mapJob === null || opts.embedIfMissing) return null;
   } else {
     if (opts.mapJob !== null) return null;
     if ((opts.job === null) === (opts.file === null)) return null;
@@ -140,6 +145,7 @@ function main() {
     provider: args.provider,
     review: args.review ?? '',
     source,
+    embedIfMissing: args.embedIfMissing,
   });
 
   if (!result.ok) {

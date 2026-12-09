@@ -5,12 +5,13 @@
 // the JSON line the child prints and summarises it.
 //
 // Usage: node testbench/runners/run-suite.mjs [--agent claude] [--runs N]
-//          [--parallel N] [--with-audit] [--with-world] [--with-atlas] [--no-purity] [--only <substring>] [--model <m>]
+//          [--parallel N] [--with-audit] [--with-world] [--with-atlas] [--with-miniatures] [--no-purity] [--only <substring>] [--model <m>]
 // Defaults: --agent claude, --runs 1 (quick), --parallel 8. The audit kind is skipped
 // unless --with-audit is given (each audit run takes 10+ minutes). The world and convert
 // kinds are skipped unless --with-world is given (they run only when the world-generation
 // path changes; convert is long and costly). The atlas kind is skipped unless --with-atlas
-// is given (its cases are paid agent runs). The import, plot and system kinds run by default,
+// is given (its cases are paid agent runs). The miniatures kind is skipped unless --with-miniatures
+// is given (its cases are paid agent runs too). The import, plot and system kinds run by default,
 // like entry. Before the jobs, the core purity check (check-core-purity.mjs) runs and counts as
 // one row, core-purity; --no-purity skips it.
 // Exit codes: 0 every job and the purity check pass; 1 some job fails or errors, or the purity
@@ -30,6 +31,7 @@ const KIND_RUNNERS = new Map([
   ['world', 'run-world-case.mjs'],
   ['continuity', 'run-continuity-case.mjs'],
   ['atlas', 'run-atlas-case.mjs'],
+  ['miniatures', 'run-miniatures-case.mjs'],
   ['import', 'run-import-case.mjs'],
   ['plot', 'run-plot-case.mjs'],
   ['system', 'run-system-case.mjs'],
@@ -42,7 +44,7 @@ const PURITY_RUNNER = path.join(RUNNERS_DIR, 'check-core-purity.mjs');
 const PURITY_CASE = 'core-purity';
 const PURITY_HIT_LINES = 20;
 const USAGE =
-  'usage: node testbench/runners/run-suite.mjs [--agent claude] [--runs N] [--parallel N] [--with-audit] [--with-world] [--with-atlas] [--no-purity] [--only <substring>] [--model <m>]';
+  'usage: node testbench/runners/run-suite.mjs [--agent claude] [--runs N] [--parallel N] [--with-audit] [--with-world] [--with-atlas] [--with-miniatures] [--no-purity] [--only <substring>] [--model <m>]';
 
 class UsageError extends Error {}
 
@@ -61,7 +63,8 @@ function sortedDirs(dir) {
  * holding case.yaml; kinds without a runner are ignored. The audit kind is skipped
  * unless withAudit is true, the world and convert kinds unless withWorld is true (convert
  * is long and costly, so it shares the world rule), and the atlas kind unless
- * withAtlas is true. The import, plot and system kinds always run. only, when
+ * withAtlas is true, and the miniatures kind unless withMiniatures is true. The import, plot and system
+ * kinds always run. only, when
  * given, keeps the cases whose "<kind>/<name>" contains that substring.
  */
 export function planJobs({
@@ -71,6 +74,7 @@ export function planJobs({
   withAudit = false,
   withWorld = false,
   withAtlas = false,
+  withMiniatures = false,
   only = null,
 } = {}) {
   const cases = [];
@@ -81,6 +85,7 @@ export function planJobs({
     if (kind === 'world' && !withWorld) continue;
     if (kind === 'convert' && !withWorld) continue;
     if (kind === 'atlas' && !withAtlas) continue;
+    if (kind === 'miniatures' && !withMiniatures) continue;
     for (const name of sortedDirs(path.join(casesRoot, kind))) {
       const caseDir = path.join(casesRoot, kind, name);
       if (!fs.existsSync(path.join(caseDir, 'case.yaml'))) continue;
@@ -103,6 +108,11 @@ export function planJobs({
  */
 export function skippedWorldCases({ casesRoot = CASES_ROOT, only = null, withWorld = false } = {}) {
   return skippedGated({ casesRoot, only, flag: withWorld, kinds: ['world', 'convert'], option: 'withWorld' });
+}
+
+/** The miniature cases that an --only filter names but that are not run because withMiniatures is false. */
+export function skippedMiniatureCases({ casesRoot = CASES_ROOT, only = null, withMiniatures = false } = {}) {
+  return skippedGated({ casesRoot, only, flag: withMiniatures, kinds: ['miniatures'], option: 'withMiniatures' });
 }
 
 /** The atlas cases that an --only filter names but that are not run because withAtlas is false. */
@@ -326,6 +336,7 @@ export function parseArgs(argv) {
     withAudit: false,
     withWorld: false,
     withAtlas: false,
+    withMiniatures: false,
     noPurity: false,
     only: null,
     model: null,
@@ -351,6 +362,8 @@ export function parseArgs(argv) {
       opts.withWorld = true;
     } else if (arg === '--with-atlas') {
       opts.withAtlas = true;
+    } else if (arg === '--with-miniatures') {
+      opts.withMiniatures = true;
     } else if (arg === '--no-purity') {
       opts.noPurity = true;
     } else if (arg === '--only') {
@@ -388,6 +401,10 @@ async function main(argv) {
   if (skippedAtlas.length > 0) {
     console.error(`run-suite: ${skippedAtlas.join(', ')} need --with-atlas; not run`);
   }
+  const skippedMiniatures = skippedMiniatureCases({ casesRoot: CASES_ROOT, only: opts.only, withMiniatures: opts.withMiniatures });
+  if (skippedMiniatures.length > 0) {
+    console.error(`run-suite: ${skippedMiniatures.join(', ')} need --with-miniatures; not run`);
+  }
   const jobs = planJobs({
     casesRoot: CASES_ROOT,
     agents,
@@ -395,6 +412,7 @@ async function main(argv) {
     withAudit: opts.withAudit,
     withWorld: opts.withWorld,
     withAtlas: opts.withAtlas,
+    withMiniatures: opts.withMiniatures,
     only: opts.only,
   });
   if (jobs.length === 0) {

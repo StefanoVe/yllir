@@ -135,6 +135,26 @@ Use these sentences as they are when the image tool needs them. The label in bra
 | [map tools unavailable] | Non riesco a preparare gli strumenti per le mappe su questo computer. Posso comunque creare un'illustrazione del luogo vista dall'alto, senza griglia: vuoi? | I cannot set up the map tools on this computer. I can still create an illustration of the place seen from above, without a grid: would you like that? |
 | [atlas elsewhere] | La carta del mondo o di una regione è l'atlante: dimmi «fammi l'atlante» e la preparo. | A map of the world or of a region is the atlas: say «make the atlas» and I'll prepare it. |
 
+## Fixed sentences for miniatures
+
+Use these sentences as they are when the miniature tool needs them. The label in brackets is how the instructions of the miniatures skill name each sentence. The master never hears the name of a tool, except in the token guide.
+
+| Label | Italian | English |
+|---|---|---|
+| [miniature only creatures] | Una miniatura si può fare solo per un personaggio o una creatura. | A miniature can only be made for a character or a creature. |
+| [install consent] | Per fare il modello 3D servono alcuni strumenti, da installare una sola volta su questo computer: occupano circa <GB> GB. Non esce nulla dal computer. Li installo? | The tools for making the 3D model need to be installed once on this computer: they take about <GB> GB. Nothing leaves the computer. Shall I install them? |
+| [3D declined] | Va bene, non faccio il modello 3D. L'immagine è salvata accanto alla scheda: il modello si può fare più tardi. | Fine, I will not make the 3D model. The image is saved next to the sheet: the model can be made later. |
+| [no 3D on this computer] | Questo computer non riesce a fare il modello 3D. L'immagine è salvata: puoi farla stampare da un servizio online, oppure fare il modello più tardi su un altro computer. | This computer cannot make the 3D model. The image is saved: you can have it printed by an online service, or make the model later on another computer. |
+| [install network] | Per la prima installazione serve una connessione internet, che al momento non c'è. Riproviamo più tardi; l'immagine è salvata. | The first setup needs an internet connection, which is not available now. We will try again later; the image is saved. |
+| [install failed] | L'installazione degli strumenti non è andata a buon fine. L'immagine è salvata; possiamo riprovare. | The tools could not be installed. The image is saved; we can try again. |
+| [token guide] | Una parte dello strumento richiede un account gratuito su Hugging Face: crealo su huggingface.co, apri la pagina del modello «DINOv3» e accetta la sua licenza (l'approvazione può richiedere un po' di tempo). Poi crea un token di lettura nelle impostazioni e incollalo qui: resta solo su questo computer. Oppure rispondi di no, e si usa un metodo più semplice. | One part of the tool needs a free Hugging Face account: create it on huggingface.co, open the page of the «DINOv3» model and accept its licence (approval can take a while). Then create a read token in the settings and paste it here: it stays only on this computer. Or say no, and a simpler method is used. |
+| [token refused] | La chiave non è stata accettata: di solito la licenza non è ancora approvata. Controlla la pagina del modello e riprova. | The key was not accepted: usually the licence is not approved yet. Check the model's page and try again. |
+| [3D failed] | Non sono riuscito a fare il modello 3D. L'immagine è salvata; possiamo riprovare più tardi. | I could not make the 3D model. The image is saved; we can try again later. |
+| [image not printable] | Non sono riuscito a ottenere un'immagine in una posa che si possa stampare. Non ho fatto nessun modello e non ho salvato nessuna immagine. | I could not get a picture in a pose that can be printed. I made no model and saved no picture. |
+| [model failed] | Il modello non è pronto per la stampa: <reasons>. | The model is not ready for printing: <reasons>. |
+| [model discarded] | Ho scartato questo modello perché non si può stampare bene. Possiamo riprovare con un'altra posa, se vuoi. | I discarded this model because it cannot be printed well. We can try again with another pose, if you want. |
+| [model ready] | Ho fatto la miniatura di <subject>: alta <height> mm, su una base di <base> mm. <check> <simplified> Il file è accanto alla scheda. | I made the miniature of <subject>: <height> mm tall, on a <base> mm base. <check> <simplified> The file is next to the sheet. |
+
 ## Fixed sentences for artwork search
 
 Use these sentences as they are when the artwork tool needs them. The label in brackets is how the instructions of the artwork search skill name each sentence. The master never hears the name of a site or of a service.

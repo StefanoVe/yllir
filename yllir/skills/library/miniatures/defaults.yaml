@@ -1,0 +1,9 @@
+printer:
+  volume_mm: [220, 220, 250]
+  nozzle_mm: 0.4
+  min_wall_mm: 0.8
+  max_overhang_deg: 45
+base_thickness_mm: 3
+size_mb:
+  target: 20
+  max: 40

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Creates one image job from the public part of a campaign document.
-// Usage: node image-prompt.mjs <root> --document <relPath> --operation generate|remove_background [--request "<text>"] [--image <relPath>]
+// Usage: node image-prompt.mjs <root> --document <relPath> --operation generate|remove_background|miniature [--request "<text>"] [--image <relPath>]
 //        node image-prompt.mjs <root> --document <relPath> --operation generate --purpose map --cells <C>x<R> [--reference <absPath>] [--request "<text>"]
+// A miniature is a printable technical reference figure: a generate job with no campaign style and purpose miniature.
 // Exit codes: 0 job created, 1 refused (error: and message: lines), 2 usage error.
 // The prompt is never printed: it stays in job.json.
 
@@ -10,7 +11,7 @@ import { buildJob } from './lib/image-job.mjs';
 import { exitWith, runCli } from '../../../../scripts/lib/cli-exit.mjs';
 
 const USAGE =
-  'usage: node image-prompt.mjs <root> --document <relPath> --operation generate|remove_background [--request "<text>"] [--image <relPath>] ' +
+  'usage: node image-prompt.mjs <root> --document <relPath> --operation generate|remove_background|miniature [--request "<text>"] [--image <relPath>] ' +
   '[--purpose image|map --cells <C>x<R> --reference <absPath> (map only)]';
 
 const VALUE_OPTIONS = new Set(['--document', '--operation', '--request', '--image', '--purpose', '--cells', '--reference']);
@@ -42,8 +43,10 @@ function parseArgs(argv) {
     }
   }
   if (opts.root === null || opts.document === null || opts.operation === null) return null;
-  if (opts.operation !== 'generate' && opts.operation !== 'remove_background') return null;
+  if (!['generate', 'remove_background', 'miniature'].includes(opts.operation)) return null;
   if (opts.purpose !== 'image' && opts.purpose !== 'map') return null;
+  // A miniature has its own fixed wrapper: it is not a map and takes no purpose of its own.
+  if (opts.operation === 'miniature' && opts.purpose !== 'image') return null;
 
   if (opts.purpose === 'map') {
     if (opts.operation !== 'generate' || opts.image !== null || opts.cells === null) return null;
@@ -60,13 +63,14 @@ function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args === null) throw new Error(USAGE);
 
+  const isMiniature = args.operation === 'miniature';
   const result = buildJob({
     root: path.resolve(args.root),
     document: args.document,
-    operation: args.operation === 'generate' ? 'generate' : 'remove_background',
+    operation: args.operation === 'remove_background' ? 'remove_background' : 'generate',
     request: args.request ?? '',
     image: args.image,
-    purpose: args.purpose,
+    purpose: isMiniature ? 'miniature' : args.purpose,
     cells: args.cells,
     reference: args.reference,
   });

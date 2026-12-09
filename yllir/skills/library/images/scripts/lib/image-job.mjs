@@ -6,10 +6,27 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseYamlLite } from '../../../../../scripts/lib/yaml-lite.mjs';
-import { isPublicDocument, publicText } from '../../../../../scripts/lib/public-text.mjs';
+import { isPublicDocument, publicBody, publicText } from '../../../../../scripts/lib/public-text.mjs';
 
 export const PLACEHOLDER = '{SUBJECT_DESCRIPTION}';
 export const MAX_REQUEST = 300;
+const MINIATURE_SIZE = 1024;
+const IMAGE_EMBED = /!\[[^\]]*\]\([^)]+\)/;
+
+/** Fixed English wrapper of every miniature job: a technical, monochrome, printable reference figure. */
+export const MINIATURE_TEMPLATE =
+  'Technical reference image for a 3D printed miniature. One single full-body figure of: {SUBJECT_DESCRIPTION}. ' +
+  'Monochrome: one single neutral grey colour, shading by light and dark only, no other colours, no texture patterns. ' +
+  'Fully transparent background (real alpha), no floor, no ground, no shadow, no scenery, no text, no frame. ' +
+  'The whole figure from head to feet with empty margins on every side, near-frontal three-quarter view. ' +
+  'Pose made for printing: both feet flat on one level plane, compact stance, arms and hands close to the body, ' +
+  'weapons and tools held close to the body or resting on the ground, wings folded against the back, ' +
+  'tail curled close to the body and touching the ground, cloak and clothes hanging straight down, ' +
+  'no thin or detached parts, no long spikes, nothing floating.';
+
+/** Negative prompt of every miniature job. */
+export const MINIATURE_NEGATIVE =
+  'colour, texture, background, floor, shadow, scenery, text, multiple figures, cropped, outstretched arms, spread wings, raised weapon, flowing cape';
 const OPERATIONS = new Set(['generate', 'remove_background']);
 const STYLE_ID = /^[a-z0-9][a-z0-9_-]*$/;
 const JOB_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -240,7 +257,7 @@ function loadStyle(rootAbs, rel, config, forcedStyle = null) {
  * fixed top-down map request, a size from the grid (`cells`), and an optional
  * plan (`reference`) that must be a file under `.campaign/state/maps/`.
  * @param {{ root: string, document: string, operation: 'generate'|'remove_background',
- *   request?: string, image?: string|null, seed?: number, purpose?: 'image'|'map',
+ *   request?: string, image?: string|null, seed?: number, purpose?: 'image'|'map'|'miniature',
  *   cells?: {cols: number, rows: number}|null, reference?: string|null }} args
  * @returns {{ ok: true, jobId: string, jobDir: string, job: object } | { ok: false, error: string, message: string }}
  */
@@ -256,7 +273,11 @@ export function buildJob({
   reference = null,
 } = {}) {
   if (!OPERATIONS.has(operation)) return fail('bad-operation', 'operation must be generate or remove_background');
-  if (purpose !== 'image' && purpose !== 'map') return fail('bad-purpose', 'purpose must be image or map');
+  if (purpose !== 'image' && purpose !== 'map' && purpose !== 'miniature') {
+    return fail('bad-purpose', 'purpose must be image, map or miniature');
+  }
+  const isMiniature = purpose === 'miniature';
+  if (isMiniature && operation !== 'generate') return fail('bad-operation', 'a miniature job only supports generate');
   const isMap = purpose === 'map';
   if (isMap && operation !== 'generate') return fail('bad-operation', 'a map job only supports generate');
   if (isMap && !validCells(cells)) return fail('bad-cells', 'cells must be integers from 8 to 60 for cols and rows');
@@ -298,7 +319,14 @@ export function buildJob({
   let width = 0;
   let height = 0;
   let input = null;
-  if (operation === 'generate') {
+  if (isMiniature) {
+    // No campaign style: the wrapper alone sets the look, so a missing style is not an error.
+    const correction = note === '' ? '' : ` Correction: ${note.replace(/\.$/, '')}.`;
+    prompt = `${MINIATURE_TEMPLATE.split(PLACEHOLDER).join(subjectDescription(pub))}${correction}`;
+    negative = MINIATURE_NEGATIVE;
+    width = MINIATURE_SIZE;
+    height = MINIATURE_SIZE;
+  } else if (operation === 'generate') {
     const loaded = loadStyle(rootAbs, rel, config, isMap ? MAP_STYLE : null);
     if (!loaded.ok) return loaded;
     style = loaded.style;
@@ -319,7 +347,7 @@ export function buildJob({
     input = path.join(rootAbs, imageRel);
   }
 
-  const kind = isMap ? 'map' : operation === 'generate' ? 'generate' : 'remove-background';
+  const kind = isMap ? 'map' : isMiniature ? 'miniature' : operation === 'generate' ? 'generate' : 'remove-background';
   const base = `${slugify(path.posix.basename(rel, '.md')) || 'image'}-${kind}`;
   const jobsRoot = path.join(rootAbs, '.campaign', 'state', 'images');
   let n = 1;
@@ -436,7 +464,17 @@ function insertEmbed(text, embedLine) {
  *   file?: string|null, provider: string, review?: string, source?: object|null }} args
  * @returns {{ ok: true, image: string, sidecar: string, draft: string|null } | { ok: false, error: string, message: string }}
  */
-export function placeImage({ root, document, alt, jobId = null, file = null, provider, review = '', source: sidecarSource = null } = {}) {
+export function placeImage({
+  root,
+  document,
+  alt,
+  jobId = null,
+  file = null,
+  provider,
+  review = '',
+  source: sidecarSource = null,
+  embedIfMissing = false,
+} = {}) {
   const hasJob = jobId !== null && jobId !== undefined;
   const hasFile = file !== null && file !== undefined;
   if (hasJob === hasFile) return fail('bad-source', 'give exactly one of jobId or file');
@@ -478,7 +516,9 @@ export function placeImage({ root, document, alt, jobId = null, file = null, pro
     parameters = readParameters(jobDir);
     source = resultPath;
     ext = '.png';
-    base = operation === 'remove_background' ? `${slug}-no-background` : slug;
+    if (operation === 'remove_background') base = `${slug}-no-background`;
+    else if (job.purpose === 'miniature') base = `${slug}-miniature`;
+    else base = slug;
   } else {
     if (provider !== 'upload') return fail('bad-provider', 'a file can only be placed with provider upload');
     if (typeof file !== 'string' || !path.isAbsolute(file)) return fail('bad-source', 'file must be an absolute path');
@@ -535,8 +575,10 @@ export function placeImage({ root, document, alt, jobId = null, file = null, pro
     { flag: 'wx' },
   );
 
+  // With embedIfMissing, the draft is written only when the public part has no image embed yet.
+  const embedWanted = !embedIfMissing || !IMAGE_EMBED.test(publicBody(text));
   let draft = null;
-  if (operation !== 'remove_background') {
+  if (operation !== 'remove_background' && embedWanted) {
     const draftPath = path.join(rootAbs, '.campaign', 'drafts', rel);
     fs.mkdirSync(path.dirname(draftPath), { recursive: true });
     fs.writeFileSync(draftPath, insertEmbed(text, `![${alt}](img/${imageName})`));

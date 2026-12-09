@@ -1,0 +1,10 @@
+id: trellis
+name: "TRELLIS.2 (Microsoft), on this Mac"
+manifest: trellis-mac
+platforms: [darwin-arm64]
+order: 1
+min_memory_gb: 24
+input: rgba-png
+output: mesh
+licence: "MIT for code and weights; DINOv3 conditioner under the DINOv3 licence, gated download"
+disk_mb: 15000

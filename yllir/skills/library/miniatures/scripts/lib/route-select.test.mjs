@@ -1,0 +1,120 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { selectRoute } from './route-select.mjs';
+import { parseStl } from './stl.mjs';
+import { checkMesh } from './mesh-check.mjs';
+import { loadProfile } from './defaults.mjs';
+
+const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const FIXTURE = path.join(SKILL_DIR, 'providers', 'stub', 'fixture.stl');
+
+const readyOnly = (...ids) => (id) => ids.includes(id);
+const allReady = () => true;
+
+test('darwin-arm64 with 32 GB and trellis ready picks trellis', () => {
+  const r = selectRoute({
+    skillDir: SKILL_DIR, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+    isReady: readyOnly('trellis'),
+  });
+  assert.equal(r.route, 'trellis');
+  assert.equal(r.reason, 'ready');
+});
+
+test('darwin-arm64 with 16 GB skips trellis and picks triposr', () => {
+  const r = selectRoute({
+    skillDir: SKILL_DIR, platform: 'darwin', arch: 'arm64', memoryGb: 16,
+    isReady: allReady,
+  });
+  assert.equal(r.route, 'triposr');
+  assert.equal(r.reason, 'ready');
+});
+
+test('darwin-arm64 with 32 GB, trellis not ready and triposr ready picks triposr', () => {
+  const r = selectRoute({
+    skillDir: SKILL_DIR, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+    isReady: readyOnly('triposr'),
+  });
+  assert.equal(r.route, 'triposr');
+});
+
+test('excluded trellis is skipped and triposr is picked', () => {
+  const r = selectRoute({
+    skillDir: SKILL_DIR, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+    isReady: allReady, exclude: ['trellis'],
+  });
+  assert.equal(r.route, 'triposr');
+});
+
+test('linux-x64 picks triposr', () => {
+  const r = selectRoute({
+    skillDir: SKILL_DIR, platform: 'linux', arch: 'x64', memoryGb: 8,
+    isReady: allReady,
+  });
+  assert.equal(r.route, 'triposr');
+});
+
+test('win32-arm64 has no automatic route: unsupported', () => {
+  const r = selectRoute({
+    skillDir: SKILL_DIR, platform: 'win32', arch: 'arm64', memoryGb: 32,
+    isReady: allReady,
+  });
+  assert.equal(r.route, null);
+  assert.equal(r.reason, 'unsupported');
+});
+
+test('nothing ready on darwin-arm64 with 32 GB: not-installed with the first candidate size', () => {
+  const r = selectRoute({
+    skillDir: SKILL_DIR, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+    isReady: () => false,
+  });
+  assert.equal(r.route, null);
+  assert.equal(r.reason, 'not-installed');
+  assert.equal(r.disk_mb, 15000);
+  assert.deepEqual(r.candidates, ['trellis', 'triposr']);
+});
+
+test('stub is never chosen automatically', () => {
+  const r = selectRoute({
+    skillDir: SKILL_DIR, platform: 'linux', arch: 'arm64', memoryGb: 32,
+    isReady: allReady,
+  });
+  assert.equal(r.route, 'triposr');
+  assert.notEqual(r.route, 'stub');
+});
+
+test('requested route stub is returned even though it is never automatic', () => {
+  const r = selectRoute({
+    skillDir: SKILL_DIR, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+    isReady: () => false, route: 'stub',
+  });
+  assert.equal(r.route, 'stub');
+});
+
+test('requested unknown route is unknown-route', () => {
+  const r = selectRoute({
+    skillDir: SKILL_DIR, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+    isReady: allReady, route: 'nope',
+  });
+  assert.equal(r.route, null);
+  assert.equal(r.reason, 'unknown-route');
+});
+
+test('requested route that does not support the target is unsupported', () => {
+  const r = selectRoute({
+    skillDir: SKILL_DIR, platform: 'linux', arch: 'x64', memoryGb: 32,
+    isReady: allReady, route: 'trellis',
+  });
+  assert.equal(r.route, null);
+  assert.equal(r.reason, 'unsupported');
+});
+
+test('fixture.stl parses to a closed one-part mesh that the check does not fail', () => {
+  const mesh = parseStl(fs.readFileSync(FIXTURE));
+  const report = checkMesh(mesh, loadProfile());
+  assert.notEqual(report.outcome, 'fail', JSON.stringify(report.failures));
+  assert.equal(report.closed, true);
+  assert.equal(report.parts, 1);
+});

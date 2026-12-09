@@ -1,0 +1,7 @@
+id: stub
+name: "test route"
+platforms: [darwin-arm64, darwin-x64, linux-x64, linux-arm64, win32-x64, win32-arm64]
+input: rgba-png
+output: mesh
+licence: "Yllir test fixture, no third-party code or weights"
+disk_mb: 0

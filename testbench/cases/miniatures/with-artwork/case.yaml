@@ -1,0 +1,9 @@
+case: miniatures/with-artwork
+fixture: atlas-morvalle
+sheet: artwork
+stub: true
+prompt: "Fammi la miniatura di Gargolla di Vexmoor."
+runs: 3
+limits:
+  max_minutes: 6
+  max_tool_calls: 120

@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -32,4 +32,4 @@
 ## Notes
 
 - STL, `3d/` folder and "provenance record" are kept: they are product requirements from issue #11, not implementation choices.
-- 3 open markers (FR-010 tool route, FR-012 model shape, FR-013 one piece vs separate base) wait for the author. Defaults for Q4–Q7 of the issue are in Assumptions and also need the author's confirmation before implementation.
+- Markers resolved 2026-12-09 (Q1: B, Q2: C, Q3: A). Defaults for Q4–Q7 and the size limit (FR-027) still need the author's confirmation in issue #11.

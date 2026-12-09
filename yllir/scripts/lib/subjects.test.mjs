@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildSubjectIndex, listExternalSheets } from './subjects.mjs';
+import { buildSubjectIndex, listExternalSheets, listSheets } from './subjects.mjs';
 
 const CAMPAIGN = [
   'name: Test',
@@ -137,6 +137,15 @@ test('img directories are skipped, subdirectories are read recursively', () => {
   const { subjects } = buildSubjectIndex(root);
   assert.deepEqual(subjects.map((s) => s.id), ['beta']);
   assert.equal(subjects[0].sheet, 'People/Sub/Beta.md');
+});
+
+test('listSheets skips 3d directories as it skips img directories', () => {
+  const root = makeCampaign({
+    'People/x.md': sheet('x', 'X'),
+    'People/3d/notes.md': sheet('notes', 'Notes'),
+    'People/img/a.md': sheet('a', 'A'),
+  });
+  assert.deepEqual(listSheets(root, 'People'), ['People/x.md']);
 });
 
 test('output is sorted and identical on every run', () => {
@@ -467,6 +476,23 @@ test('a missing external folder gives an empty list without error', () => {
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('listExternalSheets skips 3d directories as it skips img directories', () => {
+  withExternal(
+    {
+      'x.md': '# X\n',
+      '3d/notes.md': '# Notes\n',
+      'img/a.md': '# A\n',
+    },
+    {},
+    (root) => {
+      assert.deepEqual(
+        listExternalSheets(root, EXTERNAL_FOLDER),
+        ['Mondo/Condiviso/x.md'],
+      );
+    },
+  );
 });
 
 test('building the index never modifies the external folder', () => {

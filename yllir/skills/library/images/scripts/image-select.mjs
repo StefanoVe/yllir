@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Chooses the image provider for one operation, or records the master's consent.
-// Usage: node image-select.mjs <campaignRoot> --operation <op> [--provider <id|name>] [--exclude <id,id>] [--consent <id>]
+// Usage: node image-select.mjs <campaignRoot> --operation <op|miniature> [--provider <id|name>] [--exclude <id,id>] [--consent <id>]
 // Exit codes: 0 provider chosen (or consent recorded), 1 no provider, 2 usage error.
 
 import path from 'node:path';
@@ -57,10 +57,12 @@ function main() {
   const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
   const { providers } = loadAllProviders(pluginRoot, campaignRoot);
   const table = readTable(campaignRoot);
+  // A miniature is a generation for the providers: same choice and same consent as generate.
+  const operation = args.operation === 'miniature' ? 'generate' : args.operation;
   const choice = selectProvider({
     providers,
     table,
-    operation: args.operation,
+    operation,
     requested: args.provider,
     exclude: args.exclude,
   });

@@ -1,0 +1,187 @@
+{
+  "id": "trellis-mac",
+  "repository": "https://github.com/shivampkumar/trellis-mac.git",
+  "commit": "d58628f4f5b9c3de8274cb110074154f4b31cef2",
+  "license": "MIT",
+  "paths": {
+    "generate.py": "b3f6718bf5d3e28d52173667d3889bcc707bd73b",
+    "patches": "2b97e5fdd5447535667aa9f6c7b371454a670b72",
+    "backends": "52e8678da8a0278d0617c8b4bf769a4f0a27a984",
+    "setup.sh": "759a9bea0aabd9aad03c7c8edad6f74c4f9f3701",
+    "LICENSE": "14fac913ccf80234b1848540089a3bbcb6e5283d"
+  },
+  "python": "3.12",
+  "packages": [
+    "transformers==4.57.6",
+    "accelerate==1.16.0",
+    "huggingface-hub==0.36.0",
+    "safetensors==0.8.0",
+    "pillow==13.0.0",
+    "numpy==2.5.5",
+    "trimesh==5.2.3",
+    "scipy==1.18.1",
+    "tqdm==4.70.1",
+    "easydict==1.15",
+    "kornia==0.9.2",
+    "timm==1.0.32",
+    "imageio==2.38.2",
+    "opencv-python-headless==5.1.0.95",
+    "fast-simplification==0.2.0",
+    "manifold3d==4.0.0"
+  ],
+  "uv": {
+    "version": "0.13.6",
+    "url": "https://github.com/astral-sh/uv/releases/download/0.13.6/uv-{TARGET}",
+    "targets": {
+      "darwin-arm64": { "file": "aarch64-apple-darwin.tar.gz", "sha256": "60fbd5c8a1ed681845eea28d9d622fcde03c51e91a43465b64a1e17db1ed3472" },
+      "darwin-x64": { "file": "x86_64-apple-darwin.tar.gz", "sha256": "63ba17fdda55ad1a230d4b37fc6017ffa10c23688c83818bd3bfdf914c652a02" },
+      "linux-x64": { "file": "x86_64-unknown-linux-gnu.tar.gz", "sha256": "f29c3e94ffabd7e6f3ba521dba169a9b7ec12100bf3257087f0f24f6123f3645" },
+      "linux-arm64": { "file": "aarch64-unknown-linux-gnu.tar.gz", "sha256": "229e194255c7958d86d56e8790d969a6f74736592133f0dfd0076f754c642c1d" },
+      "win32-x64": { "file": "x86_64-pc-windows-msvc.zip", "sha256": "a2a8820d5eea32f08ef467ef3b7f66883a9b076d5737a2fc2fbb5f458d1bb50f" },
+      "win32-arm64": { "file": "aarch64-pc-windows-msvc.zip", "sha256": "c2426c0c8e28b53d8c440e47a18d96ad4db51e159866c0e81435b196d7f0081c" }
+    }
+  },
+  "torch": {
+    "darwin-arm64": { "default": true }
+  },
+  "torch_packages": ["torch==2.15.0", "torchvision==0.29.2"],
+  "unsupported": ["darwin-x64", "linux-x64", "linux-arm64", "win32-x64", "win32-arm64"],
+  "requirements": { "min_memory_gb": 24 },
+  "checkouts": [
+    {
+      "id": "trellis2",
+      "repository": "https://github.com/microsoft/TRELLIS.2.git",
+      "commit": "75fbf0183001ed9876c8dbb35de6b68552ee08bd",
+      "path": "repo/TRELLIS.2"
+    },
+    {
+      "id": "utils3d",
+      "repository": "https://github.com/EasternJournalist/utils3d.git",
+      "commit": "9a4eb15e4021b67b12c460c7057d642626897ec8"
+    }
+  ],
+  "local_packages": ["utils3d"],
+  "post_install": [
+    { "script": "patches/mps_compat.py", "cwd": "checkout" }
+  ],
+  "notes": "Metal extensions are not installed (geometry only). TRELLIS.2 is cloned inside the trellis-mac checkout, where its patches expect it; utils3d is installed from its pinned checkout. RMBG-2.0 is never downloaded: the route wrapper replaces the background remover before loading.",
+  "weights": [
+    {
+      "repo": "microsoft/TRELLIS.2-4B",
+      "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+      "file": "pipeline.json",
+      "size": 4186,
+      "licence": "MIT"
+    },
+    {
+      "repo": "microsoft/TRELLIS.2-4B",
+      "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+      "file": "ckpts/ss_flow_img_dit_1_3B_64_bf16.safetensors",
+      "size": 2584426920,
+      "sha256": "ca01377c485bec418076d38ee80166d32dc776d744f2553b835cba1e97a7abf6",
+      "licence": "MIT"
+    },
+    {
+      "repo": "microsoft/TRELLIS.2-4B",
+      "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+      "file": "ckpts/ss_flow_img_dit_1_3B_64_bf16.json",
+      "size": 467,
+      "licence": "MIT"
+    },
+    {
+      "repo": "microsoft/TRELLIS.2-4B",
+      "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+      "file": "ckpts/slat_flow_img2shape_dit_1_3B_512_bf16.safetensors",
+      "size": 2584574424,
+      "sha256": "ec5e0917ef9b7e25ad51dffc7d19687a42019871f94239f2fa7f86264c55b70f",
+      "licence": "MIT"
+    },
+    {
+      "repo": "microsoft/TRELLIS.2-4B",
+      "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+      "file": "ckpts/slat_flow_img2shape_dit_1_3B_512_bf16.json",
+      "size": 458,
+      "licence": "MIT"
+    },
+    {
+      "repo": "microsoft/TRELLIS.2-4B",
+      "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+      "file": "ckpts/slat_flow_img2shape_dit_1_3B_1024_bf16.safetensors",
+      "size": 2584574424,
+      "sha256": "07cd0596f634c5adc1890023d16023afc5eed02fb84b22bb23aff5bf0030fbbd",
+      "licence": "MIT"
+    },
+    {
+      "repo": "microsoft/TRELLIS.2-4B",
+      "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+      "file": "ckpts/slat_flow_img2shape_dit_1_3B_1024_bf16.json",
+      "size": 458,
+      "licence": "MIT"
+    },
+    {
+      "repo": "microsoft/TRELLIS.2-4B",
+      "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+      "file": "ckpts/shape_dec_next_dc_f16c32_fp16.safetensors",
+      "size": 948490494,
+      "sha256": "e3b718d3e43e4f8780e9a24ac6fff231811a67e3b058e336e10fe654c911d581",
+      "licence": "MIT"
+    },
+    {
+      "repo": "microsoft/TRELLIS.2-4B",
+      "revision": "af44b45f2e35a493886929c6d786e563ec68364d",
+      "file": "ckpts/shape_dec_next_dc_f16c32_fp16.json",
+      "size": 678,
+      "licence": "MIT"
+    },
+    {
+      "repo": "microsoft/TRELLIS-image-large",
+      "revision": "25e0d31ffbebe4b5a97464dd851910efc3002d96",
+      "file": "ckpts/ss_dec_conv3d_16l8_fp16.safetensors",
+      "size": 147591972,
+      "sha256": "1c76d4a40519aa2d711cc263a8404105231ac26db31d946bed48b84fee79009a",
+      "licence": "MIT"
+    },
+    {
+      "repo": "microsoft/TRELLIS-image-large",
+      "revision": "25e0d31ffbebe4b5a97464dd851910efc3002d96",
+      "file": "ckpts/ss_dec_conv3d_16l8_fp16.json",
+      "size": 245,
+      "licence": "MIT"
+    },
+    {
+      "repo": "facebook/dinov3-vitl16-pretrain-lvd1689m",
+      "revision": "ea8dc2863c51be0a264bab82070e3e8836b02d51",
+      "file": "config.json",
+      "size": 745,
+      "token": "huggingface",
+      "licence": "DINOv3 License"
+    },
+    {
+      "repo": "facebook/dinov3-vitl16-pretrain-lvd1689m",
+      "revision": "ea8dc2863c51be0a264bab82070e3e8836b02d51",
+      "file": "preprocessor_config.json",
+      "size": 585,
+      "token": "huggingface",
+      "licence": "DINOv3 License"
+    },
+    {
+      "repo": "facebook/dinov3-vitl16-pretrain-lvd1689m",
+      "revision": "ea8dc2863c51be0a264bab82070e3e8836b02d51",
+      "file": "model.safetensors",
+      "size": 1212559808,
+      "token": "huggingface",
+      "licence": "DINOv3 License"
+    }
+  ],
+  "offline_env": {
+    "HF_HUB_OFFLINE": "1",
+    "TRANSFORMERS_OFFLINE": "1",
+    "PYTORCH_ENABLE_MPS_FALLBACK": "1"
+  },
+  "ready_paths": {
+    "code": "repo",
+    "trellis2": "repo/TRELLIS.2",
+    "stubs": "repo/stubs",
+    "weights": "weights"
+  }
+}

@@ -244,7 +244,7 @@ creature_sheet:
     - id: cha
       label_it: CAR
       label_en: CHA
-  optional: [saves, skills, senses, proficiency_bonus, resistances, immunities, initiative, cr, phases, recharge_abilities, limited_uses, legendary_actions, reactions, traits, defeat_effects]
+  optional: [saves, skills, senses, proficiency_bonus, resistances, immunities, initiative, cr, phases, recharge_abilities, limited_uses, legendary_actions, reactions, traits, defeat_effects, size]
 checks: checks.mjs
 atlas_style: fantasy-color
 item_sheet:
@@ -258,6 +258,46 @@ scene_check:
   examples:
     - "Carisma (Persuasione) CD 13"
     - "Tiro salvezza su Saggezza CD 15"
+# Height and base of the miniature of each creature size (3D printing); the size row is optional in creature_sheet.
+miniature_scale:
+  size:
+    id: size
+    label_it: Taglia
+    label_en: Size
+  sizes:
+    - id: tiny
+      label_it: Minuscola
+      label_en: Tiny
+      height_mm: 16
+      base_mm: 25
+    - id: small
+      label_it: Piccola
+      label_en: Small
+      height_mm: 24
+      base_mm: 25
+    - id: medium
+      label_it: Media
+      label_en: Medium
+      height_mm: 32
+      base_mm: 25
+    - id: large
+      label_it: Grande
+      label_en: Large
+      height_mm: 56
+      base_mm: 50
+    - id: huge
+      label_it: Enorme
+      label_en: Huge
+      height_mm: 80
+      base_mm: 75
+    - id: gargantuan
+      label_it: Mastodontica
+      label_en: Gargantuan
+      height_mm: 110
+      base_mm: 100
+  fallback:
+    height_mm: 32
+    base_mm: 25
 do_not:
   - roll dice for the master
   - choose targets

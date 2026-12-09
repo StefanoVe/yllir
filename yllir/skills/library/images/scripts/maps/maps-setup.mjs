@@ -9,7 +9,7 @@ import {
   ensureInstalled,
   loadManifest,
   resolveDataDir,
-} from './lib/install.mjs';
+} from '../../../../../scripts/lib/third-party/install.mjs';
 import { exitWith, runCli } from '../../../../../scripts/lib/cli-exit.mjs';
 
 const USAGE = 'usage: node maps-setup.mjs [--data-dir <path>]';

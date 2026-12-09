@@ -208,7 +208,7 @@ function validate(adapter, folderId, folder) {
   const errors = [];
   const error = (code, field, message) => errors.push({ code, path: field, message });
   if (!isMapping(adapter)) return [{ code: 'bad-type', path: '', message: 'adapter manifest must be a mapping' }];
-  const allowed = ['id', 'name', 'version', 'headings', 'encounters', 'battle_grid', 'progression', 'difficulty', 'economy', 'resources', 'conditions', 'condition_durations', 'condition_labels', 'duration_labels', 'action_table', 'action_groups', 'creature_sheet', 'checks', 'encounter_ops', 'item_sheet', 'tracking', 'do_not', 'atlas_style', 'attributes', 'condition_effects', 'pools', 'scene_check'];
+  const allowed = ['id', 'name', 'version', 'headings', 'encounters', 'battle_grid', 'progression', 'difficulty', 'economy', 'resources', 'conditions', 'condition_durations', 'condition_labels', 'duration_labels', 'action_table', 'action_groups', 'creature_sheet', 'checks', 'encounter_ops', 'item_sheet', 'tracking', 'do_not', 'atlas_style', 'attributes', 'condition_effects', 'pools', 'scene_check', 'miniature_scale'];
   for (const key of Object.keys(adapter)) if (!allowed.includes(key)) error('unknown-key', key, `"${key}" is not a setting of an adapter manifest`);
   if (typeof adapter.id !== 'string' || !SLUG_RE.test(adapter.id)) error('bad-value', 'id', 'id must be a lowercase slug');
   if (adapter.id !== folderId) error('id-mismatch', 'id', `id must match the adapter folder ${folderId}`);
@@ -436,5 +436,54 @@ function validate(adapter, folderId, folder) {
       }
     }
   }
+  // Optional miniature scale: the statistics row that holds the size, the height and base of each size, and the fallback.
+  if (adapter.miniature_scale !== undefined) validateMiniatureScale(adapter.miniature_scale, error);
   return errors;
+}
+
+const MINIATURE_KEYS = ['size', 'sizes', 'fallback'];
+const MINIATURE_SIZE_ROW_KEYS = ['id', 'label_it', 'label_en'];
+const MINIATURE_ENTRY_KEYS = ['id', 'label_it', 'label_en', 'height_mm', 'base_mm'];
+const MINIATURE_FALLBACK_KEYS = ['height_mm', 'base_mm'];
+
+// Checks the optional miniature_scale block: each unknown key is refused, text is nonempty and measures are positive.
+function validateMiniatureScale(scale, error) {
+  const at = 'miniature_scale';
+  const isText = (value) => typeof value === 'string' && value.trim() !== '';
+  const isPositive = (value) => typeof value === 'number' && Number.isFinite(value) && value > 0;
+  const refuseUnknown = (where, value, allowed) => {
+    for (const key of Object.keys(value)) if (!allowed.includes(key)) error('unknown-key', `${where}.${key}`, `"${key}" is not a setting of ${where}`);
+  };
+  if (!isMapping(scale)) { error('bad-type', at, 'miniature_scale must be a mapping with size, sizes and fallback'); return; }
+  refuseUnknown(at, scale, MINIATURE_KEYS);
+  if (!isMapping(scale.size)) {
+    error('bad-type', `${at}.size`, `${at}.size must be a mapping with id, label_it and label_en`);
+  } else {
+    refuseUnknown(`${at}.size`, scale.size, MINIATURE_SIZE_ROW_KEYS);
+    for (const key of MINIATURE_SIZE_ROW_KEYS) if (!isText(scale.size[key])) error('bad-value', `${at}.size.${key}`, `${at}.size.${key} must be nonempty text`);
+  }
+  if (!Array.isArray(scale.sizes)) {
+    error('bad-type', `${at}.sizes`, `${at}.sizes must be a list of sizes`);
+  } else {
+    if (scale.sizes.length === 0) error('bad-value', `${at}.sizes`, `${at}.sizes must list at least one size`);
+    const ids = new Set();
+    scale.sizes.forEach((entry, index) => {
+      const where = `${at}.sizes[${index}]`;
+      if (!isMapping(entry)) { error('bad-type', where, `${where} must be a mapping`); return; }
+      refuseUnknown(where, entry, MINIATURE_ENTRY_KEYS);
+      if (!isText(entry.id)) error('bad-value', `${where}.id`, `${where}.id must be nonempty text`);
+      else if (ids.has(entry.id)) error('bad-value', `${where}.id`, `size id ${entry.id} is listed twice`);
+      if (typeof entry.id === 'string') ids.add(entry.id);
+      for (const key of ['label_it', 'label_en']) if (!isText(entry[key])) error('bad-value', `${where}.${key}`, `${where}.${key} must be nonempty text`);
+      for (const key of ['height_mm', 'base_mm']) if (!isPositive(entry[key])) error('bad-value', `${where}.${key}`, `${where}.${key} must be a positive number`);
+    });
+  }
+  if (scale.fallback === undefined) {
+    error('bad-value', `${at}.fallback`, `${at}.fallback is required`);
+  } else if (!isMapping(scale.fallback)) {
+    error('bad-type', `${at}.fallback`, `${at}.fallback must be a mapping with height_mm and base_mm`);
+  } else {
+    refuseUnknown(`${at}.fallback`, scale.fallback, MINIATURE_FALLBACK_KEYS);
+    for (const key of MINIATURE_FALLBACK_KEYS) if (!isPositive(scale.fallback[key])) error('bad-value', `${at}.fallback.${key}`, `${at}.fallback.${key} must be a positive number`);
+  }
 }

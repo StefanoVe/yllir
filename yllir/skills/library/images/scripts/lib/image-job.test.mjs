@@ -722,3 +722,174 @@ test('a remove_background job for an item document is unaffected', () => {
   assert.equal(result.job.style, null);
   assert.ok(!JSON.stringify(result.job).includes(ITEM_REQUIREMENT));
 });
+
+const MINIATURE_TEMPLATE =
+  'Technical reference image for a 3D printed miniature. One single full-body figure of: {SUBJECT_DESCRIPTION}. ' +
+  'Monochrome: one single neutral grey colour, shading by light and dark only, no other colours, no texture patterns. ' +
+  'Fully transparent background (real alpha), no floor, no ground, no shadow, no scenery, no text, no frame. ' +
+  'The whole figure from head to feet with empty margins on every side, near-frontal three-quarter view. ' +
+  'Pose made for printing: both feet flat on one level plane, compact stance, arms and hands close to the body, ' +
+  'weapons and tools held close to the body or resting on the ground, wings folded against the back, ' +
+  'tail curled close to the body and touching the ground, cloak and clothes hanging straight down, ' +
+  'no thin or detached parts, no long spikes, nothing floating.';
+const MINIATURE_NEGATIVE =
+  'colour, texture, background, floor, shadow, scenery, text, multiple figures, cropped, outstretched arms, spread wings, raised weapon, flowing cape';
+const GUARDIAN_DESCRIPTION = 'Guardiano Aspetto Un guardiano in armatura di scaglie, con una lancia corta.';
+
+function writeMiniatureSheet(root, publicPart = '') {
+  write(
+    root,
+    'Personaggi/Guardiano.md',
+    `---\nid: guardiano\nkind: character\n---\n# Guardiano\n\n## Aspetto\n\nUn guardiano in armatura di scaglie, con una lancia corta.\n\n${publicPart}<!-- master -->\nSECRET-LANTERN-42\n<!-- /master -->\n`,
+  );
+}
+
+function filesUnder(dir) {
+  return fs.readdirSync(dir, { recursive: true }).map((name) => path.join(dir, String(name))).filter((p) => isFile(p));
+}
+
+function isFile(p) {
+  return fs.existsSync(p) && fs.statSync(p).isFile();
+}
+
+test('a miniature job is a generate job with purpose miniature, the wrapper and the public description only', () => {
+  const root = makeCampaign();
+  writeMiniatureSheet(root);
+  const result = buildJob({ root, document: 'Personaggi/Guardiano.md', operation: 'generate', purpose: 'miniature' });
+  assert.equal(result.ok, true, result.message);
+  assert.equal(result.jobId, 'guardiano-miniature-1');
+  assert.equal(result.job.operation, 'generate');
+  assert.equal(result.job.purpose, 'miniature');
+  assert.equal(result.job.prompt, MINIATURE_TEMPLATE.replace('{SUBJECT_DESCRIPTION}', GUARDIAN_DESCRIPTION));
+  assert.equal(result.job.negative, MINIATURE_NEGATIVE);
+  assert.equal(result.job.width, 1024);
+  assert.equal(result.job.height, 1024);
+  assert.equal(result.job.style, null);
+  for (const file of filesUnder(result.jobDir)) {
+    assert.ok(!fs.readFileSync(file, 'utf8').includes('SECRET-LANTERN-42'), `secret leaked into ${file}`);
+  }
+});
+
+test('a miniature job works with no style in the campaign, and ignores the campaign style when there is one', () => {
+  const withStyle = makeCampaign();
+  writeMiniatureSheet(withStyle);
+  const styled = buildJob({ root: withStyle, document: 'Personaggi/Guardiano.md', operation: 'generate', purpose: 'miniature' });
+  assert.equal(styled.ok, true);
+  assert.ok(!styled.job.prompt.includes('acquerello'));
+
+  const bare = makeCampaign();
+  writeMiniatureSheet(bare);
+  fs.rmSync(path.join(bare, '.campaign', 'styles'), { recursive: true, force: true });
+  const unstyled = buildJob({ root: bare, document: 'Personaggi/Guardiano.md', operation: 'generate', purpose: 'miniature' });
+  assert.equal(unstyled.ok, true, unstyled.message);
+  assert.equal(unstyled.job.prompt, styled.job.prompt);
+});
+
+test('a miniature request is appended after the wrapper as a correction', () => {
+  const root = makeCampaign();
+  writeMiniatureSheet(root);
+  const result = buildJob({
+    root,
+    document: 'Personaggi/Guardiano.md',
+    operation: 'generate',
+    purpose: 'miniature',
+    request: 'lancia piu corta',
+  });
+  assert.equal(result.ok, true, result.message);
+  assert.equal(result.job.prompt, `${MINIATURE_TEMPLATE.replace('{SUBJECT_DESCRIPTION}', GUARDIAN_DESCRIPTION)} Correction: lancia piu corta.`);
+});
+
+test('the image prompt CLI takes --operation miniature and writes the job without printing the prompt', () => {
+  const root = makeCampaign();
+  writeMiniatureSheet(root);
+  const run = spawnSync(process.execPath, [PROMPT_CLI, root, '--document', 'Personaggi/Guardiano.md', '--operation', 'miniature'], {
+    encoding: 'utf8',
+  });
+  assert.equal(run.status, 0, run.stdout);
+  assert.match(run.stdout, /^job: guardiano-miniature-1\n/m);
+  assert.ok(!run.stdout.includes('Technical'));
+  const job = JSON.parse(fs.readFileSync(path.join(root, '.campaign', 'state', 'images', 'guardiano-miniature-1', 'job.json'), 'utf8'));
+  assert.equal(job.operation, 'generate');
+  assert.equal(job.purpose, 'miniature');
+});
+
+test('a normal generate job keeps its fields as today, with purpose image and no miniature mark', () => {
+  const root = makeCampaign();
+  const result = buildJob({ root, document: 'Personaggi/Oria Brunel.md', operation: 'generate' });
+  assert.equal(result.job.purpose, 'image');
+  assert.deepEqual(Object.keys(result.job), [
+    'id', 'operation', 'document', 'style', 'prompt', 'negative', 'width', 'height', 'seed', 'input', 'purpose', 'reference',
+  ]);
+});
+
+test('placing a miniature with --embed-if-missing: no public image yet, so the draft embeds it as <slug>-miniature.png', () => {
+  const root = makeCampaign();
+  writeMiniatureSheet(root);
+  const job = buildJob({ root, document: 'Personaggi/Guardiano.md', operation: 'generate', purpose: 'miniature' });
+  fakeRunOutput(root, job.jobDir);
+  const result = placeImage({
+    root,
+    document: 'Personaggi/Guardiano.md',
+    alt: 'Guardiano',
+    jobId: job.jobId,
+    provider: 'comfyui',
+    embedIfMissing: true,
+  });
+  assert.equal(result.ok, true, result.message);
+  assert.equal(result.image, 'Personaggi/img/guardiano-miniature.png');
+  assert.equal(result.sidecar, 'Personaggi/img/guardiano-miniature.yaml');
+  assert.equal(result.draft, 'Personaggi/Guardiano.md');
+  assert.ok(fs.existsSync(path.join(root, 'Personaggi', 'img', 'guardiano-miniature.png')));
+  const draft = fs.readFileSync(path.join(root, '.campaign', 'drafts', 'Personaggi', 'Guardiano.md'), 'utf8');
+  assert.ok(draft.includes('![Guardiano](img/guardiano-miniature.png)'));
+});
+
+test('placing with --embed-if-missing when the public part already embeds an image: no draft, image and sidecar still placed', () => {
+  const root = makeCampaign();
+  writeMiniatureSheet(root, '![Ritratto](img/guardiano.png)\n\n');
+  const job = buildJob({ root, document: 'Personaggi/Guardiano.md', operation: 'generate', purpose: 'miniature' });
+  fakeRunOutput(root, job.jobDir);
+  const result = placeImage({
+    root,
+    document: 'Personaggi/Guardiano.md',
+    alt: 'Guardiano',
+    jobId: job.jobId,
+    provider: 'comfyui',
+    embedIfMissing: true,
+  });
+  assert.equal(result.ok, true, result.message);
+  assert.equal(result.draft, null);
+  assert.equal(result.image, 'Personaggi/img/guardiano-miniature.png');
+  assert.ok(fs.existsSync(path.join(root, 'Personaggi', 'img', 'guardiano-miniature.png')));
+  assert.ok(fs.existsSync(path.join(root, 'Personaggi', 'img', 'guardiano-miniature.yaml')));
+  assert.ok(!fs.existsSync(path.join(root, '.campaign', 'drafts', 'Personaggi', 'Guardiano.md')));
+});
+
+test('an image embed only in the master-only block does not count as public: the draft is still written', () => {
+  const root = makeCampaign();
+  write(
+    root,
+    'Personaggi/Guardiano.md',
+    '# Guardiano\n\n## Aspetto\n\nUn guardiano.\n\n<!-- master -->\n![segreto](img/segreto.png)\n<!-- /master -->\n',
+  );
+  const job = buildJob({ root, document: 'Personaggi/Guardiano.md', operation: 'generate', purpose: 'miniature' });
+  fakeRunOutput(root, job.jobDir);
+  const result = placeImage({ root, document: 'Personaggi/Guardiano.md', alt: 'Guardiano', jobId: job.jobId, provider: 'comfyui', embedIfMissing: true });
+  assert.equal(result.ok, true, result.message);
+  assert.equal(result.draft, 'Personaggi/Guardiano.md');
+});
+
+test('the image place CLI takes --embed-if-missing and prints draft: none when the public part already has an image', () => {
+  const root = makeCampaign();
+  writeMiniatureSheet(root, '![Ritratto](img/guardiano.png)\n\n');
+  const job = buildJob({ root, document: 'Personaggi/Guardiano.md', operation: 'generate', purpose: 'miniature' });
+  fakeRunOutput(root, job.jobDir);
+  const run = spawnSync(
+    process.execPath,
+    [PLACE_CLI, root, '--document', 'Personaggi/Guardiano.md', '--alt', 'Guardiano', '--provider', 'comfyui', '--job', job.jobId, '--embed-if-missing'],
+    { encoding: 'utf8' },
+  );
+  assert.equal(run.status, 0, run.stdout);
+  assert.match(run.stdout, /^image: Personaggi\/img\/guardiano-miniature\.png$/m);
+  assert.match(run.stdout, /^draft: none$/m);
+});
