@@ -1,11 +1,11 @@
-// Test route: copies the fixture mesh to --output and ignores the image (it only checks that
-// the image exists). Used by the tests and by the testbench, never chosen automatically.
+// Test route: builds the mesh from the silhouette of the input picture (see silhouette-mesh.mjs)
+// and writes it as binary STL to --output. No model, no network. Used by the tests and by the
+// testbench, never chosen automatically.
 // Usage: node stub.mjs --image <png> --output <file.stl>
-import { copyFileSync, existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
-
-const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixture.stl');
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { silhouetteMesh } from './silhouette-mesh.mjs';
+import { writeBinaryStl } from '../../../scripts/lib/stl.mjs';
+import { decodePng } from '../../../../../../scripts/lib/png.mjs';
 
 function argValue(args, name) {
   const i = args.indexOf(name);
@@ -24,5 +24,12 @@ if (!image || !output) fail('usage: stub.mjs --image <png> --output <file.stl>')
 if (!existsSync(image)) fail(`image not found: ${image}`);
 if (existsSync(output)) fail(`refusing to overwrite: ${output}`);
 
-copyFileSync(FIXTURE, output);
+let stl;
+try {
+  const mesh = silhouetteMesh(decodePng(readFileSync(image)));
+  stl = writeBinaryStl(mesh);
+} catch (error) {
+  fail(error.message);
+}
+writeFileSync(output, stl);
 console.log('result: ok');
