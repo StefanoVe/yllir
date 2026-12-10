@@ -358,34 +358,20 @@ async function sha256File(file) {
   return hash.digest('hex');
 }
 
-/** Fails with needs-token before anything runs when a missing weight needs an absent token. */
-function checkWeightTokens(inst, manifest, tokens) {
-  for (const weight of manifest.weights ?? []) {
-    if (!weight.token) continue;
-    const file = weightFile(inst, weight);
-    if (fs.existsSync(file) && fs.statSync(file).size === weight.size) continue;
-    if (!tokens[weight.token]) throw new StepError('needs-token', `the ${weight.token} token is missing`);
-  }
-}
-
 /** Downloads and verifies every weight. Resolves to the hashes of the weights without a pinned one. */
-async function ensureWeights(inst, manifest, download, tokens) {
+async function ensureWeights(inst, manifest, download) {
   const hashes = {};
   for (const weight of manifest.weights ?? []) {
     const file = weightFile(inst, weight);
     const key = `${weight.repo}/${weight.file}`;
     const present = fs.existsSync(file) && fs.statSync(file).size === weight.size;
     if (!present) {
-      const headers = weight.token ? { Authorization: `Bearer ${tokens[weight.token]}` } : {};
       const url = `https://huggingface.co/${weight.repo}/resolve/${weight.revision}/${weight.file}`;
       fs.mkdirSync(path.dirname(file), { recursive: true });
       try {
-        await download(url, file, { headers });
+        await download(url, file);
       } catch (err) {
         fs.rmSync(file, { force: true });
-        if (err.status === 401 || err.status === 403) {
-          throw new StepError('token-refused', `${key} was refused (HTTP ${err.status})`);
-        }
         throw new StepError('network', `download of ${key} failed: ${oneLine(err.message)}`);
       }
       if (!fs.existsSync(file)) throw new StepError('network', `download of ${key} wrote no file`);
@@ -431,7 +417,6 @@ export async function ensureInstalled({
   arch = process.arch,
   now = () => new Date(),
   memoryGb = os.totalmem() / GIB,
-  tokens = {},
 }) {
   const root = path.resolve(dataDir);
   const existing = readReady(root, manifest);
@@ -458,7 +443,6 @@ export async function ensureInstalled({
 
   const inst = installDir(root, manifest);
   try {
-    checkWeightTokens(inst, manifest, tokens);
     fs.mkdirSync(inst, { recursive: true });
   } catch (err) {
     if (err instanceof StepError) return failure(err.reason, err.message);
@@ -480,7 +464,7 @@ export async function ensureInstalled({
     if (pip.code !== 0) throw new StepError('network', `package install failed: ${oneLine(pip.stderr)}`);
     await ensureLocalPackages(inst, manifest, uvBin, python, runner, repo, checkoutDirs);
 
-    const hashes = await ensureWeights(inst, manifest, download, tokens);
+    const hashes = await ensureWeights(inst, manifest, download);
     await runPostInstall(manifest, repo, python, runner, checkoutDirs);
 
     const readyPaths = manifest.ready_paths

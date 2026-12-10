@@ -242,13 +242,13 @@ test('the runner setup-only mode builds a copy for every case and runs no agent'
 test('withRunEnv sets the plugin data folder, the fake provider and the stub route, and restores them', () => {
   const built = setup('plain');
   const before = { route: process.env.YLLIR_MINIATURE_ROUTE, path: process.env.PATH, data: process.env.CLAUDE_PLUGIN_DATA };
-  process.env.YLLIR_MINIATURE_ROUTE = 'trellis-mac';
+  process.env.YLLIR_MINIATURE_ROUTE = 'triposr';
   try {
     withRunEnv({ dataDir: built.dataDir, codex: built.codex, stub: false }, () => {
       assert.equal(process.env.YLLIR_MINIATURE_ROUTE, undefined, 'a real run has no forced route');
       assert.equal(process.env.CLAUDE_PLUGIN_DATA, built.dataDir);
     });
-    assert.equal(process.env.YLLIR_MINIATURE_ROUTE, 'trellis-mac', 'the route is restored');
+    assert.equal(process.env.YLLIR_MINIATURE_ROUTE, 'triposr', 'the route is restored');
     withRunEnv({ dataDir: built.dataDir, codex: built.codex, stub: true }, () => {
       assert.equal(process.env.YLLIR_MINIATURE_ROUTE, 'stub');
       assert.equal(process.env.YLLIR_CODEX_BIN, built.codex);

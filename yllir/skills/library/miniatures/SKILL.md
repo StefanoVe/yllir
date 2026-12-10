@@ -13,10 +13,9 @@ You are the AUTHOR. A miniature turns a character or creature sheet into a figur
 - Only the PUBLIC part of the sheet goes to the image service: the images scripts build the job, and you never add anything to it.
 - Nothing from a master-only block goes to any service or tool: not to an image service, not to the model tool, not to a web search.
 - Never install, download or run Python yourself. Python runs only through `miniature-run.mjs`, and tools are installed only through `miniature-setup.mjs`, and only after the master's yes.
-- Never name a service or tool (TRELLIS, TripoSR, Hugging Face, DINOv3...) to the master, except in the token guide of Step 6 and in the image consent sentence that the images skill gives.
-- Files are written only by scripts, and saved only through the engine. The one exception is the token file of Step 6.4.
+- Never name a service or tool (TripoSR...) to the master, except in the image consent sentence that the images skill gives.
+- Files are written only by scripts, and saved only through the engine.
 - The sheet text never changes, except the image embed that `image-place.mjs` places (Step 5).
-- A token the master pastes goes only into `.campaign/state/keys.json`, under the key `"huggingface"`. It is never repeated, logged, echoed or committed.
 - At most 2 corrective image attempts.
 - Never switch to another image service because of a poor result, and never offer one: a switch is only for a technical failure of the service, as the images skill says.
 - Only one miniature at a time. For several at once, ask one confirmation question first.
@@ -27,7 +26,6 @@ You are the AUTHOR. A miniature turns a character or creature sheet into a figur
 
 **Step 2 — Is this an answer?** Look at your previous message in this conversation. If it was a question of this tool, take the master's answer and continue from the step that asked it:
 - an install consent: Step 6 (its install branch runs the setup on a yes);
-- a request for a token: Step 6.4;
 - a choice after a failed model: Step 9;
 - an image-service consent: follow images Step 2 (it records the consent), then run Step 3 again and continue to Step 4.
 If the previous message was not a question of this tool, go to Step 3.
@@ -54,16 +52,13 @@ Then the judging (T040):
 1. `result: unavailable`, `reason: not-installed`: say the fixed sentence [install consent], with `<GB>` = `disk_mb` divided by 1024, one decimal, and stop. The `candidates` line lists the routes in order, comma-separated: CANDIDATES is that list.
    - On a yes: run `node "${CLAUDE_PLUGIN_ROOT}/skills/library/miniatures/scripts/miniature-setup.mjs" . --route <first id of CANDIDATES> --data-dir "${CLAUDE_PLUGIN_DATA}"`, then read its lines:
      - `result: ok`: run Step 6 again;
-     - `reason: needs-token`: go to Step 6.4;
-     - `reason: token-refused`: go to Step 6.4, saying [token refused] first;
      - `reason: unsupported`: if more CANDIDATES remain, run the setup for the next one; otherwise say [no 3D on this computer] and stop;
      - `reason: network`: say [install network] and stop;
      - `reason: hash`, `reason: disk` or `reason: failed`: say [install failed] and stop.
    - On a no: say [3D declined] and stop. The image is already saved.
 2. `result: unavailable`, `reason: unsupported`: say [no 3D on this computer] and stop. The image is kept.
 3. `result: failed`: `error: no-alpha` goes back to the judging of Step 4 once; any other `error:` says [3D failed] and stops.
-4. **Token (6.4).** Say [token guide] and stop. When the master pastes a token: read `.campaign/state/keys.json` if it exists, then write it with the Write or Edit tool as a JSON object with `"huggingface": "<token>"`, keeping every other key. Never echo the token. Then run the setup again with the same route, and follow its result as in 6.1. If the master declines, run `node "${CLAUDE_PLUGIN_ROOT}/skills/library/miniatures/scripts/miniature-setup.mjs" . --route triposr --data-dir "${CLAUDE_PLUGIN_DATA}"` and follow its result as in 6.1.
-5. `result: ok`: keep `job`, `folder`, `route` and `fallback_from` (when printed). Go to Step 7.
+4. `result: ok`: keep `job`, `folder`, `route` and `fallback_from` (when printed). Go to Step 7.
 
 **Step 7 — Check.** Run `node "${CLAUDE_PLUGIN_ROOT}/skills/library/miniatures/scripts/miniature-check.mjs" . --job <JOB>`. Keep the `outcome` line and every `failure` and `warning` line. `outcome: pass` or `warn` goes to Step 8. `outcome: fail` goes to Step 9.
 
@@ -100,8 +95,6 @@ Use these sentences as they are. Italian first, English second, from the table �
 | This computer cannot make the model at all | [no 3D on this computer] |
 | No internet connection for the first setup | [install network] |
 | The setup did not finish | [install failed] |
-| A part needs a free account and a token | [token guide] |
-| The token was not accepted | [token refused] |
 | The model making failed | [3D failed] |
 | No picture in a pose that prints, after 2 corrections | [image not printable] |
 | The model failed the check and the master is told | [model failed] |

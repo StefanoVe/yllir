@@ -63,11 +63,39 @@ function makeCampaign() {
   return root;
 }
 
-/** A plugin root with the test manifests of the two real routes. */
+/** The fake route that comes first in the order of the fallback tests; it exists only in a test skill folder. */
+const FIRST = 'fakefirst';
+const FIRST_PROVIDER = `id: ${FIRST}
+name: "fake first route"
+manifest: ${FIRST}
+platforms: [darwin-arm64]
+order: 1
+min_memory_gb: 8
+input: rgba-png
+output: mesh
+licence: "test"
+disk_mb: 100
+`;
+
+/**
+ * A temporary skill folder with the fake first route and the real triposr provider.
+ * Its scripts folder is the real one (linked), so the scale step runs as in production.
+ */
+function makeFallbackSkill() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mini-run-skill-'));
+  fs.symlinkSync(path.join(SKILL, 'scripts'), path.join(dir, 'scripts'));
+  fs.mkdirSync(path.join(dir, 'providers', FIRST), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'providers', FIRST, 'provider.yaml'), FIRST_PROVIDER);
+  fs.mkdirSync(path.join(dir, 'providers', 'triposr'), { recursive: true });
+  fs.copyFileSync(path.join(SKILL, 'providers', 'triposr', 'provider.yaml'), path.join(dir, 'providers', 'triposr', 'provider.yaml'));
+  return dir;
+}
+
+/** A plugin root with the test manifests of the fake first route and of triposr. */
 function makePluginRoot() {
   const pluginRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mini-run-plugin-'));
   fs.mkdirSync(path.join(pluginRoot, 'modules', 'third-party'), { recursive: true });
-  for (const id of ['trellis-mac', 'triposr']) {
+  for (const id of [FIRST, 'triposr']) {
     const manifest = {
       id,
       repository: 'https://example.invalid/repo.git',
@@ -118,7 +146,7 @@ function fakeRunner({ failures = {}, frontAxis = '+x' } = {}) {
   return { runner, pythonCalls };
 }
 
-const readyFor = (id) => (id === 'trellis' || id === 'triposr'
+const readyFor = (id) => (id === FIRST || id === 'triposr'
   ? { python: '/fake/python', env: { FAKE_ENV: '1' } }
   : null);
 
@@ -188,8 +216,8 @@ test('first use with no route ready is unavailable, not-installed, with disk_mb'
     });
     assert.equal(result.result, 'unavailable');
     assert.equal(result.reason, 'not-installed');
-    assert.equal(result.disk_mb, 15000);
-    assert.deepEqual(result.candidates, ['trellis', 'triposr']);
+    assert.equal(result.disk_mb, 3000);
+    assert.deepEqual(result.candidates, ['triposr']);
     assert.equal(fs.existsSync(path.join(root, '.campaign')), false);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -207,7 +235,7 @@ test('the Python steps receive no sheet text, title or secret word, and the budg
       runner, now: NOW, readyFor,
     });
     assert.equal(result.result, 'ok');
-    assert.equal(result.route, 'trellis');
+    assert.equal(result.route, 'triposr');
     assert.equal(result.fallback_from, null);
     assert.equal(pythonCalls.length, 3);
     for (const call of pythonCalls) {
@@ -241,7 +269,7 @@ test('a front axis that starts with a minus is passed as one --front-axis=-y arg
     const { runner, pythonCalls } = fakeRunner({ frontAxis: '-y' });
     const result = await runMiniature({
       root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
-      route: 'trellis', skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      route: 'triposr', skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
       runner, now: NOW, readyFor,
     });
     assert.equal(result.result, 'ok');
@@ -256,26 +284,28 @@ test('a front axis that starts with a minus is passed as one --front-axis=-y arg
 test('a failed first route falls back to the next ready route and records fallback_from', async () => {
   const root = makeCampaign();
   const pluginRoot = makePluginRoot();
+  const skillDir = makeFallbackSkill();
   try {
-    const { runner, pythonCalls } = fakeRunner({ failures: { trellis: 'empty-mesh' } });
+    const { runner, pythonCalls } = fakeRunner({ failures: { [FIRST]: 'empty-mesh' } });
     const result = await runMiniature({
       root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
-      skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      skillDir, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
       runner, now: NOW, readyFor,
     });
     assert.equal(result.result, 'ok');
     assert.equal(result.route, 'triposr');
-    assert.equal(result.fallback_from, 'trellis');
+    assert.equal(result.fallback_from, FIRST);
     const generated = pythonCalls
       .filter((c) => path.basename(c.args[0]) === 'generate.py')
       .map((c) => path.basename(path.dirname(path.dirname(c.args[0]))));
-    assert.deepEqual(generated, ['trellis', 'triposr']);
+    assert.deepEqual(generated, [FIRST, 'triposr']);
     const job = JSON.parse(fs.readFileSync(path.join(jobDirOf(root, result), 'job.json'), 'utf8'));
     assert.equal(job.route, 'triposr');
-    assert.equal(job.fallback_from, 'trellis');
+    assert.equal(job.fallback_from, FIRST);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(pluginRoot, { recursive: true, force: true });
+    fs.rmSync(skillDir, { recursive: true, force: true });
   }
 });
 
@@ -283,10 +313,10 @@ test('with --route given, a failed generate is not retried', async () => {
   const root = makeCampaign();
   const pluginRoot = makePluginRoot();
   try {
-    const { runner, pythonCalls } = fakeRunner({ failures: { trellis: 'empty-mesh' } });
+    const { runner, pythonCalls } = fakeRunner({ failures: { triposr: 'empty-mesh' } });
     const result = await runMiniature({
       root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
-      route: 'trellis', skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      route: 'triposr', skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
       runner, now: NOW, readyFor,
     });
     assert.equal(result.result, 'failed');
@@ -301,11 +331,12 @@ test('with --route given, a failed generate is not retried', async () => {
 test('a no-alpha failure is never retried on another route', async () => {
   const root = makeCampaign();
   const pluginRoot = makePluginRoot();
+  const skillDir = makeFallbackSkill();
   try {
-    const { runner, pythonCalls } = fakeRunner({ failures: { trellis: 'no-alpha' } });
+    const { runner, pythonCalls } = fakeRunner({ failures: { [FIRST]: 'no-alpha' } });
     const result = await runMiniature({
       root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
-      skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      skillDir, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
       runner, now: NOW, readyFor,
     });
     assert.equal(result.result, 'failed');
@@ -315,6 +346,7 @@ test('a no-alpha failure is never retried on another route', async () => {
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(pluginRoot, { recursive: true, force: true });
+    fs.rmSync(skillDir, { recursive: true, force: true });
   }
 });
 

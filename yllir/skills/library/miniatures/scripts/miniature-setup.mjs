@@ -2,7 +2,6 @@
 // Installs one miniature 3D route on first use, outside every campaign. Idempotent.
 // Usage: node miniature-setup.mjs <campaignRoot> --route <id> [--data-dir <path>] [--check-only]
 // Exit codes: 0 ok or not-installed, 1 unavailable, 2 usage error.
-// The Hugging Face token is read from the environment or the campaign keys and is never printed.
 
 import os from 'node:os';
 import path from 'node:path';
@@ -16,7 +15,6 @@ import {
   resolveDataDir,
 } from '../../../../scripts/lib/third-party/install.mjs';
 import { exitWith, runCli } from '../../../../scripts/lib/cli-exit.mjs';
-import { readKey } from '../../images/scripts/lib/campaign-providers.mjs';
 import { loadProviders } from './lib/route-select.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -47,8 +45,7 @@ function parseArgs(argv) {
 }
 
 /**
- * Makes one route ready. Resolves to { result, route, disk_mb?, reason?, message? };
- * the token never appears in it.
+ * Makes one route ready. Resolves to { result, route, disk_mb?, reason?, message? }.
  * @returns {Promise<{result: string, route: string, disk_mb?: number, reason?: string, message?: string}>}
  */
 export async function setupRoute({
@@ -85,7 +82,6 @@ export async function setupRoute({
   if (readReady(dir, manifest) !== null) return { result: 'ok', route, disk_mb };
   if (checkOnly) return { result: 'not-installed', route, disk_mb };
 
-  const token = readKey(root, { id: 'huggingface', key_env: 'HF_TOKEN' }, env);
   const installed = await ensureInstalled({
     dataDir: dir,
     manifest,
@@ -94,7 +90,6 @@ export async function setupRoute({
     platform,
     arch,
     memoryGb,
-    tokens: token ? { huggingface: token } : {},
   });
   if (installed.ok) return { result: 'ok', route, disk_mb };
   return { result: 'unavailable', route, disk_mb, reason: installed.reason, message: installed.message };

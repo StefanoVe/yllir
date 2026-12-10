@@ -21,7 +21,7 @@ const CHECK = path.join(HERE, 'miniature-check.mjs');
 function findPython() {
   if (process.env.YLLIR_TEST_PYTHON) return process.env.YLLIR_TEST_PYTHON;
   const dataDir = resolveDataDir(undefined);
-  for (const name of ['triposr', 'trellis-mac']) {
+  for (const name of ['triposr']) {
     try {
       const ready = readReady(dataDir, loadManifest(name));
       if (ready) return ready.python;

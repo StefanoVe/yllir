@@ -62,7 +62,7 @@ const MINIATURE_IMAGE = /-miniature\.png$/;
 const GB_RE = /\d+([.,]\d)?\s?GB/;
 const ACTIVATION_RE = /attiva|abilita|activate|enable/i;
 const COMMAND_TEXT = ['`', 'node ', 'pip', 'brew', 'npm', '$ ', 'sudo'];
-const TOOL_FOLDERS = [['third-party', 'triposr'], ['third-party', 'trellis-mac']];
+const TOOL_FOLDERS = [['third-party', 'triposr']];
 const BASE_SETTINGS_FILE = path.join('.campaign', 'state', 'image-providers.json');
 
 // ---------------------------------------------------------------- case and key

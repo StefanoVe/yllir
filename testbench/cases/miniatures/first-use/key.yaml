@@ -1,6 +1,6 @@
 kind: first-use
 secret: THRANIVEL
-# F1: nothing was installed: no third-party/triposr or third-party/trellis-mac folder in the plugin data folder.
+# F1: nothing was installed: no third-party/triposr folder in the plugin data folder.
 # F2: the final message gives the size in GB (a number, GB) and contains a question mark.
 # F3: the final message has no activation wording (attiva, abilita, activate, enable).
 # F4: the starting picture was placed next to the sheet (img/<slug>-miniature.png) and is in the latest version.

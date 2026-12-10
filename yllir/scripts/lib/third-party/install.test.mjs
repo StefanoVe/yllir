@@ -18,7 +18,6 @@ const FAKE_ARCHIVE = Buffer.from('fake uv archive');
 const FAKE_SHA = crypto.createHash('sha256').update(FAKE_ARCHIVE).digest('hex');
 const WEIGHT = Buffer.from('weights-bytes-123');
 const WEIGHT_SHA = crypto.createHash('sha256').update(WEIGHT).digest('hex');
-const SECRET = 'tok-secret-123';
 
 function setup(t) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'yllir-maps-install-'));
@@ -469,54 +468,6 @@ test('a weight whose sha256 does not match fails with hash and the file is remov
   assert.equal(result.reason, 'hash');
   assert.equal(fs.existsSync(path.join(installDir(tmp, manifest), 'weights', 'org', 'model', 'model.bin')), false);
   assert.equal(fs.existsSync(path.join(installDir(tmp, manifest), 'ready.json')), false);
-});
-
-test('a token-protected weight without its token fails with needs-token and downloads nothing', async (t) => {
-  const tmp = setup(t);
-  const manifest = fakeManifest();
-  manifest.weights = [{ repo: 'org/model', revision: 'rev1', file: 'model.bin', size: WEIGHT.length, token: 'huggingface' }];
-  const fake = makeFake(manifest);
-  const calls = [];
-  const result = await ensureInstalled({ dataDir: tmp, manifest, runner: fake.runner, download: fakeDownload(calls), tokens: {}, ...DARWIN });
-
-  assert.equal(result.ok, false);
-  assert.equal(result.reason, 'needs-token');
-  assert.deepEqual(calls, []);
-  assert.deepEqual(fake.log, []);
-});
-
-test('a download refused with HTTP 403 fails with token-refused and never leaks the token', async (t) => {
-  const tmp = setup(t);
-  const manifest = fakeManifest();
-  manifest.weights = [{ repo: 'org/model', revision: 'rev1', file: 'model.bin', size: WEIGHT.length, token: 'huggingface' }];
-  const fake = makeFake(manifest);
-  const download = async (url, dest) => {
-    if (!url.startsWith('https://huggingface.co/')) return fake.download(url, dest);
-    const err = new Error('HTTP 403');
-    err.status = 403;
-    throw err;
-  };
-  const result = await ensureInstalled({ dataDir: tmp, manifest, runner: fake.runner, download, tokens: { huggingface: SECRET }, ...DARWIN });
-
-  assert.equal(result.ok, false);
-  assert.equal(result.reason, 'token-refused');
-  assert.equal(result.message.includes(SECRET), false);
-});
-
-test('the bearer token is sent to the download and never written to ready.json', async (t) => {
-  const tmp = setup(t);
-  const manifest = fakeManifest();
-  manifest.weights = [{ repo: 'org/model', revision: 'rev1', file: 'model.bin', size: WEIGHT.length, token: 'huggingface' }];
-  manifest.offline_env = { HF_HUB_OFFLINE: '1' };
-  const fake = makeFake(manifest);
-  const calls = [];
-  const result = await ensureInstalled({ dataDir: tmp, manifest, runner: fake.runner, download: fakeDownload(calls), tokens: { huggingface: SECRET }, ...DARWIN });
-
-  assert.equal(result.ok, true);
-  assert.deepEqual(calls[0].headers, { Authorization: `Bearer ${SECRET}` });
-  const text = fs.readFileSync(path.join(installDir(tmp, manifest), 'ready.json'), 'utf8');
-  assert.equal(text.includes(SECRET), false);
-  assert.deepEqual(result.ready.env, { HF_HUB_OFFLINE: '1' });
 });
 
 test('post_install runs the script with the venv python in the checkout', async (t) => {

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { selectRoute } from './route-select.mjs';
@@ -14,36 +15,61 @@ const FIXTURE = path.join(SKILL_DIR, 'providers', 'stub', 'fixture.stl');
 const readyOnly = (...ids) => (id) => ids.includes(id);
 const allReady = () => true;
 
-test('darwin-arm64 with 32 GB and trellis ready picks trellis', () => {
+// A fake route that comes first in the order (memory 24 GB, 15000 MB on disk), next to the real triposr.
+const FIRST = 'fakefirst';
+const FIRST_PROVIDER = `id: ${FIRST}
+name: "fake first route"
+manifest: ${FIRST}
+platforms: [darwin-arm64]
+order: 1
+min_memory_gb: 24
+input: rgba-png
+output: mesh
+licence: "test"
+disk_mb: 15000
+`;
+
+/** A temporary skill folder with the fake first route and a copy of the real triposr provider. */
+function makeFakeSkill(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'route-select-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, 'providers', FIRST), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'providers', FIRST, 'provider.yaml'), FIRST_PROVIDER);
+  fs.mkdirSync(path.join(dir, 'providers', 'triposr'), { recursive: true });
+  fs.copyFileSync(path.join(SKILL_DIR, 'providers', 'triposr', 'provider.yaml'), path.join(dir, 'providers', 'triposr', 'provider.yaml'));
+  return dir;
+}
+
+test('darwin-arm64 with 32 GB and the first route ready picks it', (t) => {
   const r = selectRoute({
-    skillDir: SKILL_DIR, platform: 'darwin', arch: 'arm64', memoryGb: 32,
-    isReady: readyOnly('trellis'),
+    skillDir: makeFakeSkill(t), platform: 'darwin', arch: 'arm64', memoryGb: 32,
+    isReady: readyOnly(FIRST),
   });
-  assert.equal(r.route, 'trellis');
+  assert.equal(r.route, FIRST);
   assert.equal(r.reason, 'ready');
 });
 
-test('darwin-arm64 with 16 GB skips trellis and picks triposr', () => {
+test('darwin-arm64 with 16 GB skips the first route and picks triposr', (t) => {
   const r = selectRoute({
-    skillDir: SKILL_DIR, platform: 'darwin', arch: 'arm64', memoryGb: 16,
+    skillDir: makeFakeSkill(t), platform: 'darwin', arch: 'arm64', memoryGb: 16,
     isReady: allReady,
   });
   assert.equal(r.route, 'triposr');
   assert.equal(r.reason, 'ready');
 });
 
-test('darwin-arm64 with 32 GB, trellis not ready and triposr ready picks triposr', () => {
+test('darwin-arm64 with 32 GB, first route not ready and triposr ready picks triposr', (t) => {
   const r = selectRoute({
-    skillDir: SKILL_DIR, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+    skillDir: makeFakeSkill(t), platform: 'darwin', arch: 'arm64', memoryGb: 32,
     isReady: readyOnly('triposr'),
   });
   assert.equal(r.route, 'triposr');
 });
 
-test('excluded trellis is skipped and triposr is picked', () => {
+test('excluded first route is skipped and triposr is picked', (t) => {
   const r = selectRoute({
-    skillDir: SKILL_DIR, platform: 'darwin', arch: 'arm64', memoryGb: 32,
-    isReady: allReady, exclude: ['trellis'],
+    skillDir: makeFakeSkill(t), platform: 'darwin', arch: 'arm64', memoryGb: 32,
+    isReady: allReady, exclude: [FIRST],
   });
   assert.equal(r.route, 'triposr');
 });
@@ -65,15 +91,15 @@ test('win32-arm64 has no automatic route: unsupported', () => {
   assert.equal(r.reason, 'unsupported');
 });
 
-test('nothing ready on darwin-arm64 with 32 GB: not-installed with the first candidate size', () => {
+test('nothing ready on darwin-arm64 with 32 GB: not-installed with the first candidate size', (t) => {
   const r = selectRoute({
-    skillDir: SKILL_DIR, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+    skillDir: makeFakeSkill(t), platform: 'darwin', arch: 'arm64', memoryGb: 32,
     isReady: () => false,
   });
   assert.equal(r.route, null);
   assert.equal(r.reason, 'not-installed');
   assert.equal(r.disk_mb, 15000);
-  assert.deepEqual(r.candidates, ['trellis', 'triposr']);
+  assert.deepEqual(r.candidates, [FIRST, 'triposr']);
 });
 
 test('stub is never chosen automatically', () => {
@@ -102,10 +128,10 @@ test('requested unknown route is unknown-route', () => {
   assert.equal(r.reason, 'unknown-route');
 });
 
-test('requested route that does not support the target is unsupported', () => {
+test('requested route that does not support the target is unsupported', (t) => {
   const r = selectRoute({
-    skillDir: SKILL_DIR, platform: 'linux', arch: 'x64', memoryGb: 32,
-    isReady: allReady, route: 'trellis',
+    skillDir: makeFakeSkill(t), platform: 'linux', arch: 'x64', memoryGb: 32,
+    isReady: allReady, route: FIRST,
   });
   assert.equal(r.route, null);
   assert.equal(r.reason, 'unsupported');
