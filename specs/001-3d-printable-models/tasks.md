@@ -8,7 +8,7 @@ description: "Tasks for 3D printable models from a sheet (L24)"
 
 **Tests**: These are required. Issue #11 asks for unit tests and testbench cases, and CLAUDE.md requires `node --test` on every touched script. Each test task comes before its implementation and must fail first.
 
-**Decisions**: all taken on 2026-12-09 (spec Clarifications). Routes: TRELLIS.2 on Apple Silicon Macs with 24 GB or more, TripoSR everywhere else and as the last fallback (research R1b). Hunyuan3D-2 is not used.
+**Decisions**: all taken on 2026-12-09 (spec Clarifications). Routes: TRELLIS.2 on Apple Silicon Macs with 24 GB or more, TripoSR everywhere else and as the last fallback (research R1b). **Removed (2026-12-10):** TRELLIS.2; TripoSR is the only real route. Hunyuan3D-2 is not used.
 
 **Execution**: every task is a Haiku executor brief, as CLAUDE.md requires. Tasks marked [P] write disjoint files. Paths are relative to the repo root. `SKILL` = `yllir/skills/library/miniatures`.
 
@@ -28,7 +28,7 @@ description: "Tasks for 3D printable models from a sheet (L24)"
 
 **Shared moves (plan U1)**
 
-- [X] T004 [P] Write tests for the shared installer that take the manifest as a parameter: the existing maps behaviour, plus `torch` per target, `weights[]` with sha256 check, gated weights that need a token (weights[].token, read from `.campaign/state/keys.json` and never logged), `unsupported[]`, `requirements.min_memory_gb` and `offline_env`, as in `data-model.md` Third-party manifest. File: `yllir/scripts/lib/third-party/install.test.mjs`.
+- [X] T004 [P] Write tests for the shared installer that take the manifest as a parameter: the existing maps behaviour, plus `torch` per target, `weights[]` with sha256 check, gated weights that need a token (weights[].token, read from `.campaign/state/keys.json` and never logged) — **removed 2026-12-10** (token part dropped), `unsupported[]`, `requirements.min_memory_gb` and `offline_env`, as in `data-model.md` Third-party manifest. File: `yllir/scripts/lib/third-party/install.test.mjs`.
 - [X] T005 Move `yllir/skills/library/images/scripts/maps/lib/install.mjs` to `yllir/scripts/lib/third-party/install.mjs`:
   - it takes the manifest path as a parameter;
   - it adds the torch, weights, unsupported and offline support (research R2);
@@ -97,26 +97,26 @@ description: "Tasks for 3D printable models from a sheet (L24)"
 - [X] T025 [US1] Add `--embed-if-missing` to `yllir/skills/library/images/scripts/image-place.mjs` and `lib/image-job.mjs` (research R6).
 - [X] T026 [P] [US1] Implement `SKILL/scripts/miniature-scale.mjs` per `contracts/scripts.md`, using `yllir/scripts/lib/statistics-tables.mjs` and the adapter loader.
 - [X] T027 [P] [US1] Write `yllir/modules/third-party/triposr.json` per `data-model.md` Third-party manifest. It holds the pinned TripoSR commit, the weights for `stabilityai/TripoSR` and `facebook/dino-vitb16` with revision and sha256, the torch index per target, `unsupported[]`, the licences and `offline_env`. Look up the real commit, revisions and sha256 values, and do not invent them.
-- [X] T028 [P] [US1] Write `yllir/modules/third-party/trellis-mac.json` per `data-model.md` Third-party manifest:
-  - the pinned `trellis-mac` port commit and the TRELLIS.2 upstream commit;
-  - the weights `microsoft/TRELLIS.2-4B` and the DINOv3 conditioner with `token: huggingface`, each with revision and sha256;
-  - `requirements.min_memory_gb: 24` and the single supported target `darwin-arm64`;
+- [X] T028 [P] [US1] Write `yllir/modules/third-party/trellis-mac.json` per `data-model.md` Third-party manifest — **removed 2026-12-10** (TRELLIS dropped):
+  - the pinned `trellis-mac` port commit and the TRELLIS.2 upstream commit; — **removed 2026-12-10** (TRELLIS dropped)
+  - the weights `microsoft/TRELLIS.2-4B` and the DINOv3 conditioner with `token: huggingface`, each with revision and sha256; — **removed 2026-12-10** (TRELLIS dropped)
+  - `requirements.min_memory_gb: 24` and the single supported target `darwin-arm64`; — **removed 2026-12-10** (TRELLIS dropped)
   - the licences;
   - `offline_env`.
 
-  The mesh packages (trimesh, manifold3d, fast-simplification) must be in this environment too. RMBG-2.0 is never listed or loaded: it is non-commercial, and the starting image already has its alpha. Look up the real commits, revisions and sha256 values, and do not invent them.
+  The mesh packages (trimesh, manifold3d, fast-simplification) must be in this environment too. RMBG-2.0 is never listed or loaded: it is non-commercial, and the starting image already has its alpha. Look up the real commits, revisions and sha256 values, and do not invent them. — **removed 2026-12-10** (TRELLIS dropped; the no-RMBG rule stays in plan.md)
 - [X] T029 [P] [US1] Write tests in `SKILL/scripts/lib/route-select.test.mjs` for the automatic order of research R1b:
-  - darwin-arm64 with 24 GB or more and TRELLIS.2 ready: `trellis`;
-  - less memory, another platform, or TRELLIS.2 not installed: `triposr`;
-  - `--exclude trellis` after a technical failure: `triposr`;
+  - darwin-arm64 with 24 GB or more and TRELLIS.2 ready: `trellis` — **removed 2026-12-10** (TRELLIS dropped);
+  - less memory, another platform, or TRELLIS.2 not installed: `triposr` — **removed 2026-12-10** (TRELLIS dropped; TripoSR is the only route);
+  - `--exclude trellis` after a technical failure: `triposr` — **removed 2026-12-10** (TRELLIS dropped);
   - `stub` only when named.
 
   Memory and platform are injected, never read from the test machine.
 - [X] T030 [US1] Implement `SKILL/scripts/lib/route-select.mjs` per T029, reading each `provider.yaml` and the ready markers of the installer.
-- [X] T031 [P] [US1] Write `SKILL/providers/trellis/provider.yaml` (order 1) and `SKILL/providers/triposr/provider.yaml` (order 2) with the fields of `data-model.md` Route declaration (id, name, manifest, platforms, order, input, output, licence, disk_mb). Also write `SKILL/providers/stub/provider.yaml`, which has no `order`, and `SKILL/providers/stub/scripts/stub.mjs`, which copies a fixture mesh committed as `SKILL/providers/stub/fixture.stl` (a 30 mm closed figure on a disc, generated by a script and committed).
+- [X] T031 [P] [US1] Write `SKILL/providers/trellis/provider.yaml` (order 1) and `SKILL/providers/triposr/provider.yaml` (order 2) with the fields of `data-model.md` Route declaration (id, name, manifest, platforms, order, input, output, licence, disk_mb) — **trellis part removed 2026-12-10**. Also write `SKILL/providers/stub/provider.yaml`, which has no `order`, and `SKILL/providers/stub/scripts/stub.mjs`, which copies a fixture mesh committed as `SKILL/providers/stub/fixture.stl` (a 30 mm closed figure on a disc, generated by a script and committed) — **the fixture was replaced 2026-12-10**: the stub builds its mesh from the input picture's silhouette.
 - [X] T032 [US1] Write the Python scripts:
   - `SKILL/providers/triposr/scripts/generate.py`: image to raw mesh; scikit-image marching cubes; offline;
-  - `SKILL/providers/trellis/scripts/generate.py`: the RGBA image to a raw geometry mesh through the pinned port; no background removal; offline;
+  - `SKILL/providers/trellis/scripts/generate.py`: the RGBA image to a raw geometry mesh through the pinned port; no background removal; offline; — **removed 2026-12-10** (TRELLIS dropped);
   - `SKILL/scripts/py/prepare.py`, shared by both routes: repair, cleanup, decimation to the budget, scale to `height_mm`, and base union with manifold3d (research R8–R10);
   - `SKILL/scripts/py/preview.py`, shared: a 2×2 numpy rasterizer (research R12).
 
@@ -161,12 +161,12 @@ description: "Tasks for 3D printable models from a sheet (L24)"
 
 **Independent test**: quickstart §2 cases 4 and 5.
 
-- [X] T041 [P] [US3] Write tests in `SKILL/scripts/miniature-setup.test.mjs`: `--check-only` reports `not-installed` with `disk_mb`; an unsupported target or too little memory reports `unavailable reason: unsupported`; a network failure reports `reason: network`; a gated weight with no token reports `reason: needs-token`, and with a rejected token `reason: token-refused`. All use a fake runner and downloader.
+- [X] T041 [P] [US3] Write tests in `SKILL/scripts/miniature-setup.test.mjs`: `--check-only` reports `not-installed` with `disk_mb`; an unsupported target or too little memory reports `unavailable reason: unsupported`; a network failure reports `reason: network`; a gated weight with no token reports `reason: needs-token`, and with a rejected token `reason: token-refused` — **the token cases are removed 2026-12-10**. All use a fake runner and downloader.
 - [X] T042 [US3] Make `SKILL/scripts/miniature-setup.mjs` cover every case of T041.
 - [X] T043 [US3] Extend `SKILL/SKILL.md` and the lexicon in `yllir/skills/core/yllir/`:
   - consent before the install, with the size on disk;
   - a plain sentence for unsupported platforms and for network failure, with no commands;
-  - for `needs-token`: guide the master in plain words to create a free Hugging Face account, accept the DINOv3 licence on its page, and paste a read token; store it as `huggingface` in `.campaign/state/keys.json`, never repeat it, never save it in history; if the master declines, fall back to TripoSR;
+  - for `needs-token`: guide the master in plain words to create a free Hugging Face account, accept the DINOv3 licence on its page, and paste a read token; store it as `huggingface` in `.campaign/state/keys.json`, never repeat it, never save it in history; if the master declines, fall back to TripoSR; — **removed 2026-12-10** (TRELLIS dropped, no token flow);
   - on a no or on a failure, stop with the image already saved.
 
 - [X] T044 [US3] Write the first-use case in `SKILL/scripts/miniature-run.test.mjs`: with no route installed, `miniature-run.mjs` returns `result: unavailable` with `reason: not-installed` and `disk_mb`, so the skill can ask consent and then run `miniature-setup.mjs`. Implement it in `SKILL/scripts/miniature-run.mjs`.
@@ -200,7 +200,7 @@ description: "Tasks for 3D printable models from a sheet (L24)"
 
   The answer keys go outside the folder the agent can read, following existing cases in `testbench/cases/`. The cases use `--route stub`.
 - [ ] T049 Run the unit tests (quickstart §1) and the miniature agent cases (quickstart §2) several times. Record the pass rates with the model and the instruction hash under `testbench/results/`.
-- [ ] T050 Run the real-route smoke test (quickstart §3): TRELLIS.2 on an Apple Silicon Mac with 24 GB or more, TripoSR on the same Mac with `--exclude trellis`, and TripoSR on Linux or Windows x64 if available. Record the time, STL size, check outcome and the offline run on issue #11.
+- [ ] T050 TripoSR smoke test on the author's Mac (and Linux or Windows x64 if available), per quickstart §3: record the time, STL size, check outcome and the offline run on issue #11.
 - [ ] T051 Bump the minor version in `yllir/.claude-plugin/plugin.json` (read it from HEAD at commit time). Write `yllir/news/<version>.md` in the existing format, in plain words for the master. Make one commit with this task's files only, with `Fixes #11` only if every acceptance criterion of the issue is met.
 
 ---
@@ -226,6 +226,6 @@ Inside Phase 2, these can start together:
 
 ## Implementation strategy
 
-1. **MVP**: Phases 1–3 with the stub route and both real routes (TRELLIS.2 on big Apple Silicon Macs, TripoSR elsewhere). If the TRELLIS.2 port blocks, ship with TripoSR first: the route order makes TRELLIS.2 an addition, not a prerequisite.
+1. **MVP**: Phases 1–3 with the stub route and TripoSR. **Removed (2026-12-10):** TRELLIS.2 (it cannot be tested on the available hardware), so TripoSR is the only real route.
 2. Add US2, the image gate, before giving it to any master, because both P1 stories form the minimum release.
 3. Then US3 and US4. Then the testbench pass rates and the smoke test. Then the release commit.

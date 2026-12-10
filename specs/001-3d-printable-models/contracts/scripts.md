@@ -22,19 +22,20 @@ Deterministic measurement (research R4). It does not need the 3D route.
 ## `SKILL/scripts/miniature-setup.mjs . --route <id> [--data-dir "<data>"] [--check-only]`
 Installs the route through the shared third-party installer.
 - `--check-only` reports without installing.
-- **Token.** The Hugging Face token comes from `HF_TOKEN` or the `huggingface` entry of `.campaign/state/keys.json`; it is never printed.
+- **Token.** **Removed (2026-12-10):** no token. The Hugging Face token of TRELLIS.2 went with it.
 - **Output:**
   - `result: ok|unavailable|not-installed`;
-  - `reason: unsupported|network|hash|disk|failed|needs-token|token-refused`;
+  - `reason: unsupported|network|hash|disk|failed` (**removed 2026-12-10:** `needs-token|token-refused`);
   - `disk_mb: <n>`, `route: <id>`.
 - **Consent.** The skill asks consent (with `disk_mb`) before calling it without `--check-only`.
 
 ## `SKILL/scripts/miniature-run.mjs . --document "<sheet>" --image "<png>" --data-dir "<data>" [--route <id>]`
 Runs the route, mesh preparation and preview. It is the only way Python runs.
-- **Route.** Without `--route` it asks `lib/route-select.mjs`: `trellis` on darwin-arm64 with 24 GB or more when installed, otherwise `triposr`. `--exclude <ids>` after a technical failure moves to the next route. `stub` is only reachable with `--route stub`. With no route ready it returns `result: unavailable` and `reason: not-installed` with `disk_mb`.
+- **Route.** Without `--route` it asks `lib/route-select.mjs`, which returns `triposr` when it is installed on a supported target. **Removed (2026-12-10):** the `trellis` choice on darwin-arm64 with 24 GB or more. `--exclude <ids>` after a technical failure moves to the next route; with TripoSR as the only real route there is none. `stub` is only reachable with `--route stub` or `YLLIR_MINIATURE_ROUTE=stub` (testbench only). With no route ready it returns `result: unavailable` and `reason: not-installed` with `disk_mb`.
+- **Front axis.** Each route's generate step reports `front_axis` in its JSON report (TripoSR faces +x, measured). `prepare.py` takes `--front-axis=<axis>` and turns the model to face -y, the preview front.
 - **Output:** `result: ok|unavailable|failed`, `job: <id>`, `folder: <job dir>`, `route: <id>`, `fallback_from: <id>` (only after a fallback), `prepared: <stl>`, `preview: <png>`, `prepare: <json>`, `base_merge: ok|failed`. With `reason: not-installed` it also prints `disk_mb` and `candidates: <ids>` (in order, comma-separated).
 - **Job id.** `job-<YYYYMMDD-HHMMSS>-<4 hex>`: neutral, so no document name reaches Python.
-- **Stub.** The stub route copies its fixture as the prepared model and writes a placeholder preview, without Python.
+- **Stub.** The stub route builds its mesh from the silhouette of the input picture (extruded voxels, one closed part, 30 mm tall) and uses the input picture as its preview, without Python. It no longer copies a fixed cylinder. Testbench only: its extruded silhouette is never a real model.
 - **Budget.** `budget_triangles` = ⌊(target × 10⁶ − 84) / 50⌋, 399,998 for 20 MB, the same MB unit as the check.
 - **Python input.** The Python step receives only the image path, the scale, the print parameters and the triangle budget, never any text from the campaign (FR-025).
 

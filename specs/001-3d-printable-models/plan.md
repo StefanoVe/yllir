@@ -11,10 +11,10 @@ A new optional library skill, **miniatures**, turns a character or creature shee
 **Step 1: the starting image.** It goes through the existing images skill, with a new `miniature` operation that makes a monochrome, transparent image in a print-friendly pose, built from the public part of the sheet. A Node script measures it. When the sheet has no artwork yet, the image is also embedded as its artwork.
 
 **Step 2: the model.** It runs locally, on two routes chosen automatically (research R1b):
-- **TRELLIS.2-4B** (MIT) through the pinned `trellis-mac` port, on Apple Silicon Macs with 24 GB or more. Its DINOv3 conditioner is a gated download: the master creates a free Hugging Face account once and gives a token, stored like other keys.
-- **TripoSR** (MIT) everywhere else (Mac, Windows, Linux, processor only), and as the last fallback after a technical failure.
+- **Removed (2026-12-10):** **TRELLIS.2-4B** through the `trellis-mac` port, and its Hugging Face account and token. It cannot be tested on the available hardware.
+- **TripoSR** (MIT), the only real route, on every OS: Mac (Apple Silicon or Intel), Windows and Linux, on the processor or Apple Silicon. Its generate step reports `front_axis` (+x, measured).
 - **Installation.** Each route is installed without a terminal by the existing pinned `uv` installer pattern, which moves to a shared library.
-- **Mesh preparation.** A Python step running only through a runner script repairs the mesh, removes internal shells, decimates it to a size limit, scales it from a new adapter field, fuses a flat base and renders a preview.
+- **Mesh preparation.** A Python step running only through a runner script repairs the mesh, removes internal shells, decimates it to a size limit, scales it from a new adapter field, turns the model to face -y (the preview front, from the route's `front_axis`), fuses a flat base and renders a preview.
 - **The gate.** A separate Node check reads the final STL and is the printability gate.
 - **Placement.** The files go into `3d/` next to the sheet and are saved through the engine.
 
@@ -31,7 +31,7 @@ Hunyuan3D-2, the best route in the author's proto-process, is not used: its lice
 
 - Existing: the images skill (jobs, consent, placement), `scripts/engine.mjs` (check and commit), `scripts/lib/statistics-tables.mjs`, the adapters, and the third-party installer (`uv` pinned).
 - Python side:
-  - TRELLIS.2 through `trellis-mac` (pinned commits, MIT), Apple Silicon only;
+  - **Removed (2026-12-10):** TRELLIS.2 through `trellis-mac`;
   - TripoSR, pinned commit, MIT;
   - torch (CPU wheel on Linux and Windows);
   - scikit-image for marching cubes;
@@ -40,7 +40,7 @@ Hunyuan3D-2, the best route in the author's proto-process, is not used: its lice
   - fast-simplification (MIT);
   - numpy;
   - Pillow.
-- Weights, pinned by revision and sha256: `microsoft/TRELLIS.2-4B` (MIT) with the DINOv3 conditioner (DINOv3 License, worldwide, gated); `stabilityai/TripoSR` (MIT) with `facebook/dino-vitb16` (Apache-2.0). RMBG background removers are never loaded (non-commercial; the image already has its alpha).
+- Weights, pinned by revision and sha256: `stabilityai/TripoSR` (MIT) with `facebook/dino-vitb16` (Apache-2.0). **Removed (2026-12-10):** `microsoft/TRELLIS.2-4B` and its DINOv3 conditioner. No RMBG background remover is loaded (non-commercial; the image already has its alpha).
 
 **Storage**: files in the campaign git repo (`img/`, `3d/`). The job folders live in `.campaign/state/miniatures/` and are not in the history. The tools live in the plugin data folder.
 
@@ -82,7 +82,7 @@ Hunyuan3D-2, the best route in the author's proto-process, is not used: its lice
 | Campaigns are git repos; changes go through the engine | ✅ | Placement goes through `engine.mjs check/commit --sources`. Intermediates stay out of the history. There is a size limit. |
 | Single source of truth, YAGNI | ✅ | One image path (the images skill). One route in v1. One generic FDM profile in the module, no master settings. |
 | Language split | ✅ | Code and instructions are in English. Messages go through the lexicon in the campaign language. |
-| Design from scratch | ✅ | The proto-process informs the rules (R5, R9), but its code is not copied. The TRELLIS.2 port and TripoSR run as pinned third-party tools, like agent-sprite-forge. |
+| Design from scratch | ✅ | The proto-process informs the rules (R5, R9), but its code is not copied. **Removed (2026-12-10):** the TRELLIS.2 port. TripoSR runs as a pinned third-party tool, like agent-sprite-forge. |
 | Testbench: synthetic, key outside, pass rates | ✅ | R15 |
 | Executors: Haiku, disjoint files | ✅ | See the work units below. |
 
@@ -90,7 +90,7 @@ Hunyuan3D-2, the best route in the author's proto-process, is not used: its lice
 
 **Author decisions** (2026-12-09): Q4 one view, Q5 STL only, Q6 generic FDM profile, Q7 always available with install on first use, 20 MB warning / 40 MB error, D&D size table confirmed.
 
-Routes (author, 2026-12-09): TRELLIS.2 on Apple Silicon with 24 GB or more, TripoSR everywhere else and as last fallback; the Hugging Face account for DINOv3 is accepted. Nothing is open before `/speckit-implement`.
+Routes (author, 2026-12-09): TRELLIS.2 on Apple Silicon with 24 GB or more, TripoSR everywhere else and as last fallback; the Hugging Face account for DINOv3 was accepted. **Removed (2026-12-10):** TRELLIS.2 and the Hugging Face account; TripoSR is the only real route, and the `stub` route is for the testbench only. Nothing is open before `/speckit-implement`.
 
 ## Project Structure
 
@@ -124,9 +124,9 @@ yllir/
 │   │   ├── py/ (prepare.py, preview.py — shared by the routes)
 │   │   └── lib/ (stl.mjs, mesh-check.mjs, bvh.mjs, alpha.mjs, route-select.mjs, defaults.mjs …)
 │   └── providers/
-│       ├── trellis/provider.yaml, scripts/generate.py
+│       ├── trellis/provider.yaml, scripts/generate.py   # Removed 2026-12-10 (TRELLIS.2)
 │       ├── triposr/provider.yaml, scripts/generate.py
-│       └── stub/provider.yaml, scripts/stub.mjs, fixture mesh
+│       └── stub/provider.yaml, scripts/stub.mjs         # silhouette mesh from the input picture, testbench only
 ├── skills/library/images/                # CHANGED: operation miniature, --embed-if-missing
 ├── skills/library/atlas/scripts/lib/image.mjs  # CHANGED: re-export decodePng
 ├── skills/library/continuity-keeper/SKILL.md   # CHANGED: carry 3d/ with the subject
@@ -134,7 +134,7 @@ yllir/
 ├── scripts/lib/third-party/install.mjs   # MOVED from images/scripts/maps/lib/install.mjs
 ├── scripts/lib/png.mjs                   # + decodePng
 ├── scripts/lib/adapter.mjs, subjects.mjs   # CHANGED
-├── modules/third-party/trellis-mac.json  # NEW manifest
+├── modules/third-party/trellis-mac.json  # Removed 2026-12-10 (TRELLIS.2)
 ├── modules/third-party/triposr.json      # NEW manifest
 ├── modules/systems/dnd-2024/adapter.yaml # + miniature_scale (+ optional size row)
 ├── .claude-plugin/plugin.json            # minor bump
@@ -156,7 +156,7 @@ testbench/cases/miniatures/               # NEW agent cases; keys outside the re
 | U5 Printability check | `miniatures/scripts/miniature-check.mjs`, `lib/stl.mjs`, `lib/mesh-check.mjs`, `lib/bvh.mjs` (+ tests) | — |
 | U6 Scale | `miniatures/scripts/miniature-scale.mjs` (+ test) | U2 |
 | U7 Images changes | `images/scripts/image-prompt.mjs`, `image-select.mjs`, `image-place.mjs`, `lib/image-job.mjs` (+ tests); `images/SKILL.md` miniature note | — |
-| U8 Routes + runner | `modules/third-party/trellis-mac.json`, `triposr.json`; `providers/trellis/*`, `providers/triposr/*`, `providers/stub/*`; `scripts/lib/route-select.mjs`; `scripts/py/prepare.py`, `preview.py`; `miniature-setup.mjs`, `miniature-run.mjs` (+ tests) | U1 |
+| U8 Routes + runner | `modules/third-party/triposr.json`; `providers/triposr/*`, `providers/stub/*`; `trellis-mac.json` and `providers/trellis/*` **removed 2026-12-10**; `scripts/lib/route-select.mjs`; `scripts/py/prepare.py`, `preview.py`; `miniature-setup.mjs`, `miniature-run.mjs` (+ tests) | U1 |
 | U9 Placement | `miniature-place.mjs` (+ test) | U5 |
 | U10 Skill + entry | `miniatures/SKILL.md`, `defaults.yaml`; entry route and lexicon in `skills/core/yllir/`; continuity-keeper note | U4–U9 |
 | U11 Testbench | `testbench/cases/miniatures/*`, keys outside | U10 |

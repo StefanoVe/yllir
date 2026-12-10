@@ -19,6 +19,8 @@ Phase 0 of [plan.md](plan.md). Each entry: Decision, Rationale, Alternatives con
 
 ### R1b — Evaluation of permissive routes (2026-12-09, author chose option B)
 
+**Superseded 2026-12-10:** the author removed TRELLIS.2 because it cannot be tested here (the development Mac has 16 GB); TripoSR is the only route.
+
 The author asked for Hunyuan3D-2 as the main route. Its licence does not apply in the EU, so the author chose to evaluate permissive alternatives with better detail first, keeping TripoSR as the last fallback.
 
 | Candidate | Licence (code / weights) | Dependencies with their own terms | Hardware | Verdict |

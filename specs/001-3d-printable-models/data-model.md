@@ -49,7 +49,7 @@ When an adapter has no `miniature_scale`, the core fallback is 32 mm on a 25 mm 
 
 | Field | Meaning |
 |-------|---------|
-| `id` | slug (`trellis`, `triposr`, `stub`) |
+| `id` | slug (`triposr`, `stub`; `trellis` removed 2026-12-10) |
 | `name` | plain name for the consent sentence |
 | `manifest` | third-party manifest file under `modules/third-party/` (none for `stub`) |
 | `platforms` | supported `<os>-<arch>` targets |
@@ -59,16 +59,16 @@ When an adapter has no `miniature_scale`, the core fallback is 32 mm on a 25 mm 
 | `licence` | per component, as in the manifest |
 | `disk_mb` | approximate install size, given to the master before consent |
 
-## Third-party manifest (`modules/third-party/triposr.json`, `trellis-mac.json`)
+## Third-party manifest (`modules/third-party/triposr.json`; `trellis-mac.json` removed 2026-12-10)
 
 Each route has its own manifest and its own environment. It extends the maps manifest shape with:
 - `torch` per target: an index URL or the default;
-- `weights[]`: `{ repo, revision, file, sha256, licence, token? }`. `token: huggingface` marks a gated download (the DINOv3 conditioner); the token is read from `.campaign/state/keys.json` at install time and never written anywhere else;
+- `weights[]`: `{ repo, revision, file, sha256, licence }`. **Removed (2026-12-10):** the `token?` field and `token: huggingface`; no route needs a token;
 - `unsupported[]`;
-- `requirements`: `{ min_memory_gb? }` (24 for `trellis-mac.json`, whose only target is `darwin-arm64`);
+- `requirements`: `{ min_memory_gb? }`, when a route needs memory. **Removed (2026-12-10):** the 24 GB value of `trellis-mac.json`;
 - `offline_env`.
 
-Both environments include the mesh packages used by the shared `scripts/py/prepare.py` and `preview.py`. No manifest lists an RMBG background remover.
+The environment includes the mesh packages used by the shared `scripts/py/prepare.py` and `preview.py`. No manifest lists an RMBG background remover.
 
 The ready marker lives in the plugin data folder, as for maps.
 
@@ -77,8 +77,8 @@ The ready marker lives in the plugin data folder, as for maps.
 | File | Content |
 |------|---------|
 | `job.json` | document, starting image path, route, scale (`size`, `height_mm`, `base_mm`, `source`), print parameters, budget triangles |
-| `raw.*` | the route's output mesh |
-| `prepared.stl` | after repair, cleanup, decimation, scale and base union |
+| `raw.*` | the route's output mesh; the generate step reports `front_axis` (TripoSR faces +x, measured) |
+| `prepared.stl` | after repair, cleanup, decimation, turn to face -y (`--front-axis=<front_axis>`), scale and base union |
 | `prepare.json` | repairs and removals, triangle counts, `base_merge` outcome |
 | `preview.png` | 2×2 views |
 | `check.json` | printability report (see below) |
@@ -119,7 +119,7 @@ A new model for the same subject gets a numbered slug (`<slug>-2`). Nothing is o
 ```yaml
 document: "<sheet path>"
 starting_image: "img/<slug>-miniature.png"
-route: { id: trellis, code_commit: "<sha>", weights_revision: "<sha>", fallback_from: null }
+route: { id: triposr, code_commit: "<sha>", weights_revision: "<sha>", fallback_from: null }
 settings: { resolution: 256, seed: 42 }
 scale: { size: medium, height_mm: 32, base_mm: 25, source: adapter }
 date: "<ISO>"

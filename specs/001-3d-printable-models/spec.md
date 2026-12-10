@@ -13,7 +13,7 @@ Prior art to refine and adapt: the author's proto-process from a real campaign (
 
 ### Session 2026-12-09
 
-- Q: Which tool route is acceptable for step 2? → A: B — a lighter route that runs without an NVIDIA graphics card, Mac included; GPU-only tools (e.g. TRELLIS) are not the required route.
+- Q: Which tool route is acceptable for step 2? → A: B — a lighter route that runs without an NVIDIA graphics card, Mac included; GPU-only tools are not the required route.
 - Q: Which model shape? → A: C — a full figure in the round.
 - Q: One piece or separate base? → A: A — one piece, base included.
 - Follow-up (from the proto-process): one near-frontal three-quarter image is enough for a full figure; the tool infers the volume and the back is declared as inferred (issue Q4).
@@ -26,7 +26,16 @@ Prior art to refine and adapt: the author's proto-process from a real campaign (
 - Q7 activation → always available, no switch; the tools install themselves on first use, with consent.
 - Size limit → warning above 20 MB, error above 40 MB.
 - D&D 2024 size table (research R7) → confirmed.
-- Hunyuan3D-2 → not used: its licence does not apply in the EU (research R1). After evaluating permissive routes (option B, research R1b), the author chose TRELLIS.2 on Apple Silicon Macs with 24 GB or more, and TripoSR everywhere else and as last fallback. The master creating a free Hugging Face account for the gated DINOv3 conditioner is accepted.
+- Hunyuan3D-2 → not used: its licence does not apply in the EU (research R1). After evaluating permissive routes (option B, research R1b), the author chose TRELLIS.2 on Apple Silicon Macs with 24 GB or more, and TripoSR everywhere else and as last fallback. The master creating a free Hugging Face account for the gated DINOv3 conditioner was accepted. **Removed (2026-12-10):** the TRELLIS.2 route and its Hugging Face account; TripoSR is the only route (see Session 2026-12-10).
+
+### Session 2026-12-10
+
+- Q: Keep TRELLIS.2 as a route? → A: removed. It cannot be tested on the available hardware (the development Mac has 16 GB). TripoSR (MIT, every OS) is the only real 3D route. The `stub` test route stays, for the testbench only, forced with `YLLIR_MINIATURE_ROUTE=stub`.
+- **Removed (2026-12-10):** the Hugging Face account, the token stored under `huggingface` in `.campaign/state/keys.json`, the gated DINOv3 licence, the `needs-token` and `token-refused` setup reasons, the token guidance and the token support of the shared installer. No route needs a token.
+- The route's generate step reports `front_axis`. TripoSR faces +x (measured). The preparation step turns the model to face -y, the preview front, with `--front-axis=<axis>`.
+- The stub route builds its mesh from the silhouette of the input picture (extruded voxels, one closed part, 30 mm tall) and uses the input picture as its preview. It no longer copies a fixed cylinder.
+- The difficult-pose testbench case checks D1 and D2 only. **Removed (2026-12-10):** D3 (an STL exists): the fake picture cannot be a harpy, so the agent rightly refuses it.
+- Hunyuan3D-2 stays excluded.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -124,9 +133,9 @@ Every model is checked independently of the tool that made it. Simple defects ar
 
 **Step 2 – Model (decided: STL from local, downloadable tools on the master's system)**
 
-- **FR-010**: The model MUST be produced from the accepted starting image by a tool installed on the master's computer, with no mandatory online service. At least one supported route MUST work without an NVIDIA graphics card, on Mac, Windows and Linux; routes tied to specific hardware (an NVIDIA card, Apple Silicon) MAY be added as preferred routes when present. Which tools and in which order is decided at implementation, recorded with the reason.
+- **FR-010**: The model MUST be produced from the accepted starting image by a tool installed on the master's computer, with no mandatory online service. At least one supported route MUST work without an NVIDIA graphics card, on Mac, Windows and Linux; routes tied to specific hardware (an NVIDIA card, Apple Silicon) MAY be added as preferred routes when present. Which tools and in which order is decided at implementation, recorded with the reason. Decided 2026-12-10: TripoSR is the only real route (see Session 2026-12-10).
 - **FR-011**: Each model-making tool MUST be declared like an image provider: what it can do, how to verify it is present; the choice order and fallback belong to the framework, not the master.
-- **FR-012**: The model MUST be a full figure in the round, produced by a tool that infers the volume from the single starting image. An extruded outline or relief MUST NOT be presented as a full figure. The back is inferred and MUST be declared as such to the master.
+- **FR-012**: The model MUST be a full figure in the round, produced by a tool that infers the volume from the single starting image. An extruded outline or relief MUST NOT be presented as a full figure. The back is inferred and MUST be declared as such to the master. Each route's generate step reports `front_axis`; the preparation step turns the model to face the preview front.
 - **FR-013**: The model MUST be one piece with an integrated flat base, joined to the figure so that the result is a single printable body.
 - **FR-014**: The model MUST be in millimetres; scale and base diameter MUST come from the game-system adapter according to the creature's size, not from fixed values. Adapters do not hold this data yet: it is a new adapter field (size → figure height and base diameter). When a size is missing, a working height is used and declared to the master.
 - **FR-015**: The output format MUST be STL, readable by the most common slicers.
@@ -184,8 +193,8 @@ Every model is checked independently of the tool that made it. Simple defects ar
 ## Assumptions
 
 - Issue #11 open questions: all answered by the author on 2026-12-09 (Clarifications).
-- Candidate tools seen in the proto-process (candidates, not decisions): Hunyuan3D-2 through a local runtime for Apple Silicon (best results, about 6–10 minutes per model, Mac only); TripoSR (lighter, runs on processor or Apple Silicon, lower detail); TRELLIS.2 through an online demo failed on quota. Before adopting any, verify its licence, including any territory restriction (Hunyuan3D-2's community licence must be checked for exclusions such as the EU).
-- Install without a terminal: solved by reusing the framework's pinned third-party installer (research R2); the only manual step is the Hugging Face account for the TRELLIS.2 route, guided in plain words.
+- Candidate tools seen in the proto-process (candidates, not decisions): Hunyuan3D-2 through a local runtime for Apple Silicon (best results, about 6–10 minutes per model, Mac only); TripoSR (lighter, runs on processor or Apple Silicon, lower detail); TRELLIS.2 through an online demo failed on quota (TRELLIS.2 later removed, 2026-12-10). Before adopting any, verify its licence, including any territory restriction (Hunyuan3D-2's community licence must be checked for exclusions such as the EU).
+- Install without a terminal: solved by reusing the framework's pinned third-party installer (research R2); the only manual step was the Hugging Face account for the TRELLIS.2 route. **Removed (2026-12-10):** that step with TRELLIS.2; the install has no manual step now.
 - What the proto-process did that this spec deliberately changes: coloured images (now monochrome), sources beyond the sheet such as plot and linked pages (now the public part of the sheet only), files in a separate export folder (now `3d/` next to the sheet), fixed 100 mm working height and no base (now adapter scale and an integrated base).
 - Items, places and other sheet kinds are out of scope for this version.
 - The model-making step needs no mandatory network service; a wrapped external service is only in scope if the author chooses it for FR-010.
