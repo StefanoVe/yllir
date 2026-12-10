@@ -10,7 +10,7 @@ A [Claude Code](https://claude.com/claude-code) plugin for game masters who want
 
 [Install](#install) · [Your first campaign](#your-first-campaign) · [What you can ask](#what-you-can-ask) · [Your files](#your-campaign-folder) · [Privacy](#privacy-and-what-leaves-your-computer) · [FAQ](#faq)
 
-![status](https://img.shields.io/badge/status-early%20development-orange) ![license](https://img.shields.io/badge/license-MIT-blue) ![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey)
+![status](https://img.shields.io/badge/status-early%20development-orange) ![license](https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue) ![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey)
 
 </div>
 
@@ -181,4 +181,4 @@ docs/            design spec and the author's decisions (Italian)
 
 ## License
 
-[MIT](LICENSE) © Stefano Vecchietti. Third-party components, like [agent-sprite-forge](https://github.com/0x0funky/agent-sprite-forge) for battle maps, keep their own licenses. They are downloaded only when first used.
+[PolyForm Noncommercial 1.0.0](LICENSE) © Stefano Vecchietti: free for personal, noncommercial use only. Any commercial use needs a separate agreement with the author. Third-party components, like [agent-sprite-forge](https://github.com/0x0funky/agent-sprite-forge) for battle maps, keep their own licenses. They are downloaded only when first used.
