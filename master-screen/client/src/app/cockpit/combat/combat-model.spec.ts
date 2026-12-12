@@ -36,22 +36,34 @@ describe('turnChoices', () => {
     ...(actors === undefined ? {} : { actors }),
   });
 
+  /** The same fight before anyone has rolled initiative. */
+  const unrolled = (combat: Combat): Combat => ({
+    ...combat,
+    participants: combat.participants.map((p) => ({ ...p, initiative: null })),
+  });
+
   it('offers no choice under the initiative order, whatever the actors say', () => {
     expect(turnChoices('initiative', fight(['a', 'c']))).toEqual([]);
   });
 
-  it('offers the actors of the alternating-sides model, in initiative order', () => {
-    // Cora (initiative 12) comes before Anna (9), whatever the order of the actors list.
-    expect(turnChoices('alternating-sides', fight(['a', 'c'])).map((p) => p.id)).toEqual(['c', 'a']);
+  it('offers the actors of the alternating-sides model when nobody has an initiative, in participant order', () => {
+    // With no initiative to sort by, ties keep their order: Anna before Cora, whatever the actors list says.
+    expect(turnChoices('alternating-sides', unrolled(fight(['c', 'a']))).map((p) => p.id)).toEqual(['a', 'c']);
+  });
+
+  it('offers no choice once one participant has an initiative, because initiative already orders the fight', () => {
+    const combat = unrolled(fight(['a', 'c']));
+    combat.participants = combat.participants.map((p, i) => ({ ...p, initiative: i === 0 ? 7 : null }));
+    expect(turnChoices('alternating-sides', combat)).toEqual([]);
   });
 
   it('offers nothing when there are no actors, or an empty list', () => {
-    expect(turnChoices('alternating-sides', fight())).toEqual([]);
-    expect(turnChoices('alternating-sides', fight([]))).toEqual([]);
+    expect(turnChoices('alternating-sides', unrolled(fight()))).toEqual([]);
+    expect(turnChoices('alternating-sides', unrolled(fight([])))).toEqual([]);
   });
 
   it('ignores actor ids that are not participants', () => {
-    expect(turnChoices('alternating-sides', fight(['ghost', 'b', 'zed'])).map((p) => p.id)).toEqual(['b']);
+    expect(turnChoices('alternating-sides', unrolled(fight(['ghost', 'b', 'zed']))).map((p) => p.id)).toEqual(['b']);
   });
 
   it('offers nothing without a combat', () => {

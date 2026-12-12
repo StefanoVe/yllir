@@ -116,14 +116,16 @@ export function byInitiative<T extends { initiative: number | null }>(
 }
 
 /**
- * Combatants the master may choose to act next: only under the alternating-sides model, and only the
- * ones the game system lists as actors, in initiative order. Empty under the initiative order.
+ * Combatants the master may choose to act next: only under the alternating-sides model, only the ones
+ * the game system lists as actors, in initiative order, and only while nobody has an initiative yet.
+ * Once one participant has an initiative, the initiative already orders the fight and there is no choice.
  */
 export function turnChoices(
   turnOrder: CombatRules["turnOrder"],
   combat: Combat | null,
 ): Combatant[] {
   if (turnOrder !== "alternating-sides" || !combat?.actors?.length) return [];
+  if (combat.participants.some((p) => p.initiative !== null && p.initiative !== undefined)) return [];
   const actors = new Set(combat.actors);
   return byInitiative(combat.participants).filter((p) => actors.has(p.id));
 }

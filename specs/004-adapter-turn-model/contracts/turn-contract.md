@@ -15,7 +15,7 @@ Adds `turnOrder` (`initiative` default, or `alternating-sides`). With no adapter
 
 ## UI
 - initiative: one "Next turn" button, sends `activeId: null`.
-- alternating-sides: "Next turn" plus a choice among `actors`; before the first turn the choice sets the starting side.
+- alternating-sides: "Next turn", plus a choice among `actors` only when no combatant has an initiative; before the first turn the choice sets the starting side.
 - round 0: "not started" instead of "Round 0", master screen and projector.
 
 ## Assistant tool `combat_turn`

@@ -103,7 +103,7 @@ When the master asks the combat chat assistant to advance the turn, it advances 
 - **FR-003**: One press of "next turn" MUST cause exactly one step of the game system's own turn logic, never more.
 - **FR-004**: The round shown on the master screen and on the projector MUST always be the round held by the fight state, never computed by the screen.
 - **FR-005**: In a fixed-order model the screen MUST offer only "next turn" and MUST NOT send a chosen creature.
-- **FR-006**: In an alternating-sides model the master MUST be able to choose who acts among the combatants the system allows, and the choice MUST be sent as a single step.
+- **FR-006**: In an alternating-sides model, when the fight has no initiative, the master MUST be able to choose who acts among the combatants the system allows, and the choice MUST be sent as a single step. When any combatant has an initiative, the order decides and no choice is offered (author decision 2026-12-12).
 - **FR-007**: When the system refuses a choice (wrong side, no turns left), the screen MUST show the reason in plain words.
 - **FR-008**: A fight that has not had its first turn MUST show a "not started" state instead of "Round 0"; the first turn MUST begin only when the master presses "next" or, in an alternating-sides system, chooses the starting side.
 - **FR-009**: A campaign with no game system MUST offer only "next turn" (the rules answer `initiative`). No fallback order is built: without a game system the combat tracker does not run (author decision 2026-12-12, issue #151 comment).

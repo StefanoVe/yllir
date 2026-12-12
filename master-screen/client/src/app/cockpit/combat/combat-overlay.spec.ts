@@ -471,6 +471,11 @@ describe('Combat overlay', () => {
 
   describe('choosing who acts', () => {
     const ALTERNATING: CombatRules = { ...RULES, turnOrder: 'alternating-sides' };
+    // The same fight before anyone has rolled initiative: the only case where the choice is shown.
+    const UNROLLED: Combat = {
+      ...COMBAT,
+      participants: COMBAT.participants.map((p) => ({ ...p, initiative: null })),
+    };
 
     /** Opens the overlay on the fight with these rules and actors, and waits for it to settle. */
     async function openFight(rules: CombatRules, combat: Combat, options: { refuse?: boolean } = {}) {
@@ -496,8 +501,15 @@ describe('Combat overlay', () => {
       expect(root.querySelector('.next-turn')).not.toBeNull();
     });
 
+    it('shows no choice under alternating sides once initiative orders the fight, and Next turn stays', async () => {
+      const { root } = await openFight(ALTERNATING, { ...COMBAT, actors: ['c-mira', 'c-ogre'] });
+      expect(root.querySelector('.choose')).toBeNull();
+      expect(root.querySelectorAll('.choose-option')).toHaveLength(0);
+      expect(root.querySelector('.next-turn')).not.toBeNull();
+    });
+
     it('shows one button per actor under alternating sides, and a click sends that combatant as the turn', async () => {
-      const { calls, fixture, root } = await openFight(ALTERNATING, { ...COMBAT, actors: ['c-mira', 'c-ogre'] });
+      const { calls, fixture, root } = await openFight(ALTERNATING, { ...UNROLLED, actors: ['c-mira', 'c-ogre'] });
       const options = root.querySelectorAll<HTMLButtonElement>('.choose-option');
       expect([...options].map((b) => b.textContent?.trim())).toEqual(['Mira', 'Ogre']);
 
@@ -510,7 +522,7 @@ describe('Combat overlay', () => {
     });
 
     it('keeps Next turn sending no chosen combatant under alternating sides', async () => {
-      const { calls, fixture, root } = await openFight(ALTERNATING, { ...COMBAT, actors: ['c-mira', 'c-ogre'] });
+      const { calls, fixture, root } = await openFight(ALTERNATING, { ...UNROLLED, actors: ['c-mira', 'c-ogre'] });
       root.querySelector<HTMLButtonElement>('.next-turn')!.click();
       await settle(fixture);
 
@@ -519,16 +531,16 @@ describe('Combat overlay', () => {
     });
 
     it('says who may start at round 0, and who acts later', async () => {
-      const start = await openFight(ALTERNATING, { ...COMBAT, round: 0, actors: ['c-mira'] });
+      const start = await openFight(ALTERNATING, { ...UNROLLED, round: 0, actors: ['c-mira'] });
       expect(start.root.querySelector('.choose')?.getAttribute('aria-label')).toBe('Who starts?');
       start.fixture.destroy();
 
-      const later = await openFight(ALTERNATING, { ...COMBAT, round: 2, actors: ['c-mira'] });
+      const later = await openFight(ALTERNATING, { ...UNROLLED, round: 2, actors: ['c-mira'] });
       expect(later.root.querySelector('.choose')?.getAttribute('aria-label')).toBe('Who acts?');
     });
 
     it('shows a refused choice with the same message as a refused Next turn', async () => {
-      const { fixture, root } = await openFight(ALTERNATING, { ...COMBAT, actors: ['c-mira', 'c-ogre'] }, { refuse: true });
+      const { fixture, root } = await openFight(ALTERNATING, { ...UNROLLED, actors: ['c-mira', 'c-ogre'] }, { refuse: true });
       root.querySelector<HTMLButtonElement>('.choose-option')!.click();
       await settle(fixture);
       expect(root.querySelector('[role="alert"]')?.textContent?.trim()).toBe(
