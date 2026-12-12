@@ -141,3 +141,32 @@ test("the sessions list does not show combat threads", async () => {
   expect(list.some((item) => item.id === threadId)).toBe(false);
   expect(list.some((item) => item.id === session.id)).toBe(true);
 });
+
+const turnRoute = (table: string) => `/api/cockpit/sessions/${table}/actions`;
+
+test("a combat.turn refused by the framework with a code answers 409 with that code and message in the body", async () => {
+  const { call, session, fake } = await setup();
+  await startFight(call, session.id);
+  const combat = fake.framework.combat;
+  const real = combat.apply;
+  const refused = { ok: false as const, error: { code: "wrong-side", message: "it is the turn of the enemies" } };
+  combat.apply = async (op) => (op.op === "next" ? refused : real(op));
+
+  const response = await call("POST", turnRoute(session.id), {
+    actions: [{ type: "combat.turn", activeId: null }],
+  });
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({ error: "it is the turn of the enemies", code: "wrong-side" });
+});
+
+test("an error without a code answers with its status and a body that has no code key", async () => {
+  const { call, session } = await setup();
+  await startFight(call, session.id);
+  const response = await call("POST", turnRoute(session.id), {
+    actions: [{ type: "combat.turn", activeId: "c-999" }],
+  });
+  expect(response.status).toBe(404);
+  const body = (await response.json()) as Record<string, unknown>;
+  expect(typeof body.error).toBe("string");
+  expect("code" in body).toBe(false);
+});

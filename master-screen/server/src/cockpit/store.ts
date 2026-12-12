@@ -55,6 +55,8 @@ export class StoreError extends Error {
   constructor(
     message: string,
     public status = 400,
+    /** Machine code of a refusal from the framework (for example `wrong-side`), sent to the screen. */
+    public code?: string,
   ) {
     super(message);
     this.name = "StoreError";

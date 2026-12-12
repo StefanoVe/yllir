@@ -289,7 +289,6 @@ export const actionSchema = z.discriminatedUnion("type", [
     .object({
       type: z.literal("combat.turn"),
       activeId: id.nullable(),
-      round: z.number().int().min(1).max(100000).optional(),
     })
     .strict(),
   z

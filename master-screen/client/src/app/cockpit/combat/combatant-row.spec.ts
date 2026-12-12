@@ -23,6 +23,7 @@ const RULES: CombatRules = {
     { id: 'rounds', label: 'Rounds' },
     { id: 'until_removed', label: 'Until removed' },
   ],
+  turnOrder: 'initiative',
 };
 
 function session(): CockpitSessionView {

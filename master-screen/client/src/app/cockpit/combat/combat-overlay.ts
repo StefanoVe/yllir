@@ -13,11 +13,11 @@ import type { BattleView, CombatRules, LivePlayer } from "@shared/types";
 import type { Combat, CombatNotice, Combatant, SourceRef } from "@shared/cockpit-types";
 import { Icon } from "../support/icon";
 import { ConfirmButton } from "../support/confirm-button";
-import { CockpitService } from "../cockpit.service";
+import { CockpitRequestError, CockpitService } from "../cockpit.service";
 import { OverlayService } from "../support/overlay.service";
 import { Chat } from "../chat/chat";
 import { ChatSource } from "../chat/chat-source";
-import { I18n } from "../../i18n";
+import { I18n, type TranslationKey } from "../../i18n";
 import { BattleApi } from "./battle-api";
 import { BattleMapPrefs } from "./battle-maps-pref";
 import { CombatOverlayService } from "./combat-overlay.service";
@@ -28,8 +28,8 @@ import {
   hpLow,
   hpPercent,
   initials,
-  nextTurnId,
   noticeText,
+  turnChoices,
 } from "./combat-model";
 import { InitiativeStep } from "./initiative-step";
 import { BattleBoard } from "./battle-board";
@@ -37,6 +37,13 @@ import { TurnPanel } from "./turn-panel";
 import { CombatHud } from "./combat-hud.service";
 import { TooltipDirective } from "../../core/tooltip.directive";
 import { ProjectorService } from "../../projector/projector.service";
+
+/** The refusals of the game system's turn rules, by the code the server sends, and the words the master reads. */
+const TURN_REFUSALS: Partial<Record<string, TranslationKey>> = {
+  "wrong-side": "combat.error.turn.wrongSide",
+  "no-turns-left": "combat.error.turn.noTurnsLeft",
+  "fixed-order": "combat.error.turn.fixedOrder",
+};
 
 /** True when the focus is in a field that takes typed text, where the H key must not hide the panels. */
 function isTyping(target: EventTarget | null): boolean {
@@ -99,13 +106,16 @@ export class CombatOverlay implements OnDestroy {
   readonly cards = computed(() =>
     fightCards(this.api.session()?.state.board.modules ?? []),
   );
-  /** The combatant who takes the turn next, or null when nobody can. */
-  readonly nextId = computed(() => {
-    const c = this.combat();
-    return c ? nextTurnId(c.participants, c.activeId) : null;
-  });
   /** Every participant in initiative order: the strip's tiles. */
   readonly order = computed(() => byInitiative(this.combat()?.participants ?? []));
+  /** Combatants the master may pick to act next: only under the alternating-sides model. */
+  readonly choices = computed(() =>
+    turnChoices(this.rules()?.turnOrder ?? "initiative", this.combat()),
+  );
+  /** The group's question: who may start at round 0, who acts later. */
+  readonly choiceLabel = computed<TranslationKey>(() =>
+    this.combat()?.round === 0 ? "combat.choose.start" : "combat.choose.act",
+  );
   readonly initials = initials;
   readonly hpLow = (c: Combatant) => hpLow(c.hp, c.maxHp);
   readonly hpPct = (c: Combatant) => hpPercent(c.hp, c.maxHp);
@@ -351,14 +361,23 @@ export class CombatOverlay implements OnDestroy {
     );
   }
 
-  /** Passes the turn to the next combatant in initiative order. */
+  /** Passes the turn; the server decides who is next under the game system's rules. */
   async nextTurn(): Promise<void> {
-    const id = this.nextId();
-    if (!id) return;
+    await this.sendTurn(null);
+  }
+
+  /** The master chooses who acts next (alternating-sides only); the server checks the choice. */
+  async choose(id: string): Promise<void> {
+    await this.sendTurn(id);
+  }
+
+  /** Sends a turn change and shows the refusal in the master's words, if the server refuses it. */
+  private async sendTurn(activeId: string | null): Promise<void> {
     try {
-      await this.api.action({ type: "combat.turn", activeId: id });
-    } catch {
-      this.error.set(this.i18n.t("combat.error.turn"));
+      await this.api.action({ type: "combat.turn", activeId });
+    } catch (error) {
+      const key = error instanceof CockpitRequestError && error.code ? TURN_REFUSALS[error.code] : undefined;
+      this.error.set(this.i18n.t(key ?? "combat.error.turn"));
     }
   }
 

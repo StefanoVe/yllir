@@ -31,7 +31,7 @@
         </div>
       }
       <section class="order" [attr.aria-label]="i18n.t('projector.order')">
-        <h1 class="round">{{ i18n.t('projector.round', { n: c.round }) }}</h1>
+        <h1 class="round">{{ c.round === 0 ? i18n.t('projector.notStarted') : i18n.t('projector.round', { n: c.round }) }}</h1>
         <ol class="tiles">
           @for (row of visibleOrder(); track row.id) {
             <li

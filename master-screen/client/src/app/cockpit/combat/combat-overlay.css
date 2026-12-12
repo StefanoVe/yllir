@@ -139,6 +139,75 @@
 }
 
 /*
+ * Who acts next, under the alternating-sides model: a quiet row of outline chips before Next turn.
+ * Each chip carries the side mark the initiative tiles use (filled square: player or ally, hollow
+ * diamond: enemy). The row scrolls sideways rather than wrapping, so the bar keeps its height.
+ */
+.choose {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  min-width: 0;
+  max-width: 50vw;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.choose::-webkit-scrollbar {
+  display: none;
+}
+
+.choose-label {
+  padding-right: var(--space-0-5);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+}
+
+.choose-option {
+  min-height: 32px;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-0-5);
+  padding: 0 var(--space-1);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.choose-option:hover {
+  background: var(--color-accent-soft);
+}
+
+.choose-option:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.choose-mark {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border: var(--border-width) solid currentColor;
+  background: currentColor;
+}
+
+.choose-option[data-side="enemy"] .choose-mark {
+  width: 7px;
+  height: 7px;
+  border-width: 1.5px;
+  background: transparent;
+  transform: rotate(45deg);
+}
+
+/*
  * Automatic notice: a temporary-notice box, bottom right of the screen. A 1 px border with a 4 px
  * bottom edge in the structure colour; the defeated and unconscious notices use the danger colour.
  */
@@ -626,7 +695,8 @@
     display: none;
   }
 
-  .next-label {
+  .next-label,
+  .choose-label {
     display: none;
   }
 

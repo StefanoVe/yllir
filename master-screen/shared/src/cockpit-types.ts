@@ -192,6 +192,8 @@ export interface Combat {
   notices: CombatNotice[];
   /** Combatants whose sheet is being interpreted into an action card right now. Absent when none. */
   cardPending?: string[];
+  /** Ids of the combatants the game system lets act next; present only for the alternating-sides model. */
+  actors?: string[];
 }
 
 // ───────────────────────────── State ─────────────────────────────
@@ -349,7 +351,7 @@ export type CockpitAction =
       patch: Partial<Omit<Combatant, "id">>;
     }
   | { type: "combat.remove"; id: string }
-  | { type: "combat.turn"; activeId: string | null; round?: number }
+  | { type: "combat.turn"; activeId: string | null }
   | { type: "combat.notes"; notes: string }
   | { type: "combat.end" }
   | {

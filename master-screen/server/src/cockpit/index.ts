@@ -169,7 +169,7 @@ export function createCockpit(options: CreateCockpitOptions) {
       systemName: campaign.systemName,
     }),
     hydrate: (session) => live.hydrate(session),
-    combatRules: async () => (await ports.battle?.rules?.()) ?? { conditions: [], durations: [] },
+    combatRules: async () => (await ports.battle?.rules?.()) ?? { conditions: [], durations: [], turnOrder: 'initiative' },
   });
   const api = cockpitApi({
     store,

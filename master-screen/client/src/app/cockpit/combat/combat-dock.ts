@@ -25,9 +25,11 @@ export class CombatDock {
     const combat = this.combat();
     return combat?.participants.find((p) => p.id === combat.activeId)?.name ?? "";
   });
-  readonly label = computed(() =>
-    this.i18n.t("combat.dock.label", { n: this.combat()?.round ?? 0, name: this.activeName() }),
-  );
+  readonly label = computed(() => {
+    const combat = this.combat();
+    if (combat?.round === 0) return this.i18n.t("combat.notStarted");
+    return this.i18n.t("combat.dock.label", { n: combat?.round ?? 0, name: this.activeName() });
+  });
 
   restore(): void {
     this.svc.restore();

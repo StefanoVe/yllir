@@ -189,6 +189,7 @@ test("il prompt della chat di scontro nomina la lingua e i suoi strumenti", () =
   const prompt = buildCombatSystemPrompt({ language: "it", systemName: null });
   expect(prompt).toContain("Italian");
   expect(prompt).toContain("combat_turn");
+  expect(prompt).toContain("Never set a round");
   expect(prompt).toContain("ledger_note");
   expect(prompt).not.toContain("The game system is");
 });
@@ -253,6 +254,7 @@ test("il digest di scontro elenca condizioni e durate con etichetta e gli avvisi
   const rules = {
     conditions: [{ id: "prone", label: "Prono" }],
     durations: [{ id: "rounds", label: "Round" }],
+    turnOrder: "initiative" as const,
   };
   const table = {
     id: "table",

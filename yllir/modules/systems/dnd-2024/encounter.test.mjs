@@ -13,6 +13,7 @@ import {
   validateState,
   statSummary,
 } from './encounter.mjs';
+import { loadAdapter, pluginRootFromHere } from '../../../scripts/lib/adapter.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REAL = parseYamlLite(fs.readFileSync(path.join(HERE, 'adapter.yaml'), 'utf8')).data;
@@ -958,5 +959,67 @@ describe('removing the combatant that is up', () => {
 
     const again = turnNotice(step(state, { op: 'next' }));
     assert.deepEqual({ name: again.name, round: again.round, newRound: again.newRound }, { name: 'A', round: 2, newRound: true });
+  });
+});
+
+describe('round count with the fixed initiative order', () => {
+  // Gives `next` n times and returns the state after the last one.
+  function pressNext(state, n) {
+    let current = state;
+    for (let i = 0; i < n; i++) current = apply(current, { op: 'next' });
+    return current;
+  }
+
+  const threeLiving = () => fighting([
+    { op: 'add', name: 'Goblin 1', side: 'enemy', hp: 7 },
+    { op: 'add', name: 'Goblin 2', side: 'enemy', hp: 7 },
+    { op: 'add', name: 'Ilde', side: 'pc', hp: 20 },
+  ]);
+
+  test('with 3 living combatants, round is 1 + floor((n - 1) / 3) after n next', () => {
+    for (const n of [1, 3, 4, 6, 7]) {
+      const state = pressNext(threeLiving(), n);
+      assert.equal(state.round, 1 + Math.floor((n - 1) / 3), `after ${n} next`);
+    }
+  });
+
+  test('with one defeated (2 living combatants), round is 1 + floor((n - 1) / 2) after n next', () => {
+    const base = apply(threeLiving(), { op: 'damage', id: 'c-1', amount: 7 });
+    assert.equal(base.combatants.find((c) => c.id === 'c-1').defeated, true);
+    for (const n of [1, 3, 4, 6, 7]) {
+      const state = pressNext(base, n);
+      assert.equal(state.round, 1 + Math.floor((n - 1) / 2), `after ${n} next`);
+    }
+  });
+});
+
+describe('turn_order', () => {
+  test('declared turn_order matches advanceTurn', () => {
+    const loaded = loadAdapter(pluginRootFromHere(), 'dnd-2024');
+    assert.equal(loaded.ok, true, loaded.errors?.[0]?.message);
+    assert.equal(loaded.adapter.turn_order, 'initiative');
+    const state = fighting([
+      { op: 'add', name: 'Goblin 1', side: 'enemy', hp: 7 },
+      { op: 'add', name: 'Ilde', side: 'pc', hp: 20 },
+    ]);
+    assert.equal(refusal(state, { op: 'next', id: 'c-1' }, loaded.adapter), 'fixed-order');
+    assert.equal(apply(state, { op: 'next' }, loaded.adapter).round, 1);
+  });
+});
+
+describe('fifty presses of next on a started fight', () => {
+  test('with 3 living combatants the round rises by at most 1 per press and ends at 1 + floor(49 / 3)', () => {
+    let state = fighting([
+      { op: 'add', name: 'Goblin 1', side: 'enemy', hp: 7 },
+      { op: 'add', name: 'Goblin 2', side: 'enemy', hp: 7 },
+      { op: 'add', name: 'Ilde', side: 'pc', hp: 20 },
+    ]);
+    let previous = state.round;
+    for (let press = 1; press <= 50; press++) {
+      state = apply(state, { op: 'next' });
+      assert.ok(state.round - previous <= 1, `press ${press} raised the round from ${previous} to ${state.round}`);
+      previous = state.round;
+    }
+    assert.equal(state.round, 1 + Math.floor((50 - 1) / 3));
   });
 });

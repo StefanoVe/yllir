@@ -70,8 +70,10 @@ const errorResponse = (error: unknown) => {
     error instanceof StoreError || error instanceof ActionError
       ? error.status
       : 400;
+  // A refusal of the framework carries its machine code, so that the screen can name it in its language.
+  const code = error instanceof StoreError && error.code ? { code: error.code } : {};
   return json(
-    { error: error instanceof Error ? error.message : String(error) },
+    { error: error instanceof Error ? error.message : String(error), ...code },
     status,
   );
 };

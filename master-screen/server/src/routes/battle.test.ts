@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -287,6 +288,50 @@ describe('GET /api/battle/rules', () => {
     const until = rules.durations.find((item) => item.id === 'until_save');
     assert.ok(until, 'until_save is listed');
     assert.ok(until.label.length > 0, 'the duration has a label');
+  });
+
+  it('tells the turn model: initiative when the fake adapter declares none, alternating-sides when it declares it', async () => {
+    if (!REAL_LIBS) return;
+    // A copy of the real adapter folder with its id and turn order changed, and without the encounter rules (not needed here).
+    const realDir = path.join(REAL_FRAMEWORK, 'modules', 'systems', 'dnd-2024');
+    const real = fs.readFileSync(path.join(realDir, 'adapter.yaml'), 'utf8');
+    const fakeAdapter = (turnOrder: string | null) => {
+      const framework = fs.mkdtempSync(path.join(os.tmpdir(), 'ms-fake-framework-'));
+      fs.symlinkSync(path.join(REAL_FRAMEWORK, 'scripts'), path.join(framework, 'scripts'));
+      const dir = path.join(framework, 'modules', 'systems', 'fake-turns');
+      fs.cpSync(realDir, dir, { recursive: true });
+      const text = real
+        .replace(/^id: dnd-2024$/m, 'id: fake-turns')
+        .replace(/^encounter_ops: .*\n/m, '')
+        .replace(/^turn_order: .*$/m, turnOrder ? `turn_order: ${turnOrder}` : '');
+      fs.writeFileSync(path.join(dir, 'adapter.yaml'), text);
+      return framework;
+    };
+    const campaignWith = (system: string) => CAMPAIGN_YAML.replace('adapter: dnd-2024', `adapter: ${system}`);
+    const answer = async (framework: string, system: string) => {
+      const root = makeCampaign({ 'campaign.yaml': campaignWith(system) }, 'en');
+      const h = await startApp(root, framework);
+      harnesses.push(h);
+      const res = await get(h, '/battle/rules');
+      assert.equal(res.status, 200, res.text);
+      return (res.json as CombatRules).turnOrder;
+    };
+    assert.equal(await answer(fakeAdapter(null), 'fake-turns'), 'initiative');
+    assert.equal(await answer(fakeAdapter('alternating-sides'), 'fake-turns'), 'alternating-sides');
+  });
+
+  it('answers empty rules with the initiative order when the campaign has no system adapter', async () => {
+    if (!REAL_LIBS) return;
+    const withoutSystem = CAMPAIGN_YAML.replace('system:\n  adapter: dnd-2024\n', '');
+    const withNone = CAMPAIGN_YAML.replace('adapter: dnd-2024', 'adapter: none');
+    for (const yaml of [withoutSystem, withNone]) {
+      const root = makeCampaign({ 'campaign.yaml': yaml }, 'en');
+      const h = await startApp(root, REAL_FRAMEWORK);
+      harnesses.push(h);
+      const res = await get(h, '/battle/rules');
+      assert.equal(res.status, 200, res.text);
+      assert.deepEqual(res.json, { conditions: [], durations: [], turnOrder: 'initiative' });
+    }
   });
 });
 

@@ -56,6 +56,8 @@ export interface CockpitLog {
 export interface CockpitCombat {
   get(): Promise<LibResult<{ sessionId: string; combat: FrameworkCombatState | null }>>;
   apply(op: CombatOp): Promise<LibResult<{ combat: CombatState }>>;
+  /** Ids of the combatants the game system lets act next; null when the system has no such rule. Read-only. */
+  actors(): Promise<LibResult<{ actors: string[] | null }>>;
 }
 
 /** A condition as the framework keeps it: duration and rounds only when the rule has them. */
@@ -126,6 +128,7 @@ export function unavailableFramework(): CockpitFramework {
     combat: {
       get: async () => unavailable(message),
       apply: async () => unavailable(message),
+      actors: async () => unavailable(message),
     },
     engine: async () => ({ code: 2, json: { error: { message } } }),
   };
@@ -306,6 +309,10 @@ export function createCampaignFramework(ctx: Ctx, options: CampaignFrameworkOpti
       apply: (op) =>
         combatCall(async (lib) =>
           (lib.applyOp as unknown as (r: string, o: CombatOp) => Promise<LibResult<{ combat: CombatState }>>)(root, op),
+        ),
+      actors: () =>
+        combatCall(async (lib) =>
+          (lib.getActors as unknown as (r: string) => Promise<LibResult<{ actors: string[] | null }>>)(root),
         ),
     },
     engine: (args) => runEngine(ctx, args),

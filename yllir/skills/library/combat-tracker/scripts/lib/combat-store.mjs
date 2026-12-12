@@ -130,6 +130,27 @@ export function getCombat(root) {
 }
 
 /**
+ * The ids of the combatants that may act next, for the master screen. `actors` is null
+ * when the game's rules have no such function or when no combat is running. Reads only:
+ * nothing is saved.
+ * @returns {Promise<{ok: true, actors: string[] | null} | {ok: false, error: object}>}
+ */
+export async function getActors(root) {
+  const base = path.resolve(root);
+  const session = activeSession(base);
+  if (!session.ok) return session;
+  const rules = await encounterRules(base);
+  if (!rules.ok) return rules;
+  const read = readCombat(combatFile(base, session.sessionId));
+  if (!read.ok) return read;
+  const combat = read.combat;
+  if (combat === null || !combat.active || typeof rules.rules.actors !== 'function') {
+    return { ok: true, actors: null };
+  }
+  return { ok: true, actors: rules.rules.actors(rules.adapter, combat) };
+}
+
+/**
  * Applies one CombatOp to the combat of the active session and saves the result.
  * Nothing is saved when the rules refuse the operation or the result is invalid.
  * @returns {Promise<{ok: true, sessionId: string, combat: object, notices: object[]} | {ok: false, error: object}>}

@@ -15,6 +15,7 @@ headings:
     it: Effetti
     en: Effects
 encounters: turn-based
+turn_order: alternating-sides
 encounter_ops: encounter.mjs
 progression:
   method: experience

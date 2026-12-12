@@ -431,6 +431,12 @@ export function recordEvent(adapter, state, op, ctx = {}) {
   }
 }
 
+// The predicates of the alternation rule, shared by advanceTurn and actors so they
+// cannot drift apart.
+const sideOf = (c) => (c.side === 'enemy' ? 'enemies' : 'heroes');
+const canAct = (c) => !c.defeated && (c.acted ?? 0) < (c.turns ?? 1);
+const other = (side) => (side === 'heroes' ? 'enemies' : 'heroes');
+
 /**
  * Passes the turn by the alternation rule of the header. The first call after
  * startEncounter sets round 1 and the side that acts first (state.first). Later calls
@@ -453,9 +459,6 @@ export function advanceTurn(adapter, state, ctx = {}, chosenId = undefined) {
     if (!chosen) return unknownCombatant(chosenId);
   }
 
-  const sideOf = (c) => (c.side === 'enemy' ? 'enemies' : 'heroes');
-  const canAct = (c) => !c.defeated && (c.acted ?? 0) < (c.turns ?? 1);
-  const other = (side) => (side === 'heroes' ? 'enemies' : 'heroes');
   const sideCanAct = (side) => next.combatants.some((c) => sideOf(c) === side && canAct(c));
 
   let side;
@@ -501,6 +504,39 @@ export function advanceTurn(adapter, state, ctx = {}, chosenId = undefined) {
   const notice = { kind: 'turn', id: who.id, name: who.name, round, newRound };
   const text = newRound ? `Round ${round}: ${who.name} is up` : `${who.name} is up`;
   return done(next, [{ text, notice }], ctx);
+}
+
+/**
+ * The ids of the combatants that may act next, in state.order order, for the master
+ * screen. It uses the same predicates as advanceTurn and never changes the state.
+ * - not active, or round 0: every combatant that can act (any side may start);
+ * - otherwise the combatant that is up is credited a turn, as advanceTurn does, and the
+ *   other side's combatants that can act are returned; when that side has nobody, the
+ *   same side's combatants that can act; when nobody can act, the new round starts with
+ *   state.first: its non-defeated combatants (or the other side's, when state.first has
+ *   nobody alive); [] when every combatant is defeated.
+ */
+export function actors(adapter, state) {
+  void adapter;
+  if (!isPlainObject(state) || !Array.isArray(state.order) || !Array.isArray(state.combatants)) return [];
+  const next = copyState(state);
+  const listed = (predicate) => next.order.map((id) => find(next, id)).filter((c) => c && predicate(c)).map((c) => c.id);
+  if (!next.active || state.round === 0) return listed(canAct);
+
+  const vacated = state.vacated ?? null;
+  const acting = vacated ? null : find(next, next.order[state.turn]);
+  if (acting) acting.acted = (acting.acted ?? 0) + 1;
+  const last = vacated ?? (acting ? sideOf(acting) : null);
+  if (last !== null) {
+    const due = listed((c) => sideOf(c) === other(last) && canAct(c));
+    if (due.length > 0) return due;
+    const same = listed((c) => sideOf(c) === last && canAct(c));
+    if (same.length > 0) return same;
+  }
+  const first = next.first ?? 'heroes';
+  const alive = (side) => listed((c) => sideOf(c) === side && !c.defeated);
+  const opening = alive(first);
+  return opening.length > 0 ? opening : alive(other(first));
 }
 
 /**

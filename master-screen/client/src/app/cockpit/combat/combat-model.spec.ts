@@ -10,15 +10,54 @@ import {
   fightCards,
   groupActions,
   hpPercent,
-  nextTurnId,
   initials,
   noticeText,
   parseInitiative,
   percentAt,
   statsKey,
   stepCell,
+  turnChoices,
 } from './combat-model';
+import type { Combat } from '@shared/cockpit-types';
 import { DICTIONARIES, lookup, type TranslationKey, type TranslationParams } from '../../i18n';
+
+describe('turnChoices', () => {
+  const fight = (actors?: string[]): Combat => ({
+    title: 'Combat',
+    round: 0,
+    activeId: null,
+    notes: '',
+    notices: [],
+    participants: [
+      { id: 'a', name: 'Anna', kind: 'pc', initiative: 9, conditions: [] },
+      { id: 'b', name: 'Brann', kind: 'enemy', initiative: 18, conditions: [] },
+      { id: 'c', name: 'Cora', kind: 'ally', initiative: 12, conditions: [] },
+    ],
+    ...(actors === undefined ? {} : { actors }),
+  });
+
+  it('offers no choice under the initiative order, whatever the actors say', () => {
+    expect(turnChoices('initiative', fight(['a', 'c']))).toEqual([]);
+  });
+
+  it('offers the actors of the alternating-sides model, in initiative order', () => {
+    // Cora (initiative 12) comes before Anna (9), whatever the order of the actors list.
+    expect(turnChoices('alternating-sides', fight(['a', 'c'])).map((p) => p.id)).toEqual(['c', 'a']);
+  });
+
+  it('offers nothing when there are no actors, or an empty list', () => {
+    expect(turnChoices('alternating-sides', fight())).toEqual([]);
+    expect(turnChoices('alternating-sides', fight([]))).toEqual([]);
+  });
+
+  it('ignores actor ids that are not participants', () => {
+    expect(turnChoices('alternating-sides', fight(['ghost', 'b', 'zed'])).map((p) => p.id)).toEqual(['b']);
+  });
+
+  it('offers nothing without a combat', () => {
+    expect(turnChoices('alternating-sides', null)).toEqual([]);
+  });
+});
 
 describe('combat model', () => {
   it('reads an empty initiative as not rolled and accepts a decimal comma', () => {
@@ -113,47 +152,12 @@ describe('combat model', () => {
   });
 });
 
-describe('nextTurnId', () => {
-  const pc = (id: string, initiative: number | null): Combatant => ({ id, name: id, kind: 'pc', initiative, conditions: [] });
-  const foe = (id: string, initiative: number | null, hp?: number): Combatant => ({ id, name: id, kind: 'enemy', initiative, hp, conditions: [] });
-  const order = [pc('mira', 14), foe('ogre', 9, 20), foe('imp', 5, 4)];
-
-  it('gives the turn to the next combatant in initiative order and wraps around', () => {
-    expect(nextTurnId(order, 'mira')).toBe('ogre');
-    expect(nextTurnId(order, 'ogre')).toBe('imp');
-    expect(nextTurnId(order, 'imp')).toBe('mira');
-  });
-
-  it('skips defeated creatures but never skips player characters', () => {
-    const list = [pc('mira', 14), foe('ogre', 9, 0), foe('imp', 5, 4), pc('tor', 1)];
-    expect(nextTurnId(list, 'mira')).toBe('imp');
-    expect(nextTurnId(list, 'imp')).toBe('tor');
-    const pcAtZero: Combatant = { ...pc('tor', 1), hp: 0 };
-    expect(nextTurnId([pc('mira', 14), pcAtZero], 'mira')).toBe('tor');
-  });
-
-  it('starts with the first combatant when there is no active one', () => {
-    expect(nextTurnId(order, null)).toBe('mira');
-    expect(nextTurnId(order, 'unknown')).toBe('mira');
-  });
-
-  it('returns the first playable one when everyone but the player characters is defeated', () => {
-    const list = [foe('ogre', 9, 0), pc('mira', 14), foe('imp', 5, 0)];
-    expect(nextTurnId(list, 'ogre')).toBe('mira');
-    expect(nextTurnId(list, 'mira')).toBe('mira');
-  });
-
-  it('returns null when nobody can take the turn', () => {
-    expect(nextTurnId([], null)).toBeNull();
-    expect(nextTurnId([foe('ogre', 9, 0), foe('imp', 5, 0)], null)).toBeNull();
-  });
-});
-
 describe('notices and conditions', () => {
   const t = (key: TranslationKey, params?: TranslationParams) => lookup(DICTIONARIES, 'en', key, params);
   const rules = {
     conditions: [{ id: 'prone', label: 'Prone' }, { id: 'stunned', label: 'Stunned' }],
     durations: [{ id: 'until_removed', label: 'Until removed' }, { id: 'rounds', label: 'Rounds' }],
+    turnOrder: 'initiative' as const,
   };
   const at = '2026-11-13T10:00:00Z';
 

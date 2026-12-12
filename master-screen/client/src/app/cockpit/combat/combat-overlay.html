@@ -12,7 +12,7 @@
     <ui-icon name="swords" [size]="20" />
     <h2 id="combat-overlay-title" class="title">{{ title() }}</h2>
     @if (combat(); as c) {
-    <span class="round">{{ i18n.t("combat.round", { n: c.round }) }}</span>
+    <span class="round">{{ c.round === 0 ? i18n.t("combat.notStarted") : i18n.t("combat.round", { n: c.round }) }}</span>
     <span class="sr-only" aria-live="polite">{{ announced() }}</span>
     @if (pillNotice(); as n) {
     <div class="notice-strip">
@@ -53,10 +53,26 @@
     >
       <ui-icon name="projector" [size]="18" />
     </button>
+    @if (choices().length > 0) {
+    <div class="choose" role="group" [attr.aria-label]="i18n.t(choiceLabel())">
+      <span class="choose-label" aria-hidden="true">{{ i18n.t(choiceLabel()) }}</span>
+      @for (p of choices(); track p.id) {
+      <button
+        type="button"
+        class="choose-option"
+        [attr.data-side]="p.kind"
+        (click)="choose(p.id)"
+      >
+        <span class="choose-mark" aria-hidden="true"></span>
+        <span class="choose-name">{{ p.name }}</span>
+      </button>
+      }
+    </div>
+    }
     <button
       type="button"
       class="next-turn"
-      [disabled]="!nextId()"
+      [disabled]="!combat()?.participants?.length"
       [attr.aria-label]="i18n.t('combat.next')"
       [msTooltip]="i18n.t('combat.next')"
       msTooltipPosition="bottom"

@@ -15,6 +15,17 @@ import type {
 export type CockpitModal =
   { kind: "document"; source: SourceRef } | { kind: "sessions" } | null;
 
+/** A refused request: the server's plain message, and its machine code when the refusal has one. */
+export class CockpitRequestError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+    this.name = "CockpitRequestError";
+  }
+}
+
 function latestActiveGroup(history: ActionGroup[]) {
   return history.filter((group) => !group.undone).at(-1) || null;
 }
@@ -85,7 +96,11 @@ export class CockpitService implements ChatSource {
   async request<T>(path: string, init?: RequestInit): Promise<T> {
     const r = await fetch(path, init);
     const v = await r.json();
-    if (!r.ok) throw new Error(v.error || this.i18n.t("liveAgent.requestFailed", { status: r.status }));
+    if (!r.ok)
+      throw new CockpitRequestError(
+        v.error || this.i18n.t("liveAgent.requestFailed", { status: r.status }),
+        typeof v.code === "string" ? v.code : undefined,
+      );
     return v as T;
   }
   async listSessions() {

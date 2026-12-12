@@ -643,7 +643,7 @@ export function createBattleHost(ctx: Ctx, deps: BattleDeps): BattleHost {
     async rules() {
       const lang = campaignLanguage(root);
       const { adapter } = await loadRules(ctx, root);
-      if (!adapter) return { conditions: [], durations: [] };
+      if (!adapter) return { conditions: [], durations: [], turnOrder: 'initiative' };
       const named = (ids: unknown, labels: Record<string, LabelRow> | undefined) =>
         (Array.isArray(ids) ? ids : []).flatMap((id) =>
           typeof id === 'string' ? [{ id, label: labelIn(lang, rowOf(labels, id), id) }] : [],
@@ -651,6 +651,7 @@ export function createBattleHost(ctx: Ctx, deps: BattleDeps): BattleHost {
       return {
         conditions: named(adapter.conditions, adapter.condition_labels),
         durations: named(adapter.condition_durations, adapter.duration_labels),
+        turnOrder: adapter.turn_order === 'alternating-sides' ? 'alternating-sides' : 'initiative',
       };
     },
   };

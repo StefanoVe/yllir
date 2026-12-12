@@ -319,6 +319,14 @@ describe('ProjectorPage', () => {
     expect(tilesFit(1920)).toBeGreaterThanOrEqual(1);
   });
 
+  it('says the fight has not started, not Round 0, when the round is 0', () => {
+    projection.set({ kind: 'combat', combat: { ...FIGHT, round: 0 } });
+    const el = render();
+    const label = el.querySelector('.round')?.textContent?.trim();
+    expect(label).toBe('Not started yet');
+    expect(label).not.toContain('Round 0');
+  });
+
   it('shows the tiles from the creature on turn in a window of the row, wrapping, with the rest counted', () => {
     const order = enemies(12, 10);
     projection.set({ kind: 'combat', combat: { ...FIGHT, order, map: { src: '/maps/a.png', cols: 10, rows: 10 }, positions: {} } });

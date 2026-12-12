@@ -10,6 +10,7 @@ import { BattleMapPrefs } from './battle-maps-pref';
 import { signal } from '@angular/core';
 import type { ScreenSettings, ScreenSettingsPatch } from '@shared/types';
 import { DEFAULT_SCREEN_SETTINGS, SettingsService } from '../../core/settings.service';
+import { I18n } from '../../i18n';
 
 
 /** Stands in for SettingsService: the settings change at once, without a server. */
@@ -95,6 +96,7 @@ const MAP: BattleView = {
 const RULES: CombatRules = {
   conditions: [{ id: 'prone', label: 'Prone' }],
   durations: [{ id: 'until_removed', label: 'Until removed' }],
+  turnOrder: 'initiative',
 };
 
 const OGRE_STATS: CombatantStats = {
@@ -113,7 +115,14 @@ function json(value: unknown, status = 200) {
 }
 
 /** Fake of the battle and cockpit endpoints: records every call. */
-function installServer(options: { battle: BattleView | null; stats?: Record<string, CombatantStats> }) {
+function installServer(options: {
+  battle: BattleView | null;
+  stats?: Record<string, CombatantStats>;
+  /** The game system's rules; the initiative order when not given. */
+  rules?: CombatRules;
+  /** Answers every cockpit action with this refusal, as the server does for a refused turn. */
+  actionRefusal?: { status: number; body: Record<string, unknown> };
+}) {
   const calls: Call[] = [];
   vi.stubGlobal(
     'fetch',
@@ -122,7 +131,7 @@ function installServer(options: { battle: BattleView | null; stats?: Record<stri
       const method = init?.method ?? 'GET';
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       calls.push({ url, method, body });
-      if (url === '/api/battle/rules') return json(RULES);
+      if (url === '/api/battle/rules') return json(options.rules ?? RULES);
       if (url === '/api/battle/players')
         return json({ players: [{ name: 'Mira', ref: 'Players/Mira.md' }, { name: 'Tor', ref: 'Players/Tor.md' }] });
       if (url === '/api/battle' && (method === 'GET' || method === 'PUT')) return json(options.battle);
@@ -133,6 +142,8 @@ function installServer(options: { battle: BattleView | null; stats?: Record<stri
       }
       if (url === '/api/cockpit/sessions/s1/combat/thread' && method === 'POST') return json({ threadId: 'th1' });
       if (url === '/api/cockpit/sessions/th1' && method === 'GET') return json({ id: 'th1', messages: [], turns: [] });
+      if (url.endsWith('/actions') && options.actionRefusal)
+        return json(options.actionRefusal.body, options.actionRefusal.status);
       if (url.endsWith('/actions') || url.endsWith('/messages')) return json({});
       return json({ error: 'not found' }, 404);
     }),
@@ -266,6 +277,18 @@ describe('Combat overlay', () => {
     expect(tiles.map((tile) => tile.classList.contains('active'))).toEqual([false, true]);
   });
 
+  it('says the fight has not started, not Round 0, before the first turn starts', async () => {
+    installServer({ battle: null });
+    TestBed.inject(CockpitService).session.set(session([], { ...COMBAT, round: 0, activeId: null }));
+    const fixture = create();
+    fixture.detectChanges();
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+    const label = root.querySelector('.round')?.textContent?.trim();
+    expect(label).toBe('Not started yet');
+    expect(label).not.toContain('Round 0');
+  });
+
   it('shows the newest notice of the combat on a strip under the title bar', async () => {
     installServer({ battle: null });
     const notices = [
@@ -352,6 +375,166 @@ describe('Combat overlay', () => {
     expect(at('notice-strip')).toBeLessThan(at('spacer'));
     expect(at('spacer')).toBeLessThan(at('next-turn'));
     expect(at('next-turn')).toBeLessThan(lastIcon);
+  });
+
+  it('sends a turn change with no chosen combatant when Next turn is pressed, and leaves the next one to the server', async () => {
+    const calls = installServer({ battle: null });
+    TestBed.inject(CockpitService).session.set(session([card('c-ogre', 'enemy', 'Ogre', 'Enemies/Ogre.md')], COMBAT));
+    TestBed.inject(CombatOverlayService).openFor({ cardId: 'c-ogre', name: 'Ogre', path: 'Enemies/Ogre.md', kind: 'enemy' });
+    const fixture = create();
+    fixture.detectChanges();
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+
+    const next = root.querySelector<HTMLButtonElement>('.next-turn')!;
+    expect(next.disabled).toBe(false);
+    next.click();
+    await settle(fixture);
+
+    const turn = calls.find((call) => call.url === '/api/cockpit/sessions/s1/actions');
+    expect(turn?.method).toBe('POST');
+    expect(turn?.body).toEqual({ actions: [{ type: 'combat.turn', activeId: null }] });
+  });
+
+  it('says in plain words why a refused turn was refused when the server gives a code (English)', async () => {
+    installServer({
+      battle: null,
+      actionRefusal: { status: 409, body: { error: 'it is the turn of the other side', code: 'wrong-side' } },
+    });
+    TestBed.inject(CockpitService).session.set(session([card('c-ogre', 'enemy', 'Ogre', 'Enemies/Ogre.md')], COMBAT));
+    TestBed.inject(CombatOverlayService).openFor({ cardId: 'c-ogre', name: 'Ogre', path: 'Enemies/Ogre.md', kind: 'enemy' });
+    const fixture = create();
+    fixture.detectChanges();
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+
+    root.querySelector<HTMLButtonElement>('.next-turn')!.click();
+    await settle(fixture);
+    expect(root.querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+      "It is the other side's turn: this creature cannot act now.",
+    );
+  });
+
+  it('says the same refusal in Italian when the campaign language is Italian', async () => {
+    installServer({
+      battle: null,
+      actionRefusal: { status: 409, body: { error: 'it is the turn of the other side', code: 'wrong-side' } },
+    });
+    TestBed.inject(CockpitService).session.set(session([card('c-ogre', 'enemy', 'Ogre', 'Enemies/Ogre.md')], COMBAT));
+    TestBed.inject(CombatOverlayService).openFor({ cardId: 'c-ogre', name: 'Ogre', path: 'Enemies/Ogre.md', kind: 'enemy' });
+    TestBed.inject(I18n).setLanguage('it');
+    const fixture = create();
+    fixture.detectChanges();
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+
+    root.querySelector<HTMLButtonElement>('.next-turn')!.click();
+    await settle(fixture);
+    expect(root.querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+      'Tocca all\'altra parte: questa creatura non può agire adesso.',
+    );
+  });
+
+  it('says the creature has no turns left in this round for the no-turns-left code', async () => {
+    installServer({
+      battle: null,
+      actionRefusal: { status: 409, body: { error: 'no turns left', code: 'no-turns-left' } },
+    });
+    TestBed.inject(CockpitService).session.set(session([card('c-ogre', 'enemy', 'Ogre', 'Enemies/Ogre.md')], COMBAT));
+    TestBed.inject(CombatOverlayService).openFor({ cardId: 'c-ogre', name: 'Ogre', path: 'Enemies/Ogre.md', kind: 'enemy' });
+    const fixture = create();
+    fixture.detectChanges();
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+
+    root.querySelector<HTMLButtonElement>('.next-turn')!.click();
+    await settle(fixture);
+    expect(root.querySelector('[role="alert"]')?.textContent?.trim()).toBe('This creature has no turns left this round.');
+  });
+
+  it('keeps the generic turn text for a refusal without a code', async () => {
+    installServer({
+      battle: null,
+      actionRefusal: { status: 409, body: { error: 'something else' } },
+    });
+    TestBed.inject(CockpitService).session.set(session([card('c-ogre', 'enemy', 'Ogre', 'Enemies/Ogre.md')], COMBAT));
+    TestBed.inject(CombatOverlayService).openFor({ cardId: 'c-ogre', name: 'Ogre', path: 'Enemies/Ogre.md', kind: 'enemy' });
+    const fixture = create();
+    fixture.detectChanges();
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+
+    root.querySelector<HTMLButtonElement>('.next-turn')!.click();
+    await settle(fixture);
+    expect(root.querySelector('[role="alert"]')?.textContent?.trim()).toBe('The turn could not be passed.');
+  });
+
+  describe('choosing who acts', () => {
+    const ALTERNATING: CombatRules = { ...RULES, turnOrder: 'alternating-sides' };
+
+    /** Opens the overlay on the fight with these rules and actors, and waits for it to settle. */
+    async function openFight(rules: CombatRules, combat: Combat, options: { refuse?: boolean } = {}) {
+      const calls = installServer({
+        battle: null,
+        rules,
+        ...(options.refuse
+          ? { actionRefusal: { status: 409, body: { error: 'no', code: 'wrong-side' } } }
+          : {}),
+      });
+      TestBed.inject(CockpitService).session.set(session([card('c-ogre', 'enemy', 'Ogre', 'Enemies/Ogre.md')], combat));
+      TestBed.inject(CombatOverlayService).openFor({ cardId: 'c-ogre', name: 'Ogre', path: 'Enemies/Ogre.md', kind: 'enemy' });
+      const fixture = create();
+      fixture.detectChanges();
+      await settle(fixture);
+      return { calls, fixture, root: fixture.nativeElement as HTMLElement };
+    }
+
+    it('shows no choice under the initiative order', async () => {
+      const { root } = await openFight(RULES, { ...COMBAT, actors: ['c-mira', 'c-ogre'] });
+      expect(root.querySelector('.choose')).toBeNull();
+      expect(root.querySelectorAll('.choose-option')).toHaveLength(0);
+      expect(root.querySelector('.next-turn')).not.toBeNull();
+    });
+
+    it('shows one button per actor under alternating sides, and a click sends that combatant as the turn', async () => {
+      const { calls, fixture, root } = await openFight(ALTERNATING, { ...COMBAT, actors: ['c-mira', 'c-ogre'] });
+      const options = root.querySelectorAll<HTMLButtonElement>('.choose-option');
+      expect([...options].map((b) => b.textContent?.trim())).toEqual(['Mira', 'Ogre']);
+
+      options[1]!.click();
+      await settle(fixture);
+
+      const turn = calls.find((call) => call.url === '/api/cockpit/sessions/s1/actions');
+      expect(turn?.method).toBe('POST');
+      expect(turn?.body).toEqual({ actions: [{ type: 'combat.turn', activeId: 'c-ogre' }] });
+    });
+
+    it('keeps Next turn sending no chosen combatant under alternating sides', async () => {
+      const { calls, fixture, root } = await openFight(ALTERNATING, { ...COMBAT, actors: ['c-mira', 'c-ogre'] });
+      root.querySelector<HTMLButtonElement>('.next-turn')!.click();
+      await settle(fixture);
+
+      const turn = calls.find((call) => call.url === '/api/cockpit/sessions/s1/actions');
+      expect(turn?.body).toEqual({ actions: [{ type: 'combat.turn', activeId: null }] });
+    });
+
+    it('says who may start at round 0, and who acts later', async () => {
+      const start = await openFight(ALTERNATING, { ...COMBAT, round: 0, actors: ['c-mira'] });
+      expect(start.root.querySelector('.choose')?.getAttribute('aria-label')).toBe('Who starts?');
+      start.fixture.destroy();
+
+      const later = await openFight(ALTERNATING, { ...COMBAT, round: 2, actors: ['c-mira'] });
+      expect(later.root.querySelector('.choose')?.getAttribute('aria-label')).toBe('Who acts?');
+    });
+
+    it('shows a refused choice with the same message as a refused Next turn', async () => {
+      const { fixture, root } = await openFight(ALTERNATING, { ...COMBAT, actors: ['c-mira', 'c-ogre'] }, { refuse: true });
+      root.querySelector<HTMLButtonElement>('.choose-option')!.click();
+      await settle(fixture);
+      expect(root.querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+        "It is the other side's turn: this creature cannot act now.",
+      );
+    });
   });
 
   it('gives each strip tile the full name as its title', async () => {

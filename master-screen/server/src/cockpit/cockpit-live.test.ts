@@ -120,7 +120,7 @@ test("combat: players keep only name, initiative and position; hp changes become
   let combat = (await h.state()).combat!;
   expect(combat.title).toBe("Porto");
   expect(combat.participants.map((p) => p.name)).toEqual(["Guardia", "Ada"]);
-  expect(combat.activeId).toBe(combat.participants[0]!.id);
+  expect(combat.activeId).toBeNull();
   expect(combat.participants[0]!.conditions).toEqual(["prone"]);
 
   await expect(
@@ -141,6 +141,47 @@ test("combat: players keep only name, initiative and position; hp changes become
   expect((await h.state()).combat!.notes).toBe("La porta è chiusa");
   await h.run({ type: "combat.end" });
   expect((await h.state()).combat).toBeNull();
+});
+
+const startFight = (run: (action: CockpitAction) => Promise<unknown>) =>
+  run({
+    type: "combat.start",
+    title: "Porto",
+    participants: [
+      { name: "Ada", kind: "pc", initiative: 10, conditions: [] },
+      { name: "Guardia", kind: "enemy", initiative: 14, hp: 20, maxHp: 20, conditions: [] },
+    ],
+  });
+
+test("combat.actors: the live view carries the ids the game system lets act next", async () => {
+  const h = await setup();
+  await startFight(h.run);
+  h.fake.actorsResult = ["c-1", "c-2"];
+  expect((await h.state()).combat!.actors).toEqual(["c-1", "c-2"]);
+});
+
+test("combat.actors: with no actors rule (null) the live view has no actors key", async () => {
+  const h = await setup();
+  await startFight(h.run);
+  h.fake.actorsResult = null;
+  const combat = (await h.state()).combat!;
+  expect("actors" in combat).toBe(false);
+});
+
+test("combat.actors: a failed or throwing read still builds the live state, without actors", async () => {
+  const h = await setup();
+  await startFight(h.run);
+  h.fake.framework.combat.actors = (async () => ({ ok: false, error: { code: "boom", message: "boom" } })) as never;
+  const refused = (await h.state()).combat!;
+  expect(refused.participants.map((p) => p.name)).toEqual(["Guardia", "Ada"]);
+  expect("actors" in refused).toBe(false);
+
+  h.fake.framework.combat.actors = (async () => {
+    throw new Error("disk gone");
+  }) as never;
+  const thrown = (await h.state()).combat!;
+  expect(thrown.participants).toHaveLength(2);
+  expect("actors" in thrown).toBe(false);
 });
 
 test("undo restores the board, never the ledger or the combat", async () => {

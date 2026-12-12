@@ -126,8 +126,8 @@ export function combatOf(
   return {
     notices: notices.slice(-20),
     title: meta?.title ?? "Combattimento",
-    round: Math.max(1, state.round),
-    activeId: state.active && !state.vacated ? (state.order[state.turn] ?? null) : null,
+    round: state.round,
+    activeId: state.round === 0 ? null : state.active && !state.vacated ? (state.order[state.turn] ?? null) : null,
     participants: ordered.map((p) => combatantOf(p, meta?.participants[p.id])),
     notes: meta?.notes ?? "",
     ...(meta?.threadId ? { threadId: meta.threadId } : {}),
@@ -244,10 +244,23 @@ export class CockpitLive {
       const list = await this.framework.log.list();
       if (list.ok) ledger = list.entries.map((entry) => ledgerEntryOf(entry, side.ledger[entry.id]));
       const state = await this.framework.combat.get();
-      if (state.ok && state.combat?.active)
+      if (state.ok && state.combat?.active) {
         combat = combatOf(state.combat, side.combat, this.cards?.pending());
+        const actors = await this.actorsOf();
+        if (actors) combat.actors = actors;
+      }
     }
     return { ...session, state: { ...session.state, ledger, combat } };
+  }
+
+  /** The actors the game system lets act next, or null when there is no such rule or the read fails. Never throws. */
+  private async actorsOf(): Promise<string[] | null> {
+    try {
+      const result = await this.framework.combat.actors();
+      return result.ok && Array.isArray(result.actors) ? result.actors : null;
+    } catch {
+      return null;
+    }
   }
 
   /** Runs one action. Board, position and party go to the store; ledger and combat to the framework. */
@@ -361,7 +374,7 @@ export class CockpitLive {
 
   private async run(op: CombatOp): Promise<CombatState> {
     const result = await this.framework.combat.apply(op);
-    if (!result.ok) throw new StoreError(result.error.message, 409);
+    if (!result.ok) throw new StoreError(result.error.message, 409, result.error.code);
     return result.combat;
   }
 
@@ -405,13 +418,19 @@ export class CockpitLive {
         return { type: "combat.remove", label: "Rimuove combattente", targetId: action.id };
       }
       case "combat.turn": {
-        let state = await this.activeCombat();
-        if (action.activeId === null) throw new StoreError("Il turno si avanza soltanto con next", 409);
-        if (!state.order.includes(action.activeId)) throw new StoreError("Combattente attivo non trovato", 404);
-        for (let steps = 0; steps <= state.order.length && state.order[state.turn] !== action.activeId; steps++)
-          state = await this.run({ op: "next" });
-        const name = state.combatants.find((c) => c.id === action.activeId)?.name ?? "nessuno";
-        return { type: "combat.turn", label: `Turno · ${name}`, targetId: action.activeId };
+        const current = await this.activeCombat();
+        if (action.activeId !== null && !current.order.includes(action.activeId))
+          throw new StoreError("Combattente attivo non trovato", 404);
+        const state = await this.run(
+          action.activeId === null ? { op: "next" } : { op: "next", id: action.activeId },
+        );
+        const activeId = state.order[state.turn];
+        const name = state.combatants.find((c) => c.id === activeId)?.name ?? "nessuno";
+        return {
+          type: "combat.turn",
+          label: `Turno · ${name}`,
+          ...(activeId !== undefined ? { targetId: activeId } : {}),
+        };
       }
       case "combat.notes": {
         await this.activeCombat();

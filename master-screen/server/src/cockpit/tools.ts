@@ -105,7 +105,6 @@ const fieldDescriptions: Record<string, string> = {
   participant: "Partecipante dichiarato dal master.",
   patch: "Campi del partecipante da aggiornare.",
   activeId: "ID del partecipante attivo, oppure null.",
-  round: "Numero del round dichiarato dal master.",
   notes: "Note dello scontro dichiarate dal master.",
   name: "Nome del partecipante allo scontro.",
   initiative: "Iniziativa dichiarata dal master, oppure null.",
@@ -2104,17 +2103,15 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
     ],
     [
       "combat_turn",
-      "Usalo per cambiare il turno soltanto su comando esplicito del master; non avanzarlo autonomamente. Non tirare dadi né scegliere tattiche. Restituisce il riepilogo del turno impostato.",
+      "Usalo solo su ordine esplicito del master. Con activeId null il turno passa come dicono le regole del sistema di gioco (il caso normale); dai un id solo quando il master dice chi agisce e il gioco lascia scegliere la parte. Non impostare mai il round: lo conta il sistema di gioco. Se il gioco rifiuta, spiega al master il motivo con parole semplici. Restituisce il riepilogo del turno.",
       z
         .object({
           activeId: z.string().max(200).nullable(),
-          round: z.number().int().min(1).optional(),
         })
         .strict(),
       (a) => ({
         type: "combat.turn",
         activeId: a.activeId as string | null,
-        ...(a.round !== undefined ? { round: a.round as number } : {}),
       }),
       "Turno combattimento",
     ],

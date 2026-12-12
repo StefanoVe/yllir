@@ -19,6 +19,8 @@ export interface FakeFramework {
   engine: (args: string[]) => EngineRun;
   /** Reviewer answer; absent means the host has no reviewer. */
   reviewApproves?: boolean;
+  /** What `combat.actors()` answers with the actors list; absent or null means the system has no actors rule. */
+  actorsResult?: string[] | null;
   /** Calls made to the watch listener by `emitChange()`. */
   emitChange(): void;
   opened: string[];
@@ -208,6 +210,7 @@ export function createFakeFramework(options: { reviewApproves?: boolean; withRev
       fake.combat = result;
       return { ok: true as const, combat: result };
     },
+    actors: async () => ({ ok: true as const, actors: fake.actorsResult ?? null }),
   };
 
   fake.framework = {

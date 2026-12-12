@@ -75,6 +75,17 @@ describe('CombatDock', () => {
     expect(button!.textContent).toContain('Ogre');
   });
 
+  it('shows only "Not started yet" when the fight has not started: no round number, no name, no separator', () => {
+    session.set(fight({ ...COMBAT, round: 0, activeId: null }));
+    withFight('minimized');
+    const fixture = render();
+    const label = fixture.nativeElement.querySelector('button.dock')?.textContent?.trim();
+    expect(label).toContain('Not started yet');
+    expect(label).not.toContain('Round 0');
+    expect(label).not.toContain('·');
+    expect(label).toBe('Not started yet');
+  });
+
   it('restores the overlay when clicked', () => {
     session.set(fight(COMBAT));
     withFight('minimized');

@@ -119,6 +119,32 @@ test('validates heading keys and nonempty Italian and English labels', () => {
   });
 });
 
+test('turn_order other than initiative or alternating-sides is refused', () => {
+  withRoot((temp) => {
+    writeDnd(temp, replace(source, 'turn_order: initiative', 'turn_order: sideways'));
+    assert.ok(loadAdapter(temp, 'dnd-2024').errors.some((e) => e.code === 'bad-value' && e.path === 'turn_order'));
+  });
+});
+
+test('the D&D manifest loads with turn_order initiative', () => {
+  const loaded = loadAdapter(root, 'dnd-2024');
+  assert.deepEqual(loaded.errors, []);
+  assert.equal(loaded.adapter.turn_order, 'initiative');
+});
+
+test('the Fabula Ultima manifest loads with turn_order alternating-sides', () => {
+  const loaded = loadAdapter(root, 'fabula-ultima');
+  assert.deepEqual(loaded.errors, []);
+  assert.equal(loaded.adapter.turn_order, 'alternating-sides');
+});
+
+test('an adapter without turn_order loads without errors', () => {
+  withRoot((temp) => {
+    writeDnd(temp, source.replace(/^turn_order: .*\n/m, ''));
+    assert.deepEqual(loadAdapter(temp, 'dnd-2024').errors, []);
+  });
+});
+
 test('optional battle_grid is validated and battleGrid gives the square size', () => {
   withRoot((temp) => {
     const plain = replace(source, 'battle_grid:\n  square: 5\n  unit: ft\n', '');

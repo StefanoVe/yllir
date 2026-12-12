@@ -256,7 +256,7 @@ export type CombatOp =
   | { op: 'resource'; id: string; resource: string; delta?: number; value?: number }
   | { op: 'note'; id: string; text: string }
   | { op: 'reveal'; id: string }
-  | { op: 'next' }
+  | { op: 'next'; id?: string }
   | { op: 'end' };
 
 export type BoardCardKind = 'document' | 'image' | 'note';
@@ -353,6 +353,8 @@ export interface CombatantStats {
 export interface CombatRules {
   conditions: { id: string; label: string }[];
   durations: { id: string; label: string }[];
+  /** How the game system advances turns */
+  turnOrder: "initiative" | "alternating-sides";
 }
 
 // A player character as listed for the initiative popup (name and sheet only, no stats).

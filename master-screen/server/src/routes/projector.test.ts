@@ -414,6 +414,17 @@ describe('projectCombat', () => {
     }
   });
 
+  it('marks nobody current while the fight has not started (round 0), and the first combatant once the first turn starts', () => {
+    const notStarted = projectCombat(stateOf({ round: 0, turn: 0, order: ['c-1', 'c-2', 'c-4'] }), null, null);
+    assert.ok(notStarted);
+    assert.equal(notStarted.order.length, 3);
+    assert.equal(notStarted.order.some((row) => row.current), false);
+
+    const firstTurn = projectCombat(stateOf({ round: 1, turn: 0, order: ['c-1', 'c-2', 'c-4'] }), null, null);
+    assert.ok(firstTurn);
+    assert.deepEqual(firstTurn.order.map((row) => row.current), [true, false, false]);
+  });
+
   it('still marks the combatant at the turn index as current when the combat is not vacated', () => {
     const projected = projectCombat(stateOf({ vacated: undefined }), null, null);
     assert.ok(projected);

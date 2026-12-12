@@ -6,9 +6,11 @@ import {
   endEncounter,
   recordEvent,
   advanceTurn,
+  actors,
   validateState,
   statSummary,
 } from './encounter.mjs';
+import { loadAdapter, pluginRootFromHere } from '../../../scripts/lib/adapter.mjs';
 
 const NOW = '2026-11-12T10:00:00.000Z';
 const ctx = { now: NOW };
@@ -778,5 +780,152 @@ template: enemy
     assert.deepEqual(statSummary(adapter, ''), empty);
     assert.deepEqual(statSummary(adapter, {}), empty);
     assert.deepEqual(statSummary(undefined, '| DES | d8 |'), empty);
+  });
+});
+
+describe('alternation and round count (two heroes, two enemies)', () => {
+  // Two heroes and two enemies, one turn each: c-1 Ilde, c-2 Sara, c-3 and c-4 goblins.
+  const duel = () => fighting([
+    { op: 'add', name: 'Ilde', side: 'pc', hp: 20 },
+    { op: 'add', name: 'Sara', side: 'pc', hp: 20 },
+    { op: 'add', name: 'Goblin 1', side: 'enemy', hp: 7 },
+    { op: 'add', name: 'Goblin 2', side: 'enemy', hp: 7 },
+  ]);
+  const sideUp = (state) => (state.combatants.find((c) => c.id === state.order[state.turn]).side === 'enemy' ? 'enemies' : 'heroes');
+  const idUp = (state) => state.order[state.turn];
+
+  test('next without an id alternates between a hero and an enemy', () => {
+    let state = duel();
+    const sides = [];
+    for (let i = 0; i < 4; i++) {
+      state = apply(state, { op: 'next' });
+      sides.push(sideUp(state));
+    }
+    assert.deepEqual(sides, ['heroes', 'enemies', 'heroes', 'enemies']);
+  });
+
+  test('the round stays 1 for the first 4 presses and becomes 2 on the 5th', () => {
+    let state = duel();
+    const rounds = [];
+    for (let i = 0; i < 5; i++) {
+      state = apply(state, { op: 'next' });
+      rounds.push(state.round);
+    }
+    assert.deepEqual(rounds, [1, 1, 1, 1, 2]);
+  });
+
+  test('a hero with turns 2 acts twice in round 1 and the round ends only when nobody can act', () => {
+    let state = fighting([
+      { op: 'add', name: 'Champion', side: 'pc', hp: 30, turns: 2 }, // c-1
+      { op: 'add', name: 'Sara', side: 'pc', hp: 20 }, // c-2
+      { op: 'add', name: 'Goblin 1', side: 'enemy', hp: 7 }, // c-3
+      { op: 'add', name: 'Goblin 2', side: 'enemy', hp: 7 }, // c-4
+    ]);
+    state = apply(state, { op: 'next', id: 'c-1' });
+    assert.equal(idUp(state), 'c-1');
+    // The champion cannot be chosen again while the hero side has just acted: the enemies are due.
+    assert.equal(refusal(state, { op: 'next', id: 'c-1' }), 'wrong-side');
+    state = apply(state, { op: 'next' });
+    assert.equal(sideUp(state), 'enemies');
+    // Once the enemy side has acted, the champion can be chosen again.
+    state = apply(state, { op: 'next', id: 'c-1' });
+    assert.equal(idUp(state), 'c-1');
+    assert.equal(state.round, 1);
+    state = apply(state, { op: 'next' });
+    assert.equal(sideUp(state), 'enemies');
+    assert.equal(state.round, 1);
+    state = apply(state, { op: 'next' });
+    assert.equal(idUp(state), 'c-2');
+    assert.equal(state.round, 1);
+    state = apply(state, { op: 'next' });
+    assert.equal(state.round, 2);
+  });
+
+  test('declared turn_order matches advanceTurn', () => {
+    const loaded = loadAdapter(pluginRootFromHere(), 'fabula-ultima');
+    assert.equal(loaded.ok, true, loaded.errors?.[0]?.message);
+    assert.equal(loaded.adapter.turn_order, 'alternating-sides');
+    let state = duel();
+    state = apply(state, { op: 'next', id: 'c-1' }, loaded.adapter); // a hero opens the round
+    state = apply(state, { op: 'next', id: 'c-3' }, loaded.adapter); // the enemy side is due: accepted
+    assert.equal(refusal(state, { op: 'next', id: 'c-4' }, loaded.adapter), 'wrong-side'); // heroes are due
+    state = apply(state, { op: 'next', id: 'c-2' }, loaded.adapter); // a hero is due: accepted
+    assert.equal(idUp(state), 'c-2');
+  });
+});
+
+describe('actors (who may act next, for the master screen)', () => {
+  // Two heroes and two enemies, one turn each: c-1 Ilde, c-2 Sara, c-3 and c-4 goblins.
+  const duel = () => fighting([
+    { op: 'add', name: 'Ilde', side: 'pc', hp: 20 },
+    { op: 'add', name: 'Sara', side: 'pc', hp: 20 },
+    { op: 'add', name: 'Goblin 1', side: 'enemy', hp: 7 },
+    { op: 'add', name: 'Goblin 2', side: 'enemy', hp: 7 },
+  ]);
+
+  test('before the first turn every living combatant may act, in order: any side may start', () => {
+    assert.deepEqual(actors(adapter, duel()), ['c-1', 'c-2', 'c-3', 'c-4']);
+  });
+
+  test('after the first next (a hero acts), only the living enemies with a turn left are due', () => {
+    const state = apply(duel(), { op: 'next' });
+    assert.equal(state.order[state.turn], 'c-1');
+    assert.deepEqual(actors(adapter, state), ['c-3', 'c-4']);
+  });
+
+  test('when the due side has nobody able to act, the other side\'s able combatants are returned', () => {
+    let state = apply(duel(), { op: 'damage', id: 'c-3', amount: 7 });
+    state = apply(state, { op: 'damage', id: 'c-4', amount: 7 });
+    state = apply(state, { op: 'next' }); // Ilde is up, the enemies have nobody left
+    assert.equal(state.order[state.turn], 'c-1');
+    assert.deepEqual(actors(adapter, state), ['c-2']);
+  });
+
+  test('a defeated combatant, or one with no turn left this round, is never returned', () => {
+    let state = apply(duel(), { op: 'damage', id: 'c-2', amount: 50 }); // Sara is defeated
+    assert.deepEqual(actors(adapter, state), ['c-1', 'c-3', 'c-4']);
+    state = apply(state, { op: 'next' }); // Ilde is up and has used her turn
+    state = apply(state, { op: 'next' }); // Goblin 1 is up
+    assert.equal(state.order[state.turn], 'c-3');
+    // The heroes have nobody able (Ilde has acted, Sara is defeated): the enemy side is still due.
+    assert.deepEqual(actors(adapter, state), ['c-4']);
+  });
+
+  test('when every turn of the round is used, the new round opens with state.first', () => {
+    let state = duel();
+    for (let i = 0; i < 4; i++) state = apply(state, { op: 'next' });
+    assert.equal(state.round, 1);
+    assert.deepEqual(actors(adapter, state), ['c-1', 'c-2']);
+  });
+
+  test('when every combatant is defeated nobody can act and the list is empty', () => {
+    let state = duel();
+    for (const id of ['c-1', 'c-2', 'c-3', 'c-4']) state = apply(state, { op: 'damage', id, amount: 50 });
+    assert.deepEqual(actors(adapter, state), []);
+  });
+
+  test('actors does not change the state it is given', () => {
+    const state = apply(duel(), { op: 'next' });
+    const snapshot = JSON.stringify(state);
+    assert.deepEqual(actors(adapter, state), ['c-3', 'c-4']);
+    assert.equal(JSON.stringify(state), snapshot);
+  });
+});
+
+describe('fifty presses of next on a started fight (two heroes, two enemies)', () => {
+  test('the round rises by at most 1 per press and ends at 1 + floor(49 / 4)', () => {
+    let state = fighting([
+      { op: 'add', name: 'Ilde', side: 'pc', hp: 20 },
+      { op: 'add', name: 'Sara', side: 'pc', hp: 20 },
+      { op: 'add', name: 'Goblin 1', side: 'enemy', hp: 7 },
+      { op: 'add', name: 'Goblin 2', side: 'enemy', hp: 7 },
+    ]);
+    let previous = state.round;
+    for (let press = 1; press <= 50; press++) {
+      state = apply(state, { op: 'next' });
+      assert.ok(state.round - previous <= 1, `press ${press} raised the round from ${previous} to ${state.round}`);
+      previous = state.round;
+    }
+    assert.equal(state.round, 1 + Math.floor((50 - 1) / 4));
   });
 });

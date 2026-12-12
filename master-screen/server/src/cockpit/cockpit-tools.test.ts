@@ -352,7 +352,7 @@ test("lettura, scritture MCP, validazioni e raggruppamento delle azioni", async 
     participant: { name: "Ada", kind: "pc", initiative: 10 },
   });
   await call("combat_update", { id: combatantId, patch: { hp: 12 } });
-  await call("combat_turn", { activeId: combatantId, round: 2 });
+  await call("combat_turn", { activeId: combatantId });
   await call("combat_notes", { notes: "La porta è chiusa" });
   await call("combat_remove", { id: combatantId });
   await call("combat_end", {});
@@ -1422,5 +1422,32 @@ test("un documento di una cartella esterna si legge e si cerca, ma non si riscri
   const written = await call("sheet_update", { path: "shared/Luoghi/Raatnagar.md", markdown: "Nuovo testo." });
   expect(written.isError).toBe(true);
   expect(written.content[0]!.text).toContain("Il documento appartiene al mondo condiviso ed è in sola lettura");
+  await h.close();
+});
+
+test("combat_turn: activeId null sends combat.turn with activeId null and no round; a round is an invalid input", async () => {
+  const h = await setup(new Map());
+  await h.call("combat_start", {
+    title: "Porto",
+    participants: [
+      { name: "Custode", kind: "enemy", initiative: 12, hp: 5, maxHp: 20 },
+      { name: "Ada", kind: "pc", initiative: 10 },
+    ],
+  });
+  const sent: unknown[] = [];
+  const apply = h.live.apply.bind(h.live);
+  h.live.apply = (async (...args: Parameters<typeof h.live.apply>) => {
+    sent.push(args[1]);
+    return apply(...args);
+  }) as typeof h.live.apply;
+
+  const turn = await h.call("combat_turn", { activeId: null });
+  expect(turn.isError).toBeUndefined();
+  expect(sent).toEqual([{ type: "combat.turn", activeId: null }]);
+
+  const rejected = await h.call("combat_turn", { activeId: null, round: 2 });
+  expect(rejected.isError).toBe(true);
+  expect(rejected.content[0]!.text.startsWith("Input non valido")).toBe(true);
+  expect(sent).toHaveLength(1);
   await h.close();
 });

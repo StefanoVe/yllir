@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { pluginRootFromHere } from '../../../../scripts/lib/adapter.mjs';
+import { applyOp, getActors } from './lib/combat-store.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.join(HERE, 'combat.mjs');
@@ -195,5 +196,59 @@ describe('fixed-order and turns options on a D&D game', () => {
     const { code, json } = cli(['add', root, '--name', 'X', '--side', 'enemy', '--hp', '1', '--turns', '2']);
     assert.equal(code, 1);
     assert.equal(json.error.code, 'bad-value');
+  });
+});
+
+describe('getActors on a Fabula Ultima game', () => {
+  let root;
+  let combatFile;
+  before(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'combat-actors-fu-'));
+    const run = spawnSync(process.execPath, [INIT, root, '--name', 'T', '--language', 'en', '--register', 'plain', '--world', 'W', '--seed', 'World seed.md', '--adapter', 'fabula-ultima'], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stdout);
+    const dir = path.join(root, '.campaign', 'state', 'live', SESSION);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(root, '.campaign', 'state', 'live', 'active.json'), JSON.stringify({ sessionId: SESSION }));
+    combatFile = path.join(dir, 'combat.json');
+  });
+  after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  test('with no combat started it returns null actors without throwing', async () => {
+    assert.deepEqual(await getActors(root), { ok: true, actors: null });
+  });
+
+  test('with a started combat it returns the ids that may act, and writes nothing', async () => {
+    assert.equal((await applyOp(root, { op: 'start' })).ok, true);
+    assert.equal((await applyOp(root, { op: 'add', name: 'Ilde', side: 'pc', hp: 20 })).ok, true);
+    assert.equal((await applyOp(root, { op: 'add', name: 'Goblin 1', side: 'enemy', hp: 7 })).ok, true);
+    assert.equal((await applyOp(root, { op: 'add', name: 'Goblin 2', side: 'enemy', hp: 7 })).ok, true);
+    // Before the first turn any side may start.
+    assert.deepEqual(await getActors(root), { ok: true, actors: ['c-1', 'c-2', 'c-3'] });
+    const savedBefore = fs.readFileSync(combatFile, 'utf8');
+    // A hero acts first: the enemies are due.
+    assert.equal((await applyOp(root, { op: 'next' })).ok, true);
+    const savedAfter = fs.readFileSync(combatFile, 'utf8');
+    assert.notEqual(savedBefore, savedAfter);
+    assert.deepEqual(await getActors(root), { ok: true, actors: ['c-2', 'c-3'] });
+    assert.equal(fs.readFileSync(combatFile, 'utf8'), savedAfter);
+  });
+});
+
+describe('getActors on a D&D game', () => {
+  let root;
+  before(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'combat-actors-dnd-'));
+    const run = spawnSync(process.execPath, [INIT, root, '--name', 'T', '--language', 'en', '--register', 'plain', '--world', 'W', '--seed', 'World seed.md', '--adapter', 'dnd-2024'], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stdout);
+    const dir = path.join(root, '.campaign', 'state', 'live', SESSION);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(root, '.campaign', 'state', 'live', 'active.json'), JSON.stringify({ sessionId: SESSION }));
+  });
+  after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  test('a game whose rules have no actors function returns actors null', async () => {
+    assert.equal((await applyOp(root, { op: 'start' })).ok, true);
+    assert.equal((await applyOp(root, { op: 'add', name: 'Goblin 1', side: 'enemy', hp: 7 })).ok, true);
+    assert.deepEqual(await getActors(root), { ok: true, actors: null });
   });
 });

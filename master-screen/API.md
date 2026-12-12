@@ -176,6 +176,7 @@ The cockpit does not write the log or the combat files by hand: each change goes
 ### REST endpoints (`/api/cockpit`)
 
 Errors: `{ "error": "<plain-language message>" }`, status 400 by default, 404 for an unknown cockpit route, 409 for a refused change, 413 for a body or image too large (JSON body max 64 KB; image upload max 15 MB, `png`, `jpg`, `webp` or `gif`).
+A refusal of the game system's combat rules (409 from an action) also carries `code`, a machine code the screen turns into its own words: `wrong-side` (the turn of the other side), `no-turns-left` (the combatant has no turns left this round), `fixed-order` (the turn follows the initiative order). `error` stays the English text of the adapter; the body is `{ "error": "...", "code": "wrong-side" }`.
 
 | Method and path | Request | Response |
 |---|---|---|
@@ -196,6 +197,8 @@ Errors: `{ "error": "<plain-language message>" }`, status 400 by default, 404 fo
 | GET `/api/cockpit/runtime?sessionId=` | | status of the Claude provider and, when `sessionId` is given, of that session's turn |
 
 A combat thread accepts the ordinary session routes (GET, events, messages, cancel, PATCH model, DELETE); `actions`, `files` upload, `undo` and `layout` answer 409. A message to a thread whose fight is over is refused with 409 "Lo scontro è finito: la sua chat è chiusa". Threads are not listed by `GET /api/cockpit/sessions`, and deleting a table session deletes its threads.
+
+The combat of a session view (`state.combat`, `Combat`) carries `actors`: the ids of the combatants the game system lets act next (the alternating-sides model), read on every view from the combat tracker's read-only `getActors`. The field is present only when the game system has such a rule and a fight is active (D&D 2024 has none, so it is absent there); a failed or throwing read leaves it out without failing the view.
 
 Error messages are plain language, in the campaign language, with no stack trace or file path.
 
@@ -257,7 +260,7 @@ Among the combat tools the table agent has only `combat_start`, so it can start 
 A combat thread has these tools and no others. Their changes go to the parent table session (log entries and combat), with the combat system prompt and a digest of the place, the party, the combat line and the thread's last messages.
 - `search_docs`, `read_doc`: as above.
 - `ledger_note`: as above; it may cite the dm messages of the thread as evidence.
-- `combat_start`, `combat_add`, `combat_update`, `combat_remove`, `combat_condition`, `combat_turn`, `combat_notes`, `combat_end`: the combat state (framework library `combat-tracker`), as the master declares it. Nothing is rolled and no tactics are chosen. Player characters carry only name and initiative. The turn advances only on an explicit order.
+- `combat_start`, `combat_add`, `combat_update`, `combat_remove`, `combat_condition`, `combat_turn`, `combat_notes`, `combat_end`: the combat state (framework library `combat-tracker`), as the master declares it. Nothing is rolled and no tactics are chosen. Player characters carry only name and initiative. The turn advances only on an explicit order. `combat_turn` (and `combat.turn`) takes only `activeId`: `null` runs the game system's next turn once, and an id is sent only where the game lets the side choose (a refusal comes back as an error). There is no `round` field: a request that carries one is rejected, because the game system counts the rounds.
 - `find_battle_map`: battle maps of the campaign, filtered by the place (title or path of the sheet that holds them), with grid size when known.
 - `battle_map_set`: shows a battle map on the battle screen of the open session.
 - `battle_move`: moves a combatant's chip to a grid cell, only when the master says where it is.
@@ -296,6 +299,7 @@ Owned by `routes/battle.ts` and `cockpit-host/battle.ts`. Battle state lives in 
 | GET `/api/battle/players` | | `{ players: LivePlayer[] }` (name and ref only) |
 | GET `/api/battle/maps?place=` | `place` optional | battle maps of the campaign (category `Battlemap`), filtered by the title or the path of the sheet that holds them, accents and case ignored |
 | GET `/api/battle/stats/:combatantId` | | `CombatantStats` (`lines`, `actions`, `image?`, `card?`, `source?`); 404 when the id is not in the active combat |
+| GET `/api/battle/rules` | | `CombatRules`: `conditions` and `durations` of the game system, each `{ id, label }`, and `turnOrder`: `"initiative"` (the default, also when there is no adapter) or `"alternating-sides"` (when the adapter declares `turn_order: alternating-sides`), how the game system advances turns |
 
 `CombatantStats.card?` is the sheet's `ActionCard` (`sheet`, `sheetHash`, `actions: CardAction[]`, `traits?`, `at`), and `source?` is `'agent'` when `card` is set or `'parser'` when only the deterministic `actions` are available. `CardAction` has `name`, `timing` (`own_turn` | `any_turn` | `others_turns`), `cost` (`action` | `bonus` | `reaction` | `legendary` | `free` | `movement`), `kind` (`attack` | `save` | `spell` | `utility` | `movement`), optional `toHit`, `damage[]`, `save`, `range`, `area`, `recharge`, `uses`, `trigger`, and `effect` (one sentence in the campaign language). Both are defined in `shared/src/types.ts`.
 
