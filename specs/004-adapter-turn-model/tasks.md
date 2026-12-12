@@ -82,9 +82,9 @@ Declares the model and exposes it. Fields: `adapter.yaml turn_order`, `CombatRul
 
 - [X] T025 [P] Test that each adapter's declared `turn_order` matches its `advanceTurn` (`initiative`: `next` with id refused with `fixed-order`; `alternating-sides`: id accepted when due) in `yllir/modules/systems/dnd-2024/encounter.test.mjs` and `fabula-ultima/encounter.test.mjs` (issue comment 2026-12-12)
 - [X] T026a [P] Test that a `combat.json` saved before this change (round and turn set) is shown unchanged (FR-011), and a test that 50 consecutive `next` presses on each adapter never raise the round by more than the rules allow (SC-004), in `yllir/modules/systems/*/encounter.test.mjs` and `master-screen/server/src/cockpit/cockpit-combat-turn.test.ts`
-- [ ] T026 Run `find yllir -name '*.test.mjs' | xargs node --test` and the master screen server and client test suites; report failures, do not commit on failure
-- [ ] T027 Versions: framework minor bump in `yllir/.claude-plugin/plugin.json`; master screen minor bump in `master-screen/VERSION` with the same version and release URL in `yllir/master-screen.json`; news file `yllir/news/<version>.md` for the master (plain words)
-- [ ] T028 One commit with this task's files only, message ending `Refs #151` (`Fixes #151` only if the acceptance of the issue is met), and a comment on issue 151 with the progress, shown to the author before posting
+- [X] T026 Run `find yllir -name '*.test.mjs' | xargs node --test` and the master screen server and client test suites; report failures, do not commit on failure
+- [X] T027 Versions: framework minor bump in `yllir/.claude-plugin/plugin.json`; master screen minor bump in `master-screen/VERSION` with the same version and release URL in `yllir/master-screen.json`; news file `yllir/news/<version>.md` for the master (plain words)
+- [X] T028 One commit with this task's files only, message ending `Refs #151` (`Fixes #151` only if the acceptance of the issue is met), and a comment on issue 151 with the progress, shown to the author before posting
 
 ## Dependencies
 
