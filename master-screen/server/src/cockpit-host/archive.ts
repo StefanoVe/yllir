@@ -230,6 +230,7 @@ export function createArchive(ctx: Ctx, categories: CampaignCategories, prepare:
           ...(doc.printed !== undefined ? { printed: doc.printed } : {}),
           excerpt: result.snippet,
           anchor: '',
+          ...(result.similarTo !== undefined ? { similarTo: result.similarTo } : {}),
         });
       }
       return { hits: hits.slice(offset, offset + HIT_PAGE), total: hits.length };

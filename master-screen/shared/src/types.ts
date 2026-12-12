@@ -28,8 +28,14 @@ export interface DocResponse {
   backlinks: { path: string; title: string }[];
 }
 
-export interface SearchHit { path: string; title: string; snippet: string; masterOnly: boolean }
-export interface SearchResponse { query: string; hits: SearchHit[] }
+export interface SearchHit {
+  path: string; title: string; snippet: string; masterOnly: boolean;
+  similarTo?: string; // title or alias the query resembles; absent for exact and prefix hits
+}
+export interface SearchResponse {
+  query: string; hits: SearchHit[];
+  didYouMean?: string; // whole query with its unknown word replaced by the closest real word
+}
 
 export type FileStatus = 'added' | 'modified' | 'deleted' | 'renamed';
 export interface ChangedFile { path: string; status: FileStatus; from?: string }

@@ -8,8 +8,16 @@ import express from 'express';
 import type { ChecksResponse, DocResponse, DocsResponse, SearchResponse } from '../../../shared/src/types.js';
 import { createCtx, type Ctx } from '../context.js';
 import { CHECK_FAILED_MESSAGE } from '../docs/checks.js';
-import { invalidateDocsIndex } from '../docs/index-cache.js';
+import {
+  getSearchIndex,
+  invalidateDocsIndex,
+  searchIndex,
+  suggestFor,
+  type SearchDoc,
+  type SearchIndex,
+} from '../docs/index-cache.js';
 import { sanitizeFragment, renderParts } from '../docs/markdown.js';
+import { loadDocModules, type DocModules } from '../docs/scan.js';
 import { request, startServer, type RunningServer } from '../testing.js';
 import { registerDocsRoutes } from './docs.js';
 
@@ -392,5 +400,358 @@ describe('docs routes', () => {
     } finally {
       await broken.close();
     }
+  });
+});
+
+// Typo-tolerant search: a synthetic campaign with names one letter apart, an alias and a
+// master-only homonym. Searched through the real index (getSearchIndex) and the route.
+const FUZZY_CAMPAIGN_YAML = `schema: 1
+campaign:
+  name: Typo Fixture
+  slug: typo-fixture
+  seed: seed.md
+language:
+  main: en
+structure:
+  - folder: places
+    type: places
+  - folder: secrets
+    type: master-only
+`;
+
+const placeDoc = (id: string, title: string, body: string, aliases?: string) => `<!-- yllir
+id: ${id}
+kind: place
+provenance: master
+${aliases === undefined ? '' : `aliases: [${aliases}]\n`}-->
+# ${title}
+
+${body}
+`;
+
+const WORD_RE = /[\p{L}\p{N}]+/gu;
+
+/** A search document built by hand, with the same folding the real index uses. */
+function handDoc(fold: DocModules['fold'], docPath: string, title: string, aliases: string[] = [], text = ''): SearchDoc {
+  const { folded, map } = fold.foldText(text);
+  const words = [...folded.matchAll(WORD_RE)].map((match) => ({ word: match[0], pos: match.index ?? 0 }));
+  return {
+    path: docPath,
+    title,
+    masterOnly: false,
+    text,
+    folded,
+    map,
+    words,
+    titleWords: fold.foldText(title).folded.match(WORD_RE) ?? [],
+    aliasWords: aliases.flatMap((alias) =>
+      (fold.foldText(alias).folded.match(WORD_RE) ?? []).map((word) => ({ word, alias })),
+    ),
+  };
+}
+
+function handIndex(docs: SearchDoc[]): SearchIndex {
+  return { view: 'master', docs, vocabulary: [] };
+}
+
+describe('typo-tolerant search', () => {
+  let tmp: string;
+  let server: RunningServer;
+  let ctx: Ctx;
+  let fold: DocModules['fold'];
+  let master: SearchIndex;
+  let publicIndex: SearchIndex;
+
+  before(async () => {
+    tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'ms-fuzzy-'));
+    const write = async (rel: string, content: string) => {
+      await fs.mkdir(path.dirname(path.join(tmp, rel)), { recursive: true });
+      await fs.writeFile(path.join(tmp, rel), content);
+    };
+    await write('campaign.yaml', FUZZY_CAMPAIGN_YAML);
+    await write('seed.md', '# Seed\n\nA quiet world.\n');
+    await write('places/merivale.md', placeDoc('merivale', 'Merivale', 'The old port of Merivale stands on the bay.'));
+    await write('places/merivala.md', placeDoc('merivala', 'Merivala', 'A quiet village inland.'));
+    await write('places/thornwick.md', placeDoc('thornwick', 'Thornwick Keep', 'A keep of grey stone.', 'Vellara Hold'));
+    await write('places/corvana.md', placeDoc('corvana', 'Corvana', 'A hill fort.'));
+    await write('places/dunmere.md', placeDoc('dunmere', 'Dunmere', 'A mill town.', 'Corvanne'));
+    await write('secrets/shadow.md', placeDoc('shadow', 'Mervala Ledger', 'A ledger of debts.'));
+    server = await startServer((port) => {
+      ctx = createCtx({ campaignRoot: tmp, frameworkRoot: REAL_FRAMEWORK, port, log: () => {} });
+      return apiFor(ctx);
+    });
+    const mods = await loadDocModules(ctx);
+    fold = mods.fold;
+    master = await getSearchIndex(ctx, 'master', mods);
+    publicIndex = await getSearchIndex(ctx, 'public', mods);
+  });
+
+  after(async () => {
+    await server.close();
+    invalidateDocsIndex(tmp);
+    await fs.rm(tmp, { recursive: true, force: true });
+  });
+
+  const find = (index: SearchIndex, q: string, limit?: number) => searchIndex(index, q, fold, limit);
+  const hitOf = (index: SearchIndex, q: string, title: string) => find(index, q).find((hit) => hit.title === title);
+
+  it('a typo finds the document as similar to its title', () => {
+    const hit = hitOf(master, 'Mervale', 'Merivale');
+    assert.ok(hit, 'Mervale finds Merivale');
+    assert.equal(hit.similarTo, 'Merivale');
+  });
+
+  it('an exact match ranks before a similar one and carries no similarTo', () => {
+    const hits = find(master, 'Merivale');
+    assert.equal(hits[0].title, 'Merivale');
+    assert.equal(hits[0].similarTo, undefined);
+    assert.ok('similarTo' in hits[1] && hits[1].similarTo === 'Merivala', 'Merivala follows as similar');
+  });
+
+  it('a typo of an alias finds the document, labelled with the alias as written', () => {
+    const hit = hitOf(master, 'Velara', 'Thornwick Keep');
+    assert.ok(hit, 'Velara finds the document through its alias');
+    assert.equal(hit.similarTo, 'Vellara Hold');
+  });
+
+  it('a wrong word of 3 letters finds nothing', () => {
+    assert.deepEqual(find(master, 'Ulk'), []);
+  });
+
+  it('a correct prefix is never marked similar', () => {
+    const hits = find(master, 'Meri');
+    assert.deepEqual(hits.map((hit) => hit.title).sort(), ['Merivala', 'Merivale']);
+    for (const hit of hits) assert.equal(hit.similarTo, undefined, hit.title);
+  });
+
+  it('accent and capital differences are not typos', () => {
+    const hit = hitOf(master, 'MÉRIVALE', 'Merivale');
+    assert.ok(hit, 'accented capitals find the document');
+    assert.equal(hit.similarTo, undefined);
+    assert.equal(find(master, 'mérivale')[0].title, 'Merivale');
+    assert.equal(find(master, 'mérivale')[0].similarTo, undefined);
+  });
+
+  it('a half-typed word with a typo matches the start of a title', () => {
+    const hit = hitOf(master, 'Merivl', 'Merivale');
+    assert.ok(hit, 'Merivl finds Merivale');
+    assert.equal(hit.similarTo, 'Merivale');
+  });
+
+  it('a half-typed correct word of 3 letters is an exact prefix, never a similar match', () => {
+    for (const hit of find(master, 'Mer')) assert.equal(hit.similarTo, undefined, hit.title);
+  });
+
+  it('a two-word query with one exact word and one typo finds the document through the typo', () => {
+    const hit = hitOf(master, 'Thornwik Keep', 'Thornwick Keep');
+    assert.ok(hit, 'Thornwik Keep finds Thornwick Keep');
+    assert.equal(hit.similarTo, 'Thornwick Keep');
+  });
+
+  it('a master-only document never appears in the public search, and does in the master one', async () => {
+    const publicHits = find(publicIndex, 'Mervale');
+    assert.ok(!publicHits.some((hit) => hit.title === 'Mervala Ledger'), 'homonym leaked to the public index');
+    assert.ok(find(master, 'Mervale').some((hit) => hit.title === 'Mervala Ledger'));
+
+    const res = await request(server.port, { path: `/api/search?q=${encodeURIComponent('Mervale')}&view=public` });
+    assert.equal(res.status, 200);
+    const hits = (res.json as SearchResponse).hits;
+    assert.ok(hits.some((hit) => hit.title === 'Merivale'), 'public route finds the public document');
+    assert.ok(!hits.some((hit) => hit.path.startsWith('secrets/')), 'public route leaked a master-only document');
+  });
+
+  it('the limit holds: similar results never push out exact ones', () => {
+    assert.deepEqual(find(master, 'Merivale', 1).map((hit) => hit.title), ['Merivale']);
+    assert.deepEqual(find(master, 'Merivale', 2).map((hit) => hit.title), ['Merivale', 'Merivala']);
+    assert.equal(find(master, 'Merivale', 2)[1].similarTo, 'Merivala');
+  });
+
+  it('similar results: a one-letter difference comes before a two-letter difference', () => {
+    const index = handIndex([
+      handDoc(fold, 'two.md', 'Meriwala'),
+      handDoc(fold, 'one.md', 'Merivala'),
+      handDoc(fold, 'exact.md', 'Merivale'),
+    ]);
+    assert.deepEqual(find(index, 'Merivale').map((hit) => hit.title), ['Merivale', 'Merivala', 'Meriwala']);
+    assert.equal(find(index, 'Merivale')[2].similarTo, 'Meriwala');
+  });
+
+  it('similar results: at equal distance a title match comes before an alias match', () => {
+    const index = handIndex([
+      handDoc(fold, 'alias.md', 'Dunmere', ['Corvanne']),
+      handDoc(fold, 'title.md', 'Corvana'),
+    ]);
+    const hits = find(index, 'Corvane');
+    assert.deepEqual(hits.map((hit) => hit.title), ['Corvana', 'Dunmere']);
+    assert.equal(hits[1].similarTo, 'Corvanne');
+  });
+
+  it('answers a typo query on 2,000 documents in under one second', () => {
+    const syllables = ['mer', 'iva', 'le', 'cor', 'van', 'ne', 'dun', 'mo', 'ra', 'thorn', 'wick', 'vel'];
+    const docs: SearchDoc[] = [];
+    for (let i = 0; i < 2000; i++) {
+      const name = `${syllables[i % 12]}${syllables[(i * 7) % 12]}${syllables[(i * 13) % 12]}${i}`;
+      docs.push(handDoc(fold, `gen/${i}.md`, name, [`${name}x`], 'A generated place with some body text.'));
+    }
+    docs.push(handDoc(fold, 'target.md', 'Merivale', [], 'The old port.'));
+    const index = handIndex(docs);
+    const started = performance.now();
+    const hits = find(index, 'Mervale');
+    const elapsed = performance.now() - started;
+    assert.ok(hits.some((hit) => hit.title === 'Merivale'));
+    assert.ok(elapsed < 1000, `typo query took ${elapsed.toFixed(1)} ms`);
+  });
+});
+
+describe('similar names stay separate', () => {
+  let fold: DocModules['fold'];
+
+  before(async () => {
+    fold = (await loadDocModules({ frameworkRoot: REAL_FRAMEWORK })).fold;
+  });
+
+  const find = (index: SearchIndex, q: string) => searchIndex(index, q, fold);
+  const twins = () =>
+    handIndex([
+      handDoc(fold, 'places/merivale.md', 'Merivale'),
+      handDoc(fold, 'places/merivala.md', 'Merivala'),
+      handDoc(fold, 'people/aldric-a.md', 'Aldric'),
+      handDoc(fold, 'people/aldric-b.md', 'Aldric'),
+    ]);
+
+  it('searching Merivale lists both, the exact one first and the other as similar', () => {
+    const hits = find(twins(), 'Merivale');
+    assert.deepEqual(hits.map((hit) => [hit.title, hit.similarTo]), [
+      ['Merivale', undefined],
+      ['Merivala', 'Merivala'],
+    ]);
+  });
+
+  it('searching Merivala lists both, the exact one first and the other as similar', () => {
+    const hits = find(twins(), 'Merivala');
+    assert.deepEqual(hits.map((hit) => [hit.title, hit.similarTo]), [
+      ['Merivala', undefined],
+      ['Merivale', 'Merivale'],
+    ]);
+  });
+
+  it('two documents with the same title are both listed', () => {
+    const hits = find(twins(), 'Aldric');
+    assert.deepEqual(hits.map((hit) => hit.path).sort(), ['people/aldric-a.md', 'people/aldric-b.md']);
+    for (const hit of hits) assert.equal(hit.similarTo, undefined, hit.path);
+  });
+
+  it('across the suite queries, no similar result is listed before an exact one', () => {
+    const index = handIndex([
+      ...twins().docs,
+      handDoc(fold, 'places/meriva.md', 'Meriva', ['Merivalo']),
+      handDoc(fold, 'places/elders.md', 'Elders', [], 'Merivale is mentioned in the body.'),
+    ]);
+    const queries = ['Merivale', 'Merivala', 'Mervale', 'Meriva', 'Meri', 'Aldric', 'Aldrik', 'Merivale Aldric', 'Merivlo'];
+    for (const query of queries) {
+      let sawSimilar = false;
+      for (const hit of find(index, query)) {
+        if (hit.similarTo !== undefined) sawSimilar = true;
+        else assert.ok(!sawSimilar, `"${query}": exact "${hit.title}" listed after a similar result`);
+      }
+    }
+  });
+});
+
+describe('did you mean', () => {
+  let fold: DocModules['fold'];
+  let index: SearchIndex;
+
+  before(async () => {
+    fold = (await loadDocModules({ frameworkRoot: REAL_FRAMEWORK })).fold;
+    // An index whose vocabulary is built as the real index builds it: distinct title and alias words.
+    const docs = [
+      handDoc(fold, 'places/merivale.md', 'Merivale', [], 'The capitano keeps the old port.'),
+      handDoc(fold, 'places/thornwick.md', 'Thornwick Keep', ['Vellara Hold']),
+    ];
+    index = handIndex(docs);
+    index.vocabulary = [
+      ...new Set(docs.flatMap((doc) => [...doc.titleWords, ...doc.aliasWords.map((entry) => entry.word)])),
+    ].sort();
+  });
+
+  it('a misspelled word suggests the closest real word', () => {
+    assert.equal(suggestFor(index, 'Mervale', fold, 0), 'Merivale');
+  });
+
+  it('the other words of the query are kept as typed', () => {
+    assert.equal(suggestFor(index, 'capitano Mervale', fold, 0), 'capitano Merivale');
+  });
+
+  it('a query with 3 or more exact results gets no suggestion', () => {
+    assert.equal(suggestFor(index, 'Mervale', fold, 3), undefined);
+  });
+
+  it('a 3-letter unknown word gets no suggestion', () => {
+    assert.equal(suggestFor(index, 'Ulk', fold, 0), undefined);
+  });
+
+  it('a query whose words are all known gets no suggestion', () => {
+    assert.equal(suggestFor(index, 'Merivale', fold, 0), undefined);
+    assert.equal(suggestFor(index, 'Meri', fold, 0), undefined);
+  });
+
+  it('an unknown word with nothing close gets no suggestion', () => {
+    assert.equal(suggestFor(index, 'Zzqxwvut', fold, 0), undefined);
+  });
+});
+
+// The did-you-mean suggestion on the /search route: a synthetic campaign on disk, searched over HTTP.
+describe('did you mean on the search route', () => {
+  let tmp: string;
+  let server: RunningServer;
+
+  before(async () => {
+    tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'ms-didyoumean-'));
+    const write = async (rel: string, content: string) => {
+      await fs.mkdir(path.dirname(path.join(tmp, rel)), { recursive: true });
+      await fs.writeFile(path.join(tmp, rel), content);
+    };
+    await write('campaign.yaml', FUZZY_CAMPAIGN_YAML);
+    await write('seed.md', '# Seed\n\nA quiet world.\n');
+    await write('places/merivale.md', placeDoc('merivale', 'Merivale', 'The old port of Merivale stands on the bay.'));
+    await write('places/capitano.md', placeDoc('capitano', 'Capitano Brask', 'A captain of the guard.'));
+    server = await startServer((port) => {
+      const ctx = createCtx({ campaignRoot: tmp, frameworkRoot: REAL_FRAMEWORK, port, log: () => {} });
+      return apiFor(ctx);
+    });
+  });
+
+  after(async () => {
+    await server.close();
+    invalidateDocsIndex(tmp);
+    await fs.rm(tmp, { recursive: true, force: true });
+  });
+
+  const search = async (q: string) => {
+    const res = await request(server.port, { path: `/api/search?q=${encodeURIComponent(q)}` });
+    assert.equal(res.status, 200);
+    return res.json as SearchResponse;
+  };
+
+  it('a typo sends didYouMean with the corrected word, and the hit is similar', async () => {
+    const body = await search('Mervale');
+    const hit = body.hits.find((h) => h.title === 'Merivale');
+    assert.ok(hit, 'Mervale finds Merivale');
+    assert.equal(hit.similarTo, 'Merivale');
+    assert.equal(body.didYouMean, 'Merivale');
+  });
+
+  it('an exact query has no didYouMean key and its hit has no similarTo key', async () => {
+    const body = await search('Merivale');
+    assert.equal('didYouMean' in body, false);
+    const hit = body.hits.find((h) => h.title === 'Merivale');
+    assert.ok(hit, 'Merivale is found');
+    assert.equal('similarTo' in hit, false);
+  });
+
+  it('a two-word query keeps the known word and corrects only the unknown one', async () => {
+    const body = await search('capitano Mervale');
+    assert.equal(body.didYouMean, 'capitano Merivale');
   });
 });

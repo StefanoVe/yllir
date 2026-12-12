@@ -160,6 +160,8 @@ export const it: Record<TranslationKey, string> = {
   'search.close': 'Chiudi',
   'search.loading': 'Ricerca in corso…',
   'search.results': 'Risultati',
+  'search.similarTo': 'simile a {word}',
+  'search.didYouMean': 'Forse intendevi {word}?',
   'search.browse': 'Preferiti e recenti',
   'search.emptyBrowse': 'I documenti che apri compaiono qui, per tornarci più in fretta.',
   'search.noResults': 'Nessun risultato, per ora. Prova una parola più breve o un\'altra grafia.',

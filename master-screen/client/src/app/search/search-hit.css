@@ -34,6 +34,27 @@
   overflow-wrap: anywhere;
 }
 
+.row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-1);
+  min-width: 0;
+}
+
+.row-similar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.row-similar lucide-angular {
+  display: inline-flex;
+  flex: none;
+}
+
 .row-snippet {
   color: var(--color-text);
   font-size: var(--font-size-sm);

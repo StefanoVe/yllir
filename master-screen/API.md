@@ -109,7 +109,7 @@ All under `/api`, JSON, UTF-8. Errors: `{ "error": "<plain-language message>" }`
 | GET `/status` | | `StatusResponse` |
 | GET `/docs` | | `DocsResponse` |
 | GET `/docs/read` | `?path=<rel>&view=master\|public` (default `master`) | `DocResponse`; 404 for a path outside the campaign, inside `.campaign/` or not Markdown |
-| GET `/search` | `?q=<text>&view=` | `SearchResponse`, max 30 hits. Whole words and prefixes, case and accent insensitive (use the framework's `fold.mjs`). `view=public` searches only public text. |
+| GET `/search` | `?q=<text>&view=` | `SearchResponse`, max 30 hits. Whole words and prefixes, case and accent insensitive (use the framework's `fold.mjs`). If a query word matches nothing, titles and aliases are also compared with a small typo tolerance (1 difference from 4 letters, 2 from 8; words of 5 letters or more are also compared with word beginnings); those hits come after every exact or prefix hit, closest first, and carry `similarTo` (the title or alias they resemble). `didYouMean` (the whole query with its unknown word replaced by the closest real word) appears only when fewer than 3 hits are exact or prefix and some word is unknown. `view=public` searches only public text. |
 | GET `/changes` | `?limit=30` | `ChangesResponse` |
 | GET `/changes/:id/diff` | | `DiffResponse` |
 | POST `/changes/undo` | `{ id?: string }` (default: newest group that is not undone and not an undo) | `UndoResponse` |
@@ -214,7 +214,7 @@ Error messages are plain language, in the campaign language, with no stack trace
 These are the tools of `COCKPIT_TOOL_NAMES` (`server/src/cockpit/tools.ts`), in the campaign language in their descriptions. The list is split by turn: the table has the tools below, and a combat thread has the tools under "Combat thread tools" at the end of this section.
 
 Reading the campaign:
-- `search_docs`: finds names or themes in the sources the master can see (up to 12 hits).
+- `search_docs`: finds names or themes in the sources the master can see (up to 12 hits). Hits found only through a typo come after the exact ones and carry `similarTo`; the order and hits are those of `GET /search`.
 - `read_doc`: reads a document or a section and lists its headings; the text may be truncated, and the result says so.
 - `plot_neighbors`: the plot node of the current scene, with its predecessors, successors and optional branches.
 - `session_outline`: a whole session or activity: scenes in order, sections, branches, linked sheets and maps.

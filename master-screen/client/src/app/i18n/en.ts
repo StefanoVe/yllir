@@ -159,6 +159,8 @@ export const en = {
   'search.close': 'Close',
   'search.loading': 'Searching…',
   'search.results': 'Results',
+  'search.similarTo': 'similar to {word}',
+  'search.didYouMean': 'Did you mean {word}?',
   'search.browse': 'Favourites and recent',
   'search.emptyBrowse': 'Documents you open show up here, so you can come back to them.',
   'search.noResults': 'Nothing matches yet. Try a shorter word or another spelling.',

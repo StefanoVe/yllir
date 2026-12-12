@@ -9,7 +9,7 @@ import type { Ctx } from '../context.js';
 import { runEngine } from '../engine.js';
 import { wrap } from '../http.js';
 import { CHECK_FAILED_MESSAGE, getChecks, runChecks } from '../docs/checks.js';
-import { getSearchIndex, searchIndex } from '../docs/index-cache.js';
+import { getSearchIndex, searchIndex, suggestFor } from '../docs/index-cache.js';
 import {
   categoryOf,
   listCampaignDocuments,
@@ -210,14 +210,19 @@ export function registerDocsRoutes(app: Router, ctx: Ctx): void {
       const view = viewOf(req.query.view);
       const mods = await loadDocModules(ctx);
       const index = await getSearchIndex(ctx, view, mods);
+      const found = searchIndex(index, query, mods.fold);
+      const exactCount = found.filter((hit) => hit.similarTo === undefined).length;
+      const suggestion = suggestFor(index, query, mods.fold, exactCount);
       const body: SearchResponse = {
         query,
-        hits: searchIndex(index, query, mods.fold).map((hit) => ({
+        hits: found.map((hit) => ({
           path: hit.path,
           title: hit.title,
           snippet: hit.snippet,
           masterOnly: hit.masterOnly,
+          ...(hit.similarTo !== undefined ? { similarTo: hit.similarTo } : {}),
         })),
+        ...(suggestion !== undefined ? { didYouMean: suggestion } : {}),
       };
       res.json(body);
     }),

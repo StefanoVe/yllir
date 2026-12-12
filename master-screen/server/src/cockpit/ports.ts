@@ -35,6 +35,8 @@ export interface Hit extends Doc {
   trackId?: string;
   excerpt: string;
   anchor: string;
+  /** Title or alias the query resembles; set only for typo-tolerant hits, absent for exact and prefix hits. */
+  similarTo?: string;
 }
 
 /** A battle map or map of the campaign. */

@@ -103,4 +103,42 @@ describe('Palette', () => {
     ]);
     expect(api.search).not.toHaveBeenCalled();
   });
+
+  async function searchFor(term: string) {
+    const fixture = TestBed.createComponent(Palette);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    component.onInput(term);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return { fixture, component };
+  }
+
+  it('shows the corrected query on one line when the server has a suggestion', async () => {
+    api.search.mockResolvedValueOnce({ query: 'capitano Mervale', hits, didYouMean: 'capitano Merivale' });
+    const { fixture } = await searchFor('capitano Mervale');
+    const line = fixture.nativeElement.querySelector('.suggest') as HTMLButtonElement | null;
+    expect(line).not.toBeNull();
+    expect(line?.tagName).toBe('BUTTON');
+    expect(line?.getAttribute('type')).toBe('button');
+    expect(line?.textContent).toContain('Did you mean capitano Merivale?');
+  });
+
+  it('shows no suggestion line when the response has none', async () => {
+    const { fixture } = await searchFor('vell');
+    expect(fixture.nativeElement.querySelector('.suggest')).toBeNull();
+  });
+
+  it('sets the text to the corrected query and searches it at once when the line is clicked', async () => {
+    api.search.mockResolvedValueOnce({ query: 'capitano Mervale', hits, didYouMean: 'capitano Merivale' });
+    const { fixture, component } = await searchFor('capitano Mervale');
+    const line = fixture.nativeElement.querySelector('.suggest') as HTMLButtonElement;
+    line.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    expect(component.query.text()).toBe('capitano Merivale');
+    expect(api.search.mock.calls.at(-1)?.[0]).toBe('capitano Merivale');
+  });
 });

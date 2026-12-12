@@ -1,5 +1,5 @@
 import { Component, computed, input, output } from '@angular/core';
-import { EyeOff, LucideAngularModule } from 'lucide-angular';
+import { EyeOff, LucideAngularModule, SpellCheck } from 'lucide-angular';
 import { highlightSegments } from './highlight';
 import type { SearchEntry } from './search-query';
 import { inject } from '@angular/core';
@@ -31,7 +31,15 @@ import { I18n, type TranslationKey } from '../i18n';
         </span>
       }
     </span>
-    <span class="row-path">{{ entry().path }}</span>
+    <span class="row-meta">
+      <span class="row-path">{{ entry().path }}</span>
+      @if (similarLabel(); as label) {
+        <span class="row-similar" [attr.title]="label">
+          <lucide-angular [img]="icons.SpellCheck" [size]="14" aria-hidden="true" />
+          <span>{{ label }}</span>
+        </span>
+      }
+    </span>
     @if (snippetParts().length > 0) {
       <span class="row-snippet">
         @for (part of snippetParts(); track $index) {
@@ -44,7 +52,7 @@ import { I18n, type TranslationKey } from '../i18n';
 })
 export class SearchHitRow {
   private readonly i18n = inject(I18n);
-  readonly icons = { EyeOff };
+  readonly icons = { EyeOff, SpellCheck };
 
   readonly entry = input.required<SearchEntry>();
   readonly query = input('');
@@ -56,6 +64,12 @@ export class SearchHitRow {
 
   readonly titleParts = computed(() => highlightSegments(this.entry().title, this.query()));
   readonly snippetParts = computed(() => highlightSegments(this.entry().snippet, this.query()));
+
+  /** Visible text for a typo match, e.g. "similar to Vell"; null for exact and prefix hits. */
+  readonly similarLabel = computed(() => {
+    const word = this.entry().similarTo;
+    return word ? this.i18n.t('search.similarTo', { word }) : null;
+  });
 
   masterLabel(): string {
     return this.i18n.t('reader.masterOnly');

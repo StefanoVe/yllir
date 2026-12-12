@@ -1,8 +1,9 @@
-import { signal } from '@angular/core';
+import { inject, signal } from '@angular/core';
 import type { DocSummary, SearchHit } from '@shared/types';
 import { ApiService, isApiFailure } from '../core/api.service';
 import type { DocNavService } from '../core/doc-nav.service';
 import type { ViewModeService } from '../core/view-mode.service';
+import { I18n } from '../i18n';
 
 export const SEARCH_DEBOUNCE_MS = 150;
 
@@ -13,6 +14,8 @@ export interface SearchEntry {
   masterOnly: boolean;
   snippet: string;
   group: 'hit' | 'favourite' | 'recent';
+  /** Title or alias the query resembles; set only for typo (similar) matches. */
+  similarTo?: string;
 }
 
 export function hitEntries(hits: readonly SearchHit[]): SearchEntry[] {
@@ -22,6 +25,7 @@ export function hitEntries(hits: readonly SearchHit[]): SearchEntry[] {
     masterOnly: hit.masterOnly,
     snippet: hit.snippet,
     group: 'hit',
+    ...(hit.similarTo !== undefined ? { similarTo: hit.similarTo } : {}),
   }));
 }
 
@@ -50,10 +54,13 @@ export type SearchStatus = 'idle' | 'loading' | 'done' | 'error';
 export class SearchQuery {
   readonly text = signal('');
   readonly hits = signal<SearchHit[]>([]);
+  /** The whole query corrected by the server; empty when there is no suggestion. */
+  readonly didYouMean = signal('');
   readonly status = signal<SearchStatus>('idle');
   readonly error = signal<string | null>(null);
   readonly titles = signal<ReadonlyMap<string, DocSummary>>(new Map());
 
+  private readonly i18n = inject(I18n);
   private timer: ReturnType<typeof setTimeout> | null = null;
   private seq = 0;
   private searched = '';
@@ -76,6 +83,7 @@ export class SearchQuery {
     if (query === '') {
       this.cancelPending();
       this.hits.set([]);
+      this.didYouMean.set('');
       this.error.set(null);
       this.status.set('idle');
       return;
@@ -84,6 +92,21 @@ export class SearchQuery {
       this.timer = null;
       void this.run(query);
     }, SEARCH_DEBOUNCE_MS);
+  }
+
+  /** The suggestion as shown to the user, e.g. "Did you mean X?"; empty when there is none. */
+  didYouMeanLabel(): string {
+    const word = this.didYouMean();
+    return word === '' ? '' : this.i18n.t('search.didYouMean', { word });
+  }
+
+  /** The user accepted the suggestion: use the corrected query at once, without waiting for a pause. */
+  acceptSuggestion(): void {
+    const word = this.didYouMean();
+    if (word === '') return;
+    this.clearTimer();
+    this.text.set(word);
+    void this.run(word);
   }
 
   /** The view (players preview) changed: search again with the same words. */
@@ -100,10 +123,12 @@ export class SearchQuery {
       const res = await this.api.search(query, this.view.viewMode());
       if (id !== this.seq) return;
       this.hits.set(res.hits);
+      this.didYouMean.set(res.didYouMean ?? '');
       this.status.set('done');
     } catch (failure) {
       if (id !== this.seq) return;
       this.hits.set([]);
+      this.didYouMean.set('');
       this.error.set(isApiFailure(failure) ? failure.error : null);
       this.status.set('error');
     }
