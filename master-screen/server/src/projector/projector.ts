@@ -6,6 +6,7 @@
 // It still rebuilds the URL: a same-origin absolute URL is accepted as its relative form, and other
 // absolute URLs, data:, protocol-relative sources, '..' and non-image files are refused. A projected fight (kind 'combat') is rebuilt from the server state, never
 // from the client, and carries only what the players may read. Owner: projector.
+import fs from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
 import path from 'node:path';
 import type {
@@ -17,10 +18,11 @@ import type {
   ProjectedHealth,
   Projection,
 } from '../../../shared/src/types.js';
-import type { BattleHost } from '../cockpit-host/battle.js';
+import { imageOf, publicPartOf, type BattleHost } from '../cockpit-host/battle.js';
 import type { Ctx } from '../context.js';
 import { fileUrl } from '../cockpit-host/files.js';
 import { resolveCampaignFile } from '../docs/scan.js';
+import { isCampaignRef } from '../live/schemas.js';
 import { buildSnapshot, liveRevision } from '../live/snapshot.js';
 
 const RETRY_MS = 3000;
@@ -78,11 +80,13 @@ function projectedOf(combatant: Combatant, current: boolean): ProjectedCombatant
  * The projected fight from the combat state and the battle view. Pure: nothing is read here.
  * Hidden combatants and unknown ids are left out; enemies never carry numbers, only health.
  * `mapSrc` is the already gated map source (null when the map may not be shown).
+ * `images` maps a combatant id to its already gated image URL; a row gets `image` only when the map has it.
  */
 export function projectCombat(
   state: CombatState | null,
   battle: BattleView | null,
   mapSrc: string | null,
+  images: ReadonlyMap<string, string> = new Map(),
 ): ProjectedCombat | null {
   if (state === null || !state.active) return null;
   const byId = new Map(state.combatants.map((combatant) => [combatant.id, combatant] as const));
@@ -91,7 +95,10 @@ export function projectCombat(
   for (const id of state.order) {
     const combatant = byId.get(id);
     if (combatant === undefined || combatant.hidden === true) continue;
-    order.push(projectedOf(combatant, id === currentId));
+    const row = projectedOf(combatant, id === currentId);
+    const image = images.get(id);
+    if (image !== undefined) row.image = image;
+    order.push(row);
   }
   const dims = battle?.map ?? null;
   const map: ProjectedCombat['map'] = mapSrc ? { src: mapSrc } : null;
@@ -234,16 +241,53 @@ class Projector {
       state = null;
     }
     const mapSrc = await this.mapSource(view);
-    return { kind: 'combat', combat: projectCombat(state, view, mapSrc) };
+    const images = await this.imagesOf(state);
+    return { kind: 'combat', combat: projectCombat(state, view, mapSrc, images) };
   }
 
   /**
-   * The battle map through the same gate as any image. The gridless twin comes first (the players'
-   * tokens are drawn by cell, so the baked-in grid would fight them); the map itself is the fallback.
-   * Null when neither may be shown.
+   * The first public image of each visible combatant's sheet, through the same gate as any image.
+   * Only the public part of a sheet is read. Never throws: a combatant that fails is left out.
+   */
+  private async imagesOf(state: CombatState | null): Promise<Map<string, string>> {
+    const images = new Map<string, string>();
+    if (state === null) return images;
+    const texts = new Map<string, string | null>();
+    try {
+      for (const combatant of state.combatants) {
+        if (combatant.hidden === true) continue;
+        const sheet = combatant.sheet;
+        if (typeof sheet !== 'string' || !isCampaignRef(sheet)) continue;
+        try {
+          if (!texts.has(sheet)) {
+            texts.set(sheet, await fs.readFile(path.join(this.ctx.campaignRoot, sheet), 'utf8').catch(() => null));
+          }
+          const text = texts.get(sheet);
+          if (text === null || text === undefined) continue;
+          const ref = imageOf(sheet, publicPartOf(text));
+          if (ref === undefined) continue;
+          const src = await resolveSrc(this.ctx, ref).catch(() => null);
+          if (src !== null) images.set(combatant.id, src);
+        } catch {
+          // this combatant gets no image
+        }
+      }
+    } catch {
+      // whatever was collected so far
+    }
+    return images;
+  }
+
+  /**
+   * The battle map through the same gate as any image. With a grid size (`cols` and `rows`, both > 0)
+   * the gridless twin comes first, because the projector draws the cells over it; the map itself is
+   * the fallback. Without a grid size the stored map comes first, since it carries its own baked-in
+   * grid when it has one, and the twin is the fallback. Null when neither may be shown.
    */
   private async mapSource(view: BattleView | null): Promise<string | null> {
-    const candidates = [view?.map?.plain, view?.map?.ref];
+    const map = view?.map;
+    const hasGrid = typeof map?.cols === 'number' && map.cols > 0 && typeof map?.rows === 'number' && map.rows > 0;
+    const candidates = hasGrid ? [map?.plain, map?.ref] : [map?.ref, map?.plain];
     for (const ref of candidates) {
       if (!ref) continue;
       try {

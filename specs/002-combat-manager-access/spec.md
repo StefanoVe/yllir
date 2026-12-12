@@ -17,6 +17,7 @@ Tracked as issue StefanoVe/yllir#149 (area:master-screen).
 - Q1: Which creature cards does point 4 cover, and what is wrong with them? → A: the cards themselves do not change; the master screen layout changes so that the cards of the creatures are always at hand, also when it is not their turn. Point 4 is merged into Story 2 (no card redesign).
 - Q2: Should close (X) become minimize, or both side by side? → A: B — two separate actions, "Minimize" and "Close".
 - Scope extension (author, 2026-12-12, Italian verbatim): "nella vista combat manager del proiettore, le iniziative devono essere un piccolo riquadro \"fixed\" in modo che la battlemap occupi tutto lo spazio disponibile del proiettore" → User Story 4.
+- Refinement (author, 2026-12-12, after the first preview, Italian verbatim): "l'iniziativa nel proiettore deve essere più minimale, in generale deve essere una serie di riquadri in basso, ancorati bottom-right con l'artwork in sottofondo (se disponibile) e il nome per esteso della creatura/player sopra (con un ellipsis se troppo lungo)" → the corner box becomes a row of tiles at the bottom right (FR-016 to FR-019 rewritten). Choices made in the plan, to confirm at the next preview: initiative numbers, health words and hit-point numbers leave the tiles; a thin health strip at the foot of each tile keeps the players' view of health; the round stays as a small label; the same tiles are used with and without a map.
 
 ## Current behaviour (observed, 2026-12-12)
 
@@ -85,19 +86,19 @@ Mid-fight the master needs the cockpit: a session note, a character sheet, a boa
 
 ### User Story 4 - Battle map on the whole projector (Priority: P2)
 
-The players look at the projector during the fight. The battle map uses all the space of the projector screen, and the initiative order is a small fixed box over the map, so it is still readable from across the room without taking a column of the screen.
+The players look at the projector during the fight. The battle map uses all the space of the projector screen, and the initiative order is a minimal row of tiles anchored at the bottom right, over the map: one tile per combatant, with its artwork in the background when the sheet has one and its full name on top, so it is still readable from across the room without taking a column of the screen.
 
 **Why this priority**: The map is what the players use to move and plan; today a third of the projector is taken by the order column.
 
-**Independent Test**: Project a fight with a battle map: the map fills the projector screen as far as its proportions allow, and the initiative order is a small box in a corner, over the map, readable from a few metres away.
+**Independent Test**: Project a fight with a battle map: the map fills the projector screen as far as its proportions allow, and the initiative order is a row of tiles at the bottom right, over the map, readable from a few metres away.
 
 **Acceptance Scenarios**:
 
-1. **Given** a fight with a battle map is projected, **When** the players look at the projector, **Then** the map is as large as the screen allows for its proportions (no column reserved for the order), and the initiative order is a small box fixed in a corner over it.
-2. **Given** the box is shown, **When** the turn passes, **Then** the box shows the new round and highlights the creature on turn, as the column does today, with the same information per row (initiative, name, health word for enemies, hit points for the others).
-3. **Given** many combatants (more than fit in the box), **When** the box is shown, **Then** the creature on turn and the next ones are always visible; the box never grows beyond its size limit.
-4. **Given** a fight without a battle map is projected, **When** the players look at the projector, **Then** the order is shown alone and centred, as today.
-5. **Given** a token lies under the box, **When** the players look at the map, **Then** the box is translucent enough that the map shows through, and the box never covers the map's centre.
+1. **Given** a fight with a battle map is projected, **When** the players look at the projector, **Then** the map is as large as the screen allows for its proportions (no column reserved for the order), and the initiative order is a row of tiles fixed at the bottom right over it.
+2. **Given** the box is shown, **When** the turn passes, **Then** the row starts from the creature on turn, its tile is highlighted, and the round label shows the new round. Each tile shows the artwork of the combatant's sheet (when it has a public image), the full name on top (cut with an ellipsis when too long) and a thin health strip.
+3. **Given** many combatants (more than fit in the box), **When** the box is shown, **Then** the creature on turn and the next ones are always visible, followed by a "+N" tile; the row never grows beyond its size limit.
+4. **Given** a fight without a battle map is projected, **When** the players look at the projector, **Then** the same row of tiles is shown at the bottom right of the rest screen.
+5. **Given** a token lies under the tiles, **When** the players look at the map, **Then** the tiles cover only a band at the bottom right and never the map's centre.
 
 ---
 
@@ -109,8 +110,9 @@ The players look at the projector during the fight. The battle map uses all the 
 - The stats of a creature are still being prepared: the view shows a short "reading" state and fills in when ready, without the master reopening it.
 - The fight is shown on the projector: opening a creature's stats or minimizing on the master screen never changes what the players see.
 - Narrow screens (tablet held upright): the stat view, the indicator and the turn card must not cover the controls needed to run the turn (next turn, damage, end fight).
-- The projector screen and the battle map have different proportions (a tall map on a wide screen): the box stays at the top right of the screen; when the map leaves an empty band on the right wide enough for the box, the box sits in that band and covers no map.
-- Many combatants on the projector: the box shows a window of rows around the creature on turn, not a scroll bar.
+- The projector screen and the battle map have different proportions (a wide map on a wider screen): the tiles stay at the bottom right of the screen; when the map leaves an empty band at the bottom tall enough for the tiles, the map sits at the top so that the tiles fall in that band and cover no map.
+- Many combatants on the projector: the row shows the creature on turn and as many of the next ones as fit, then a "+N" tile, never a scroll bar.
+- A combatant's sheet has no public image, or the image may not be projected: its tile shows a plain background tinted by side, with the initials.
 - A creature's stats contain master-only notes: they are shown only on the master screen, never on the projector (unchanged rule).
 
 ## Requirements *(mandatory)*
@@ -132,10 +134,11 @@ The players look at the projector during the fight. The battle map uses all the 
 - **FR-013**: All new labels MUST be in the campaign language, like the rest of the master screen.
 - **FR-014**: The creature cards MUST keep their current content and look; the change is in the layout of the combat view, which MUST keep the card of a selected creature visible alongside the turn card of the creature on turn.
 - **FR-015**: When a projected fight has a battle map, the map MUST use the whole projector screen, limited only by its own proportions; no part of the screen is reserved for the initiative order.
-- **FR-016**: In that case the initiative order MUST be a small box fixed in a corner over the map, showing the round and, per combatant, the same information as today (initiative, name, health word for enemies, hit points for the others), with the creature on turn highlighted.
-- **FR-017**: The box MUST have a size limit; when the rows do not fit, it MUST show the creature on turn and the following ones in turn order, without scrolling.
-- **FR-018**: The box MUST stay readable from across a room (large type, high contrast) and MUST let the map show through behind it.
-- **FR-019**: A projected fight without a battle map MUST keep today's centred order.
+- **FR-016**: The initiative order MUST be a row of tiles anchored at the bottom right of the projector, over the map, starting from the creature on turn (highlighted) and continuing in turn order. Each tile MUST show the artwork of the combatant's sheet in the background when the sheet has a public image that may be projected, and the full name on top, cut with an ellipsis when too long. A small label MUST show the round.
+- **FR-017**: The row MUST have a size limit; when the tiles do not fit, it MUST show the creature on turn and the following ones, then a "+N" tile, without scrolling.
+- **FR-018**: The names MUST stay readable from across a room (large type, high contrast over the artwork). Players MUST still read health from a thin strip on each tile (health band for enemies, hit-point share for the others), never from enemy numbers.
+- **FR-019**: A projected fight without a battle map MUST show the same row of tiles.
+- **FR-020**: The projected battle map MUST show its cells: when the grid size is known, the projector draws the grid over the gridless map, as the master screen does; when it is not known, the projector shows the stored map with its own baked-in grid (author, 2026-12-12).
 
 ### Key Entities
 
@@ -152,8 +155,8 @@ The players look at the projector during the fight. The battle map uses all the 
 - **SC-003**: Looking up one stat (for example armor) of a creature not on turn takes the master under 3 seconds once the combat view is open.
 - **SC-004**: With the fight minimized, every cockpit action tested (open a document, write in the chat, move a board card, use a shortcut) works as with no fight open, and restoring brings back the same round, turn and open panels in 100% of trials.
 - **SC-005**: The old table-only combat panel is unreachable from any control of the master screen.
-- **SC-006**: With a battle map projected, the map takes the whole screen within its proportions (for a map with the screen's proportions, 100% of the screen) and the initiative box covers at most 25% of the screen width and 50% of its height.
-- **SC-007**: From 4 metres, a viewer reads the round, the name on turn and the next two names in the box on a typical projector image.
+- **SC-006**: With a battle map projected, the map takes the whole screen within its proportions (for a map with the screen's proportions, 100% of the screen) and the row of tiles covers at most 70% of the screen width and 25% of its height.
+- **SC-007**: From 4 metres, a viewer reads the round, the name on turn and the next two names in the tiles on a typical projector image.
 
 ## Assumptions
 
@@ -161,8 +164,8 @@ The players look at the projector during the fight. The battle map uses all the 
 - The stat view of Story 2 reuses the stats already prepared for the turn card (action card when written, basic parser actions as fallback); no new sheet reading is introduced.
 - After a reload, the combat view is not reopened automatically; the author asked only that the button lead back to the fight. Remembering "open or minimized" across reloads is out of scope.
 - Whether the stats of a selected creature open in a side panel, a docked card or another placement is a design choice for the plan, within FR-014 and acceptance scenario 2.6.
-- On the projector only the fight layout changes (Story 4): what is shown per combatant stays as today, and nothing of Stories 1–3 reaches the projector.
-- The box sits in the top-right corner by default; there is no setting to move it in this feature.
+- On the projector the fight layout and the order tiles change (Story 4). The artwork shown is the same public image of the sheet that the master screen shows; it passes the same gate as any projected image. Nothing of Stories 1–3 reaches the projector.
+- The tiles sit at the bottom right; there is no setting to move them in this feature.
 - No change to the Yllir framework skills or to the campaign files: master screen only.
 
 ## Open Questions

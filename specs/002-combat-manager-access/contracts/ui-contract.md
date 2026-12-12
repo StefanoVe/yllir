@@ -57,9 +57,10 @@ Guarantees:
 
 | Case | Layout |
 | --- | --- |
-| Fight with a battle map | The map frame fits the whole screen (`100vw × 100vh` area, frame limited only by the map ratio). The order is a box `position: fixed` at the top right, at most 25% of the width and 50% of the height, translucent dark background, rows unchanged in content. |
-| Rows do not fit the box | The box shows the creature on turn first, then the next ones in turn order (wrapping), plus a "+N" line (`projector.more`, with N). There is no scroll bar. |
-| The map leaves a right band wide enough for the box | The frame aligns left, so the box sits in the band and covers no map. |
-| Fight without a map | Unchanged: the order is centred, alone. |
+| Fight with a battle map | The map frame fits the whole screen (`100vw × 100vh` area, frame limited only by the map ratio). The order is a row of tiles, `position: fixed` at the bottom right, at most 70% of the width and 25% of the height. A small round label sits left of the row. |
+| One tile | Portrait tile (about 3:4). Background: the combatant's `image` (cover), or a side-tinted plain background with the initials when there is none. On top: the full name, one line, ellipsis. At the foot: a thin health strip (enemy: health band; PC and ally: hp share). Current: highlighted (accent outline, slightly larger), `aria-current`. Defeated: greyscale and dimmed. No initiative number, no health word, no hit-point numbers. |
+| Tiles do not fit | The row shows the creature on turn first (leftmost), then the next ones in turn order (wrapping), plus a "+N" tile (`projector.more`, with N). There is no scroll bar. |
+| The map leaves a bottom band tall enough for the tiles | The frame aligns to the top, so the tiles sit in the band and cover no map. |
+| Fight without a map | The same row of tiles at the bottom right. |
 
 New i18n key: `projector.more` (en, it).

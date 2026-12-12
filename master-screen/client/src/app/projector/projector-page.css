@@ -54,18 +54,13 @@
   text-align: center;
 }
 
-/* The fight: the map on the left, the initiative order on the right (or alone, centred, without a map). */
+/* The fight: the map takes the whole screen (or the screen is empty without a map), and the initiative
+   row of tiles is fixed at the bottom right, over the map. */
 .fight {
   --ink: #efe9dc;
-  --ink-soft: #8d877a;
-  --rule: #2b2a27;
-  /* Name size of the initiative rows: scales with the width, larger when the column stands alone. */
-  --name-size: clamp(18px, 1.9vw, 40px);
-  display: flex;
   width: 100vw;
   height: 100vh;
   color: var(--ink);
-  font-size: clamp(16px, 2.4vh, 40px);
 }
 
 .map-area {
@@ -89,6 +84,23 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+
+/* The grid sits over the map picture and under the tokens (tokens are z-index 1, the grid is not positioned above them). */
+.grid {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.grid path {
+  fill: none;
+  stroke: var(--color-border);
+  stroke-width: 1px;
+  opacity: 0.7;
 }
 
 /* A token is a circle the size of most of a cell, so it scales with the map box. */
@@ -135,198 +147,218 @@
   filter: grayscale(1);
 }
 
-/* The initiative column: about 30% of the screen with a map (never under 260px); alone, centred and wider without one. */
+/* The initiative row: fixed at the bottom right, at most 70% of the width and 25% of the height.
+   The tile size and the gap mirror tileWidth() and tileGap() in projector-page.ts. */
 .order {
-  flex: 0 0 clamp(260px, 30vw, 560px);
-  box-sizing: border-box;
-  height: 100%;
-  min-width: 0;
-  padding: 4vh 2.2vw;
+  --tile-w: clamp(64px, 5vw, 110px);
+  position: fixed;
+  right: 1.5vw;
+  bottom: 2vh;
+  z-index: 2;
   display: flex;
-  flex-direction: column;
-  gap: 2.4vh;
-  border-left: 1px solid var(--rule);
-  overflow: hidden;
-}
-
-.fight:not(.with-map) {
-  --name-size: clamp(22px, 2.6vw, 56px);
-}
-
-.fight:not(.with-map) .order {
-  flex: 0 0 min(60vw, 1100px);
-  margin: 0 auto;
-  border-left: 0;
-  justify-content: center;
+  align-items: flex-end;
+  gap: max(8px, 0.6vw);
+  max-width: 70vw;
+  max-height: 25vh;
 }
 
 .round {
+  align-self: center;
   margin: 0;
-  color: var(--ink);
-  font-size: clamp(22px, 2.4vw, 52px);
+  padding: 0.25em 0.7em;
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-2);
+  color: var(--color-text);
+  font-family: var(--font-family);
+  font-size: clamp(11px, 0.8vw, 18px);
   font-weight: 600;
-  line-height: 1.1;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
-.order ol {
+.tiles {
   margin: 0;
   padding: 0;
   list-style: none;
   display: flex;
+  align-items: flex-end;
+  gap: inherit;
+}
+
+/* One tile per combatant: a card in the master screen's style (the same parts as the initiative strip of
+   the cockpit): a name bar with the side mark, the artwork (or the initials), and the segmented health bar.
+   The scaled current tile is not clipped because the row does not clip its children. */
+.tile {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--tile-w);
+  aspect-ratio: 3 / 4;
+  display: flex;
   flex-direction: column;
-  gap: 1vh;
-  min-height: 0;
   overflow: hidden;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-2);
+  color: var(--color-text);
+  font-family: var(--font-family);
+  transform-origin: bottom center;
+  transition: transform 200ms ease;
 }
 
-/* One row per combatant: the initiative number on the left spans two rows; the name is on the first,
-   the status (health word or hit points) on the second, aligned with the name. Names wrap, never truncate. */
-.order li {
-  display: grid;
-  grid-template-columns: minmax(2.2em, auto) minmax(0, 1fr);
-  grid-template-rows: auto auto;
-  align-items: start;
-  column-gap: 0.6em;
-  row-gap: 0.2em;
-  padding: 1.1vh 0.9vw;
-  border: 1px solid var(--rule);
-  font-size: var(--name-size);
-  line-height: 1.2;
+/* The name bar: the side mark and the full name on one line. */
+.name-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  flex: none;
+  min-width: 0;
+  padding: 0.35em 0.45em;
+  background: var(--color-surface);
+  color: inherit;
 }
 
-.init {
-  grid-column: 1;
-  grid-row: 1 / span 2;
-  font-size: 1.1em;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
+/* Allies and player characters: filled square. Enemies: hollow diamond (as the initiative strip). */
+.mark {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: var(--border-width) solid currentColor;
+  background: currentColor;
+}
+
+.tile[data-side='enemy'] .mark {
+  width: 9px;
+  height: 9px;
+  border-width: 1.5px;
+  background: transparent;
+  transform: rotate(45deg);
 }
 
 .name {
-  grid-column: 2;
-  grid-row: 1;
+  flex: 1;
   min-width: 0;
-  overflow-wrap: break-word;
-}
-
-.status {
-  grid-column: 2;
-  grid-row: 2;
-  display: inline-flex;
-  align-items: baseline;
-  justify-self: start;
-  gap: 0.4em;
-  font-size: 0.7em;
-  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: clamp(10px, 0.72vw, 16px);
+  font-weight: 500;
+  line-height: 1.25;
 }
 
-.temp {
-  color: var(--ink-soft);
-  font-size: 0.85em;
+/* The artwork area fills what is left of the card. Without artwork it is a plain surface with the initials. */
+.art {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background-color: var(--color-surface-2);
+  background-size: cover;
+  background-position: center top;
+  background-repeat: no-repeat;
 }
 
-/* Health dot: the word says the state, the dot repeats it for a quick look. */
-.dot {
-  display: inline-block;
-  width: 0.62em;
-  height: 0.62em;
-  margin-right: 0.45em;
-  border-radius: 50%;
-  border: 2px solid currentColor;
-  vertical-align: middle;
+.initials {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-muted);
+  font-size: calc(var(--tile-w) * 0.42);
+  font-weight: 600;
+  line-height: 1;
 }
 
-.status[data-health='unhurt'] .dot {
-  background: transparent;
+/* Segmented health: ten segments, 1 px gaps, in a padded row on the surface. */
+.health {
+  display: flex;
+  gap: 1px;
+  flex: none;
+  padding: 0.3em 0.45em;
+  background: var(--color-surface);
+  color: var(--color-text);
 }
 
-.status[data-health='wounded'] .dot {
-  background: #e0b35a;
-  border-color: #e0b35a;
+.seg {
+  flex: 1;
+  box-sizing: border-box;
+  height: max(4px, 0.4vh);
+  border: var(--border-width) solid currentColor;
 }
 
-.status[data-health='bloodied'] .dot {
-  background: #d9663f;
-  border-color: #d9663f;
+.seg.on {
+  background: currentColor;
 }
 
-.status[data-health='down'] .dot {
-  background: #5a5a5a;
-  border-color: #5a5a5a;
+/* Low health: the danger fill with a diagonal hatch, so the state is not colour alone. */
+.health.low .seg.on {
+  background-color: var(--color-danger);
+  background-image: repeating-linear-gradient(45deg, transparent 0 3px, var(--color-surface) 3px 4px);
+  border-color: var(--color-danger);
 }
 
-/* The current turn: the one inverted row, readable across a room. */
-.order li.current {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: #000;
-  font-weight: 700;
+/* The current creature: the current-turn fill on the name bar, a strong border, slightly larger. */
+.tile.current {
+  transform: scale(1.12);
+  border: var(--border-width-strong) solid var(--color-current-bg);
+  z-index: 1;
 }
 
-.order li.current .temp {
-  color: #000;
+.tile.current .name-bar {
+  background: var(--color-current-bg);
+  color: var(--color-current-text);
 }
 
-.order li.defeated {
-  opacity: 0.45;
-}
-
-.order li.defeated .name {
+.tile.defeated .name {
+  color: var(--color-text-muted);
   text-decoration: line-through;
 }
 
-/* With a map: the map takes the whole screen and the order floats as a box in the top right corner. */
+.tile.current.defeated .name {
+  color: inherit;
+}
+
+.tile.defeated.has-art .art {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+
+/* The "+N" tile: the same card, plain. */
+.tile.more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-surface-2);
+  color: var(--color-text-muted);
+}
+
+.more-count {
+  font-size: clamp(10px, 0.72vw, 16px);
+  font-weight: 600;
+  text-align: center;
+  padding: 0 0.4em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile {
+    transition: none;
+  }
+}
+
+/* The map leaves a band at the bottom for the row: the frame aligns to the top (see alignTop in projector-page.ts). */
 .fight.with-map .map-area {
   flex: 1 1 100%;
   width: 100vw;
   height: 100vh;
 }
 
-/* Aligned left only when the empty band on the right fits the box (see alignLeft in projector-page.ts). */
-.fight.with-map .map-area.align-left {
-  justify-content: flex-start;
+.fight.with-map .map-area.align-top {
+  align-items: flex-start;
 }
 
 .fight.with-map .map-frame {
   width: min(100vw, calc(100vh * var(--ratio, 1.7778)));
-}
-
-.fight.with-map .order {
-  position: fixed;
-  top: 2vh;
-  right: 1.5vw;
-  z-index: 2;
-  flex: none;
-  width: clamp(220px, 20vw, 420px);
-  height: auto;
-  max-height: 50vh;
-  padding: 1.6vh 1.2vw;
-  gap: 1vh;
-  border-radius: 14px;
-  background: rgb(0 0 0 / 0.6);
-  border: 1px solid rgb(255 255 255 / 0.12);
-  box-shadow: 0 8px 32px rgb(0 0 0 / 0.45);
-  overflow: hidden;
-}
-
-@supports (backdrop-filter: blur(1px)) {
-  .fight.with-map .order {
-    backdrop-filter: blur(6px);
-  }
-}
-
-.fight.with-map {
-  --name-size: clamp(16px, 1.5vw, 30px);
-}
-
-.fight.with-map .round {
-  font-size: clamp(18px, 1.8vw, 36px);
-}
-
-.more {
-  margin: 0;
-  color: var(--ink-soft);
-  font-size: calc(var(--name-size) * 0.8);
 }

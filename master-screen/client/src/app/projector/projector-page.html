@@ -7,9 +7,14 @@
   } @else if (combat(); as c) {
     <div class="fight" [class.with-map]="!!c.map">
       @if (c.map; as map) {
-        <div class="map-area" [class.align-left]="alignLeft()">
+        <div class="map-area" [class.align-top]="alignTop()">
           <div class="map-frame" [style.--ratio]="ratio()">
             <img class="map-image" [attr.src]="mapSrc()" alt="" (load)="onMapLoad($event)" />
+            @if (gridLines(); as lines) {
+              <svg class="grid" aria-hidden="true" focusable="false" preserveAspectRatio="none" [attr.viewBox]="lines.viewBox">
+                <path [attr.d]="lines.d" vector-effect="non-scaling-stroke" />
+              </svg>
+            }
             @for (t of tokens(); track t.id) {
               <span
                 class="token"
@@ -25,38 +30,43 @@
           </div>
         </div>
       }
-      <section class="order" #orderBox [attr.aria-label]="i18n.t('projector.order')">
+      <section class="order" [attr.aria-label]="i18n.t('projector.order')">
         <h1 class="round">{{ i18n.t('projector.round', { n: c.round }) }}</h1>
-        <ol>
+        <ol class="tiles">
           @for (row of visibleOrder(); track row.id) {
             <li
+              class="tile"
+              [attr.data-side]="row.side"
+              [class.has-art]="!!row.image"
               [class.current]="row.current"
               [class.defeated]="row.defeated"
               [attr.aria-current]="row.current ? 'true' : null"
-              [attr.data-side]="row.side"
+              [attr.aria-label]="row.name"
             >
-              <span class="init">{{ row.initiative ?? '—' }}</span>
-              <span class="name">{{ row.name }}</span>
-              @if (row.side === 'enemy') {
-                @if (row.health; as health) {
-                  <span class="status" [attr.data-health]="health">
-                    <span class="dot" aria-hidden="true"></span>{{ healthLabel(health) }}
-                  </span>
+              <span class="name-bar">
+                <span class="mark" [attr.data-side]="row.side" aria-hidden="true"></span>
+                <span class="name">{{ row.name }}</span>
+              </span>
+              <span class="art" [style.background-image]="artwork(row)">
+                @if (!row.image) {
+                  <span class="initials" aria-hidden="true">{{ initials(row.name) }}</span>
                 }
-              } @else {
-                <span class="status">
-                  {{ hitPoints(row) }}
-                  @if (row.tempHp) {
-                    <span class="temp">{{ i18n.t('projector.temp', { n: row.tempHp }) }}</span>
+              </span>
+              @if (healthSegments(row) !== null) {
+                <span class="health" [class.low]="healthLow(row)" aria-hidden="true">
+                  @for (slot of segmentSlots; track slot) {
+                    <span class="seg" [class.on]="slot < (healthSegments(row) ?? 0)"></span>
                   }
                 </span>
               }
             </li>
           }
+          @if (hiddenCount() > 0) {
+            <li class="tile more">
+              <span class="more-count">{{ i18n.t('projector.more', { n: hiddenCount() }) }}</span>
+            </li>
+          }
         </ol>
-        @if (hiddenCount() > 0) {
-          <p class="more">{{ i18n.t('projector.more', { n: hiddenCount() }) }}</p>
-        }
       </section>
     </div>
   } @else {

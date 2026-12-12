@@ -460,6 +460,8 @@ export interface ProjectedCombatant {
   /** PCs and allies only, when known. */
   hp?: number; hpMax?: number; tempHp?: number;
   defeated?: boolean;
+  /** Projectable URL of the first public image of the combatant's sheet, when there is one and it may be shown. */
+  image?: string;
 }
 export interface ProjectedCombat {
   round: number;

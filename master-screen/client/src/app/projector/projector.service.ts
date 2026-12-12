@@ -15,6 +15,8 @@ export interface ProjectedCombatant {
   hpMax?: number;
   tempHp?: number;
   defeated?: boolean;
+  /** Projectable source of the combatant's first public image; absent when there is none or the gate refuses it. */
+  image?: string;
 }
 
 /** The fight as the projector shows it: the order, the battle map and the tokens' cells (or fractions without a grid). */

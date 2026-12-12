@@ -476,6 +476,78 @@ describe('projectCombat', () => {
     assert.equal(projected.map, null);
     assert.deepEqual(projected.positions, {});
   });
+
+  it('copies the gated image of the combatants in the map, and leaves the key absent for the others', () => {
+    const images = new Map([['c-1', '/api/file?path=img%2Fmira.png'], ['c-2', '/api/file?path=img%2Fgoblin.png']]);
+    const projected = projectCombat(stateOf(), BATTLE, null, images);
+    assert.ok(projected);
+    assert.equal(projected.order[0].image, '/api/file?path=img%2Fmira.png');
+    assert.equal(projected.order[1].image, '/api/file?path=img%2Fgoblin.png');
+    const withoutImage = projectCombat(stateOf(), BATTLE, null, new Map([['c-1', '/api/file?path=img%2Fmira.png']]));
+    assert.ok(withoutImage);
+    assert.equal('image' in withoutImage.order[1], false);
+  });
+
+  it('gives no image to a hidden combatant, even when the map has one for it', () => {
+    const images = new Map([['c-3', '/api/file?path=img%2Fghost.png']]);
+    const projected = projectCombat(stateOf(), BATTLE, null, images);
+    assert.ok(projected);
+    assert.equal(projected.order.some((row) => row.id === 'c-3'), false);
+    assert.equal(JSON.stringify(projected).includes('ghost.png'), false);
+  });
+
+  it('keeps no image key when no images are given', () => {
+    const projected = projectCombat(stateOf(), BATTLE, null);
+    assert.ok(projected);
+    for (const row of projected.order) assert.equal('image' in row, false);
+  });
+});
+
+describe('projector combat images, end to end', () => {
+  let tmp: string;
+  let h: Harness;
+  const SHEET_PUBLIC = '# Goblin\n\n![goblin](../img/goblin.png)\n\n<!-- master -->\nSecret: ![plan](../img/hidden.png)\n<!-- /master -->\n';
+  const MASTER_ONLY = '# Ogre\n\n<!-- master -->\nSecret: ![plan](../img/ogre-plan.png)\n<!-- /master -->\n';
+
+  before(async () => {
+    tmp = makeCampaign({
+      'Enemies/goblin.md': SHEET_PUBLIC,
+      'Enemies/ogre.md': MASTER_ONLY,
+      'img/goblin.png': 'png',
+      'img/hidden.png': 'png',
+      'img/ogre-plan.png': 'png',
+    });
+    h = await startApp(tmp, makeFramework({ libs: true }));
+    const opened = await send(h, 'POST', '/live/open', {});
+    assert.equal(opened.status, 200, opened.text);
+    const sessionId = (opened.json as { session: { id: string } }).session.id;
+    await send(h, 'POST', '/live/combat', { op: 'start' });
+    await send(h, 'POST', '/live/combat', { op: 'add', name: 'Goblin', side: 'enemy', initiative: 14 });
+    await send(h, 'POST', '/live/combat', { op: 'add', name: 'Ogre', side: 'enemy', initiative: 12 });
+    await send(h, 'POST', '/live/combat', { op: 'next' });
+    // The stand-in library does not take a sheet: the test sets it in the combat file.
+    const file = path.join(tmp, '.campaign', 'state', 'live', sessionId, 'combat.json');
+    const stored = JSON.parse(fsSync.readFileSync(file, 'utf8')) as CombatState;
+    stored.combatants[0] = { ...stored.combatants[0], sheet: 'Enemies/goblin.md' };
+    stored.combatants[1] = { ...stored.combatants[1], sheet: 'Enemies/ogre.md' };
+    fsSync.writeFileSync(file, JSON.stringify(stored, null, 2));
+  });
+
+  after(async () => {
+    await send(h, 'POST', '/projector', { kind: 'blank' });
+    await h.server.close();
+    await h.ctx.closeAll();
+  });
+
+  it('projects the public image of a sheet as the gated URL, and never an image only the master block shows', async () => {
+    const res = await send(h, 'POST', '/projector', { kind: 'combat' });
+    assert.equal(res.status, 200, res.text);
+    const projected = (res.json as { kind: 'combat'; combat: ProjectedCombat }).combat;
+    assert.equal(projected.order[0].image, '/api/file?path=img%2Fgoblin.png');
+    assert.equal('image' in projected.order[1], false);
+    assert.equal(JSON.stringify(res.json).includes('hidden.png'), false);
+    assert.equal(JSON.stringify(res.json).includes('ogre-plan.png'), false);
+  });
 });
 
 describe('projector combat, end to end', () => {
@@ -585,6 +657,12 @@ describe('projector battle map, end to end', () => {
   it('projects the gridless twin of a battle map when it exists', async () => {
     await setMap('img/harbor-map-grid.png');
     assert.deepEqual(await projectedMap(), { src: '/api/file?path=img%2Fharbor-map.png', cols: 10, rows: 8 });
+  });
+
+  it('projects the stored map, not its gridless twin, when there is no grid size', async () => {
+    const battleFile = path.join(tmp, '.campaign', 'state', 'live', sessionId, 'battle.json');
+    fsSync.writeFileSync(battleFile, JSON.stringify({ map: { ref: 'img/harbor-map-grid.png' }, positions: {}, revision: 98 }));
+    assert.deepEqual(await projectedMap(), { src: '/api/file?path=img%2Fharbor-map-grid.png' });
   });
 
   it('projects the map itself when its gridless twin does not exist', async () => {

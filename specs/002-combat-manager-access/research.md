@@ -128,3 +128,21 @@ All findings come from reading `master-screen/client/src/app/cockpit/` on 2026-1
   - A horizontal strip at the bottom. Rejected: on a 16:9 map it covers a whole row of cells.
   - Auto-hiding the box. Rejected: the players need the order at all times.
   - A master setting for the corner. YAGNI for now.
+
+## R9 — Projector: order as a row of tiles at the bottom right (amends R8)
+
+- **Trigger**: the author's refinement after the first preview (spec Clarifications, 2026-12-12). It replaces the corner box of R8; the rejected "strip at the bottom" alternative of R8 is now the author's choice, kept small and anchored right so it covers only a band of the map.
+- **Decision**:
+  - **Server**: `projectCombat` gets each row's artwork as `image`, the projectable source of the first public image of the combatant's sheet. The same `imageOf(sheet, publicPartOf(text))` as the stats endpoint, then the same `resolveSrc` gate as the map. No master-only text is read for it.
+  - **Client**:
+    - `.order` becomes a `position: fixed` row at the bottom right.
+    - Each tile is about 3:4, with a width of `clamp(64px, 5vw, 110px) (author: the first size was too big)`. It has the artwork as background (cover) or a side-tinted plain background with initials.
+    - The name sits on top over a dark gradient, on one line with an ellipsis.
+    - A thin health strip sits at the foot.
+    - The current tile has an accent outline and is slightly larger.
+    - Defeated tiles are greyscale.
+    - A small round label sits left of the row.
+  - **Window**: the tile count is measured from the available width (at most 70vw). The row starts at the current creature and wraps, with a "+N" tile when cut. `ORDER_BOX_ROWS` and the height-based `rowsFit` give way to a width-based fit.
+  - **Band**: `alignLeft` becomes `alignTop`. When the frame leaves a bottom band at least as tall as the tiles, the frame aligns to the top.
+  - **Without a map**: the same row.
+- **Rationale**: FR-015 to FR-019 as rewritten, and SC-006: the row covers at most 70% of the width and 25% of the height.

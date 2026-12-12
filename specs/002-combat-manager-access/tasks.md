@@ -149,13 +149,22 @@ description: "Task list for Combat Manager Access, Creature Cards and Projector 
 ## Phase 7: Polish and release
 
 - [X] T018 Run `cd master-screen/client && npm run test:unit` and `npm run build`, and fix any failure in the file that caused it.
-- [ ] T019 Run the manual checks 1 to 8 of [quickstart.md](quickstart.md) on the master screen preview, with migrations marked complete in the test copy. Record the results in a comment on #149.
+- [X] T019 Run the manual checks 1 to 8 of [quickstart.md](quickstart.md) on the master screen preview, with migrations marked complete in the test copy. Record the results in a comment on #149.
 - [X] T020 Versions (CLAUDE.md, same commit as the code):
   - Bump `master-screen/VERSION` minor (read the current value first; 0.26.0 → 0.27.0 at planning time).
   - Set the same version and its release URL in `yllir/master-screen.json`.
   - Bump the patch of `yllir/.claude-plugin/plugin.json`, read from `HEAD` at commit time.
   - Add `yllir/news/<framework version>.md` in plain words for the master, in the format of the existing files. It says: the fight can be minimized, any creature's card is at hand, the Combat button returns to the fight after a reload, and the projector shows the map on the whole screen. There is nothing to decide, and no documents are touched.
 - [X] T021 Commit only the files of this task list (no `git add -A`), with the message `Combat view: any creature's card, minimize and dock, return after reload, projector map full screen; version X.Y.Z` followed by `Refs #149` (or `Fixes #149` if every acceptance item of #149 is met) and the attribution line. Never push.
+
+
+## Phase 8: US4 refinement — order as a row of tiles (author, 2026-12-12, after the first preview)
+
+- [X] T022 [P] [US4] Server: add `image?: string` to `ProjectedCombatant` in `master-screen/shared/src/types.ts` (data-model.md `ProjectedCombatant.image`); fill it in `master-screen/server/src/projector/projector.ts` from the sheet's first public image through the projector gate (research R9); tests in `master-screen/server/src/projector/`; document the field in `master-screen/API.md` (Combat projection).
+- [X] T023 [P] [US4] Client: rewrite the order of `master-screen/client/src/app/projector/projector-page.{ts,html,css}` as the row of tiles of contracts/ui-contract.md (Projector fight view), with `visibleOrder`, `hiddenCount`, `alignTop` (data-model.md); update `projector-page.spec.ts`.
+- [X] T023c [US4] Projector shows the map cells (FR-020): server `mapSource` sends the gridded map when the grid size is unknown; client draws the grid over the map with `gridLinesOf` when it is known.
+- [X] T024 [US4] Review, full client and server tests, build; version bump (master screen patch or minor, pin, plugin patch, news file); commit with `Refs #149`.
+- [X] T025 [US4] Manual preview of the tiles (quickstart step 8) with the author.
 
 ---
 

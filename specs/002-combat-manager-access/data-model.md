@@ -55,8 +55,8 @@ For player characters it contains the face, HP and conditions only.
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `visibleOrder` | rows of the existing projected order | With a map only. Starts at the row on turn and continues in order, wrapping to the start; capped at `ORDER_BOX_ROWS` (constant, e.g. 8). Without a map: the whole order, as today. |
-| `hiddenCount` | number | Rows left out of the window; it gives the "+N" line when it is above 0. |
-| `alignLeft` | boolean | True when the map frame, fitted to the screen, leaves a right band at least as wide as the box. |
+| `visibleOrder` | rows of the existing projected order | Starts at the row on turn and continues in order, wrapping to the start; capped by how many tiles fit the row width. With and without a map. |
+| `hiddenCount` | number | Rows left out of the window; it gives the "+N" tile when it is above 0. |
+| `alignTop` | boolean | True when the map frame, fitted to the screen, leaves a bottom band at least as tall as the tiles. |
 
-The projected combat payload from the server does not change.
+The projected combat payload gains one optional field per row: `ProjectedCombatant.image?: string`, the projectable source of the first public image of the combatant's sheet (the same image as `image` in `GET /api/battle/stats/:id`), passed through the projector's image gate; absent when there is no sheet, no image, or the gate refuses it. Any side may carry it.

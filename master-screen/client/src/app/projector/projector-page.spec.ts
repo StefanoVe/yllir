@@ -1,8 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { signal, type WritableSignal } from '@angular/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ProjectorPage, tokenLabel } from './projector-page';
-import { ProjectorService, type Projection, type ProjectedCombat } from './projector.service';
+import { ProjectorPage, tileWidth, tilesFit, tokenLabel } from './projector-page';
+import { gridLinesOf } from '../cockpit/combat/battle-board';
+import { ProjectorService, type Projection, type ProjectedCombat, type ProjectedCombatant } from './projector.service';
 import { StatusService } from '../core/status.service';
 
 const FIGHT: ProjectedCombat = {
@@ -16,6 +17,18 @@ const FIGHT: ProjectedCombat = {
   map: null,
   positions: {},
 };
+
+/** A row of n enemies, the one at `current` on turn. */
+function enemies(n: number, current = 0): ProjectedCombatant[] {
+  return Array.from({ length: n }, (_, i) => ({
+    id: `c-${i}`,
+    name: `Creature ${i}`,
+    side: 'enemy' as const,
+    initiative: n - i,
+    current: i === current,
+    health: 'unhurt' as const,
+  }));
+}
 
 /**
  * A stand-in for the browser's Image: decode() resolves at once, unless the test holds it, and then the test
@@ -55,6 +68,17 @@ function shownSrc(el: HTMLElement): string | null {
   return el.querySelector('.projection.on')?.getAttribute('src') ?? null;
 }
 
+/** The names of the real tiles (not the "+N" tile), in row order. */
+function tileNames(el: HTMLElement): string[] {
+  return [...el.querySelectorAll('.tile:not(.more) .name')].map((n) => n.textContent?.trim() ?? '');
+}
+
+function rowNamed(root: HTMLElement, name: string): HTMLElement {
+  const tile = [...root.querySelectorAll<HTMLElement>('.tile:not(.more)')].find((li) => li.getAttribute('aria-label') === name);
+  if (!tile) throw new Error(`no tile for ${name}`);
+  return tile;
+}
+
 describe('ProjectorPage', () => {
   let projection: WritableSignal<Projection>;
   let listen: ReturnType<typeof vi.fn>;
@@ -83,10 +107,16 @@ describe('ProjectorPage', () => {
     expect(listen).toHaveBeenCalledTimes(1);
   });
 
-  function render(): HTMLElement {
+  /** Creates the page; a window width may be set before the first render (jsdom reports 1024). */
+  function mount(vw?: number): { fixture: ReturnType<typeof TestBed.createComponent<ProjectorPage>>; el: HTMLElement } {
     const fixture = TestBed.createComponent(ProjectorPage);
+    if (vw !== undefined) fixture.componentInstance.vw.set(vw);
     fixture.detectChanges();
-    return fixture.nativeElement as HTMLElement;
+    return { fixture, el: fixture.nativeElement as HTMLElement };
+  }
+
+  function render(): HTMLElement {
+    return mount().el;
   }
 
   it('shows the rest screen when no fight runs', () => {
@@ -96,55 +126,272 @@ describe('ProjectorPage', () => {
     expect(el.querySelector('.rest')?.textContent?.trim()).toBe('Yllir');
   });
 
-  it('shows the round and one row per combatant in order', () => {
+  it('shows the round label and the tiles starting from the creature on turn, wrapping', () => {
     projection.set({ kind: 'combat', combat: FIGHT });
     const el = render();
     expect(el.querySelector('.round')?.textContent?.trim()).toBe('Round 3');
-    const names = [...el.querySelectorAll('.order li .name')].map((n) => n.textContent?.trim());
-    expect(names).toEqual(['Mira Vell', 'Ogre', 'Goblin Scout', 'Tor']);
+    expect(tileNames(el)).toEqual(['Ogre', 'Goblin Scout', 'Tor', 'Mira Vell']);
   });
 
-  it('shows the health of enemies as a word, in English', () => {
+  it('gives each tile its full name as its accessible name, and no initiative number or hit-point numbers', () => {
     projection.set({ kind: 'combat', combat: FIGHT });
     const el = render();
-    expect(el.querySelector('[data-health="wounded"]')?.textContent?.trim()).toBe('Wounded');
-    expect(el.querySelector('[data-health="down"]')?.textContent?.trim()).toBe('Down');
+    const tiles = [...el.querySelectorAll<HTMLElement>('.tile:not(.more)')];
+    expect(tiles.map((t) => t.getAttribute('aria-label'))).toEqual(['Ogre', 'Goblin Scout', 'Tor', 'Mira Vell']);
+    expect(el.querySelector('.init')).toBeNull();
+    const text = el.querySelector('.order')?.textContent ?? '';
+    expect(text).not.toMatch(/\d+\s*\/\s*\d+/);
+    expect(text).not.toContain('temp');
+    expect(text).not.toMatch(/Wounded|Bloodied|Down|Unhurt/);
   });
 
-  it('shows no hit points for enemies, but hit points and temporary hit points for PCs', () => {
+  it('marks only the tile on turn as current, with aria-current', () => {
     projection.set({ kind: 'combat', combat: FIGHT });
     const el = render();
-    const ogre = rowNamed(el, 'Ogre');
-    expect(ogre.textContent).not.toContain('5/30');
-    const mira = rowNamed(el, 'Mira Vell');
-    expect(mira.textContent).toContain('18/24');
-    expect(mira.textContent).toContain('+4 temp');
-    expect(rowNamed(el, 'Tor').textContent).toContain('9/12');
-  });
-
-  it('highlights only the current row and marks it as current', () => {
-    projection.set({ kind: 'combat', combat: FIGHT });
-    const el = render();
-    const current = el.querySelectorAll('.order li.current');
+    const current = el.querySelectorAll('.tile.current');
     expect(current.length).toBe(1);
-    expect(current[0]?.textContent).toContain('Ogre');
+    expect(current[0]?.getAttribute('aria-label')).toBe('Ogre');
     expect(current[0]?.getAttribute('aria-current')).toBe('true');
     expect(rowNamed(el, 'Tor').getAttribute('aria-current')).toBeNull();
   });
 
-  it('dims and strikes through defeated rows', () => {
+  it('gives a tile with artwork the artwork URL, and a tile without it the initials', () => {
+    projection.set({
+      kind: 'combat',
+      combat: {
+        ...FIGHT,
+        order: [
+          { id: 'c-ogre', name: 'Ogre', side: 'enemy', initiative: 9, current: true, health: 'unhurt', image: '/api/file?path=art/ogre.png' },
+          { id: 'c-mira', name: 'Mira Vell', side: 'pc', initiative: 14, current: false, hp: 18, hpMax: 24 },
+        ],
+      },
+    });
+    const el = render();
+    const ogre = rowNamed(el, 'Ogre');
+    expect(ogre.querySelector<HTMLElement>('.art')?.style.backgroundImage).toContain('/api/file?path=art/ogre.png');
+    expect(ogre.querySelector('.initials')).toBeNull();
+    const mira = rowNamed(el, 'Mira Vell');
+    expect(mira.querySelector<HTMLElement>('.art')?.style.backgroundImage).toBe('');
+    expect(mira.querySelector('.initials')?.textContent?.trim()).toBe('MV');
+  });
+
+  it('shows the full name on the tile, the ellipsis being a CSS matter', () => {
+    projection.set({
+      kind: 'combat',
+      combat: {
+        ...FIGHT,
+        order: [{ id: 'c-long', name: 'Goblin Scout Captain of the Northern Road', side: 'enemy', initiative: 9, current: true, health: 'unhurt' }],
+      },
+    });
+    const el = render();
+    expect(el.querySelector('.name')?.textContent?.trim()).toBe('Goblin Scout Captain of the Northern Road');
+  });
+
+  it('gives the health segments by health band for enemies, and by hit points for PCs and allies', () => {
+    const page = TestBed.createComponent(ProjectorPage).componentInstance;
+    const enemy = (health?: 'unhurt' | 'wounded' | 'bloodied' | 'down'): ProjectedCombatant => ({
+      id: 'e',
+      name: 'Enemy',
+      side: 'enemy',
+      initiative: 1,
+      current: false,
+      health,
+    });
+    expect(page.healthSegments(enemy('bloodied'))).toBe(4);
+    expect(page.healthLow(enemy('bloodied'))).toBe(true);
+    expect(page.healthSegments(enemy('unhurt'))).toBe(10);
+    expect(page.healthSegments(enemy('wounded'))).toBe(7);
+    expect(page.healthLow(enemy('wounded'))).toBe(false);
+    expect(page.healthSegments(enemy('down'))).toBe(0);
+    expect(page.healthSegments(enemy())).toBeNull();
+
+    const pc = (hp: number, hpMax: number): ProjectedCombatant => ({ id: 'p', name: 'Mira', side: 'pc', initiative: 1, current: false, hp, hpMax });
+    expect(page.healthSegments(pc(10, 20))).toBe(5);
+    expect(page.healthLow(pc(10, 20))).toBe(false);
+    expect(page.healthSegments(pc(6, 20))).toBe(3);
+    expect(page.healthLow(pc(6, 20))).toBe(true);
+    expect(page.healthSegments(pc(30, 20))).toBe(10);
+    expect(page.healthSegments({ id: 'u', name: 'Unknown', side: 'pc', initiative: 1, current: false })).toBeNull();
+  });
+
+  it('renders the health bar as ten segments with the lit ones marked on, and the low state', () => {
+    projection.set({
+      kind: 'combat',
+      combat: {
+        round: 1,
+        map: null,
+        positions: {},
+        order: [
+          { id: 'a', name: 'Bloody Orc', side: 'enemy', initiative: 9, current: true, health: 'bloodied' },
+          { id: 'b', name: 'Mira Vell', side: 'pc', initiative: 8, current: false, hp: 6, hpMax: 20 },
+        ],
+      },
+    });
+    const el = render();
+    const orc = rowNamed(el, 'Bloody Orc').querySelector('.health');
+    expect(orc?.querySelectorAll('.seg').length).toBe(10);
+    expect(orc?.querySelectorAll('.seg.on').length).toBe(4);
+    expect(orc?.classList.contains('low')).toBe(true);
+    const mira = rowNamed(el, 'Mira Vell').querySelector('.health');
+    expect(mira?.querySelectorAll('.seg.on').length).toBe(3);
+    expect(mira?.classList.contains('low')).toBe(true);
+  });
+
+  it('marks the current tile in the name bar and the enemy with the diamond mark', () => {
     projection.set({ kind: 'combat', combat: FIGHT });
     const el = render();
+    const ogre = rowNamed(el, 'Ogre');
+    expect(ogre.classList.contains('current')).toBe(true);
+    expect(ogre.getAttribute('aria-current')).toBe('true');
+    expect(ogre.querySelector('.mark')?.getAttribute('data-side')).toBe('enemy');
+    expect(rowNamed(el, 'Mira Vell').querySelector('.mark')?.getAttribute('data-side')).toBe('pc');
+  });
+
+  it('shows the enemy health bar by health band, and PC and ally bars by hit points', () => {
+    projection.set({
+      kind: 'combat',
+      combat: {
+        round: 1,
+        map: null,
+        positions: {},
+        order: [
+          { id: 'a', name: 'Bloody Orc', side: 'enemy', initiative: 9, current: true, health: 'bloodied' },
+          { id: 'b', name: 'Mira Vell', side: 'pc', initiative: 8, current: false, hp: 10, hpMax: 20 },
+          { id: 'c', name: 'Tor', side: 'ally', initiative: 7, current: false, hp: 30, hpMax: 20 },
+          { id: 'd', name: 'Unknown Thing', side: 'enemy', initiative: 6, current: false },
+          { id: 'e', name: 'Wounded Imp', side: 'enemy', initiative: 5, current: false, health: 'wounded' },
+        ],
+      },
+    });
+    const el = render();
+    const lit = (name: string): number | undefined => rowNamed(el, name).querySelector('.health')?.querySelectorAll('.seg.on').length;
+    expect(lit('Bloody Orc')).toBe(4);
+    expect(lit('Mira Vell')).toBe(5);
+    // Hit points above the maximum are clamped to a full bar.
+    expect(lit('Tor')).toBe(10);
+    expect(rowNamed(el, 'Unknown Thing').querySelector('.health')).toBeNull();
+    expect(lit('Wounded Imp')).toBe(7);
+  });
+
+  it('shows an empty enemy bar when the enemy is down, and dims and greys defeated tiles', () => {
+    projection.set({ kind: 'combat', combat: FIGHT });
+    const el = render();
+    expect(rowNamed(el, 'Goblin Scout').querySelector('.health')?.querySelectorAll('.seg').length).toBe(10);
+    expect(rowNamed(el, 'Goblin Scout').querySelectorAll('.seg.on').length).toBe(0);
     const goblin = rowNamed(el, 'Goblin Scout');
     expect(goblin.classList.contains('defeated')).toBe(true);
     expect(rowNamed(el, 'Tor').classList.contains('defeated')).toBe(false);
   });
 
-  it('shows no map and centres the order when the fight has no map', () => {
+  it('shows the same tiles with and without a map', () => {
+    projection.set({ kind: 'combat', combat: FIGHT });
+    const withoutMap = render();
+    const namesWithoutMap = tileNames(withoutMap);
+    expect(withoutMap.querySelector('.map-area')).toBeNull();
+
+    projection.set({ kind: 'combat', combat: { ...FIGHT, map: { src: '/maps/tavern.png', cols: 10, rows: 8 }, positions: {} } });
+    const withMap = mount().el;
+    expect(withMap.querySelector('.map-area')).not.toBeNull();
+    expect(tileNames(withMap)).toEqual(namesWithoutMap);
+  });
+
+  it('shows at most as many tiles as fit the row, with a "+N" tile for the rest', () => {
+    const order = enemies(15, 0);
+    projection.set({ kind: 'combat', combat: { ...FIGHT, order, map: null, positions: {} } });
+    const { fixture, el } = mount(1920);
+    const fit = tilesFit(1920);
+    const shown = fit - 1;
+    expect(tileNames(el).length).toBe(shown);
+    expect(fixture.componentInstance.hiddenCount()).toBe(15 - shown);
+    expect(el.querySelector('.tile.more')?.textContent).toContain(`+${15 - shown} more`);
+  });
+
+  it('lets all tiles show without a "+N" tile when they fit', () => {
     projection.set({ kind: 'combat', combat: FIGHT });
     const el = render();
-    expect(el.querySelector('.map-area')).toBeNull();
-    expect(el.querySelector('.fight')?.classList.contains('with-map')).toBe(false);
+    expect(el.querySelector('.tile.more')).toBeNull();
+  });
+
+  it('sizes the tiles by the window width', () => {
+    expect(tileWidth(1920)).toBeCloseTo(0.05 * 1920);
+    expect(tileWidth(600)).toBe(64);
+    expect(tileWidth(4000)).toBe(110);
+    expect(tilesFit(1920)).toBeGreaterThanOrEqual(1);
+  });
+
+  it('shows the tiles from the creature on turn in a window of the row, wrapping, with the rest counted', () => {
+    const order = enemies(12, 10);
+    projection.set({ kind: 'combat', combat: { ...FIGHT, order, map: { src: '/maps/a.png', cols: 10, rows: 10 }, positions: {} } });
+    const { fixture, el } = mount();
+    const page = fixture.componentInstance;
+    const shown = tilesFit(page.vw()) - 1;
+    const expected = Array.from({ length: shown }, (_, k) => `Creature ${(10 + k) % 12}`);
+    expect(tileNames(el)).toEqual(expected);
+    expect(page.visibleOrder().map((c) => c.id)).toEqual(expected.map((_, k) => `c-${(10 + k) % 12}`));
+    expect(page.hiddenCount()).toBe(12 - shown);
+  });
+
+  it('shows all combatants of a short order, starting from the creature on turn, and nothing hidden', () => {
+    const order = enemies(5, 3);
+    projection.set({ kind: 'combat', combat: { ...FIGHT, order, map: { src: '/maps/a.png', cols: 10, rows: 10 }, positions: {} } });
+    const { fixture, el } = mount();
+    expect(tileNames(el)).toEqual(['Creature 3', 'Creature 4', 'Creature 0', 'Creature 1', 'Creature 2']);
+    expect(fixture.componentInstance.hiddenCount()).toBe(0);
+  });
+
+  it('shows the whole order without a map, and hides nothing', () => {
+    projection.set({ kind: 'combat', combat: FIGHT });
+    const { fixture } = mount();
+    const page = fixture.componentInstance;
+    expect(page.visibleOrder().map((c) => c.id)).toEqual(['c-ogre', 'c-goblin', 'c-tor', 'c-mira']);
+    expect(page.hiddenCount()).toBe(0);
+  });
+
+  it('aligns the map frame to the top only when the band below it fits the tiles', () => {
+    projection.set({ kind: 'combat', combat: { ...FIGHT, map: { src: '/maps/wide.png', cols: 40, rows: 10 }, positions: {} } });
+    const { fixture, el } = mount();
+    const page = fixture.componentInstance;
+    page.vw.set(1920);
+    page.vh.set(1080);
+    fixture.detectChanges();
+    expect(page.ratio()).toBe(4);
+    expect(page.alignTop()).toBe(true);
+    expect(el.querySelector('.map-area')?.classList.contains('align-top')).toBe(true);
+
+    projection.set({ kind: 'combat', combat: { ...FIGHT, map: { src: '/maps/16x9.png', cols: 16, rows: 9 }, positions: {} } });
+    fixture.detectChanges();
+    expect(page.ratio()).toBeCloseTo(16 / 9);
+    expect(page.alignTop()).toBe(false);
+    expect(el.querySelector('.map-area')?.classList.contains('align-top')).toBe(false);
+  });
+
+  it('draws the grid lines over the map when the map has cols and rows', () => {
+    projection.set({
+      kind: 'combat',
+      combat: { ...FIGHT, map: { src: '/maps/tavern.png', cols: 30, rows: 16 }, positions: {} },
+    });
+    const el = render();
+    const grids = el.querySelectorAll('svg.grid');
+    expect(grids.length).toBe(1);
+    const paths = grids[0].querySelectorAll('path');
+    expect(paths.length).toBe(1);
+    expect(paths[0].getAttribute('d')).toBe(gridLinesOf({ cols: 30, rows: 16 }).d);
+  });
+
+  it('draws no grid when the map has no cols and rows', () => {
+    projection.set({
+      kind: 'combat',
+      combat: { ...FIGHT, map: { src: '/maps/tavern.png' }, positions: {} },
+    });
+    const el = render();
+    expect(el.querySelector('.map-area')).not.toBeNull();
+    expect(el.querySelector('svg.grid')).toBeNull();
+  });
+
+  it('draws no grid without a map', () => {
+    projection.set({ kind: 'combat', combat: { ...FIGHT, map: null } });
+    const el = render();
+    expect(el.querySelector('svg.grid')).toBeNull();
   });
 
   it('places tokens on the grid cell centre and labels them with the initials', () => {
@@ -255,125 +502,4 @@ describe('ProjectorPage', () => {
     expect(tokenLabel('Ogre')).toBe('O');
     expect(tokenLabel('  ')).toBe('?');
   });
-
-  it('shows a window of 8 rows from the row on turn, wrapping, with the rest counted', () => {
-    const order = Array.from({ length: 12 }, (_, i) => ({
-      id: `c-${i}`,
-      name: `Creature ${i}`,
-      side: 'enemy' as const,
-      initiative: 12 - i,
-      current: i === 10,
-    }));
-    projection.set({ kind: 'combat', combat: { ...FIGHT, order, map: { src: '/maps/a.png', cols: 10, rows: 10 }, positions: {} } });
-    const fixture = TestBed.createComponent(ProjectorPage);
-    fixture.detectChanges();
-    const page = fixture.componentInstance;
-    expect(page.visibleOrder().map((c) => c.id)).toEqual(['c-10', 'c-11', 'c-0', 'c-1', 'c-2', 'c-3', 'c-4', 'c-5']);
-    expect(page.hiddenCount()).toBe(4);
-  });
-
-  it('shows all rows of a short order with a map, starting from the row on turn, and nothing hidden', () => {
-    const order = Array.from({ length: 5 }, (_, i) => ({
-      id: `c-${i}`,
-      name: `Creature ${i}`,
-      side: 'enemy' as const,
-      initiative: 5 - i,
-      current: i === 3,
-    }));
-    projection.set({ kind: 'combat', combat: { ...FIGHT, order, map: { src: '/maps/a.png', cols: 10, rows: 10 }, positions: {} } });
-    const fixture = TestBed.createComponent(ProjectorPage);
-    fixture.detectChanges();
-    const page = fixture.componentInstance;
-    expect(page.visibleOrder().map((c) => c.id)).toEqual(['c-3', 'c-4', 'c-0', 'c-1', 'c-2']);
-    expect(page.hiddenCount()).toBe(0);
-  });
-
-  it('shows the whole order without a map, and hides nothing', () => {
-    projection.set({ kind: 'combat', combat: FIGHT });
-    const fixture = TestBed.createComponent(ProjectorPage);
-    fixture.detectChanges();
-    const page = fixture.componentInstance;
-    expect(page.visibleOrder()).toEqual(FIGHT.order);
-    expect(page.hiddenCount()).toBe(0);
-  });
-
-  it('aligns the map frame left only when the empty band fits the initiative box', () => {
-    projection.set({ kind: 'combat', combat: { ...FIGHT, map: { src: '/maps/square.png', cols: 10, rows: 10 }, positions: {} } });
-    const fixture = TestBed.createComponent(ProjectorPage);
-    fixture.detectChanges();
-    const page = fixture.componentInstance;
-    page.vw.set(1920);
-    page.vh.set(1080);
-    expect(page.ratio()).toBe(1);
-    expect(page.alignLeft()).toBe(true);
-
-    projection.set({ kind: 'combat', combat: { ...FIGHT, map: { src: '/maps/wide.png', cols: 16, rows: 9 }, positions: {} } });
-    fixture.detectChanges();
-    expect(page.ratio()).toBeCloseTo(16 / 9);
-    expect(page.alignLeft()).toBe(false);
-  });
-
-  it('shows at most 8 rows with a map, and a "+N" line for the rest', () => {
-    const order = Array.from({ length: 12 }, (_, i) => ({
-      id: `c-${i}`,
-      name: `Creature ${i}`,
-      side: 'enemy' as const,
-      initiative: 12 - i,
-      current: i === 0,
-    }));
-    projection.set({ kind: 'combat', combat: { ...FIGHT, order, map: { src: '/maps/a.png', cols: 10, rows: 10 }, positions: {} } });
-    const el = render();
-    expect(el.querySelectorAll('.order li').length).toBe(8);
-    const more = el.querySelector('.more');
-    expect(more).not.toBeNull();
-    expect(more?.textContent).toContain('4');
-  });
-
-  it('shows only as many rows as fit the initiative box, and counts the rest', async () => {
-    const order = Array.from({ length: 12 }, (_, i) => ({
-      id: `c-${i}`,
-      name: `Creature ${i}`,
-      side: 'enemy' as const,
-      initiative: 12 - i,
-      current: i === 0,
-    }));
-    projection.set({ kind: 'combat', combat: { ...FIGHT, order, map: { src: '/maps/a.png', cols: 10, rows: 10 }, positions: {} } });
-    const fixture = TestBed.createComponent(ProjectorPage);
-    const el = fixture.nativeElement as HTMLElement;
-    fixture.detectChanges();
-    const box = el.querySelector<HTMLElement>('.order');
-    if (!box) throw new Error('no order box');
-    // Each row is 100px tall and the "+N" line 60px; the box is 540px high (jsdom has no layout).
-    Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => box.querySelectorAll('li').length * 100 + 60 });
-    Object.defineProperty(box, 'clientHeight', { configurable: true, get: () => 540 });
-    // A new projection of the same fight restarts the fit, and the fit runs again after each render.
-    projection.set({ kind: 'combat', combat: { ...FIGHT, order, map: { src: '/maps/a.png', cols: 10, rows: 10 }, positions: {} } });
-    for (let i = 0; i < 10; i++) {
-      fixture.detectChanges();
-      TestBed.flushEffects();
-      await fixture.whenStable();
-    }
-    expect(el.querySelectorAll('.order li').length).toBe(4);
-    expect(el.querySelector('.more')?.textContent).toContain('8');
-  });
-
-  it('shows every row and no "+N" line without a map', () => {
-    const order = Array.from({ length: 12 }, (_, i) => ({
-      id: `c-${i}`,
-      name: `Creature ${i}`,
-      side: 'enemy' as const,
-      initiative: 12 - i,
-      current: i === 0,
-    }));
-    projection.set({ kind: 'combat', combat: { ...FIGHT, order, map: null, positions: {} } });
-    const el = render();
-    expect(el.querySelectorAll('.order li').length).toBe(12);
-    expect(el.querySelector('.more')).toBeNull();
-  });
 });
-
-function rowNamed(root: HTMLElement, name: string): HTMLElement {
-  const row = [...root.querySelectorAll<HTMLElement>('.order li')].find((li) => li.querySelector('.name')?.textContent?.trim() === name);
-  if (!row) throw new Error(`no row for ${name}`);
-  return row;
-}

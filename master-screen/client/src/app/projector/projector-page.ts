@@ -1,20 +1,45 @@
-import { Component, DOCUMENT, ElementRef, HostListener, afterRenderEffect, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { Component, DOCUMENT, HostListener, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Title } from '@angular/platform-browser';
-import { I18n, type TranslationKey } from '../i18n';
+import { I18n } from '../i18n';
 import { StatusService } from '../core/status.service';
 import { percentAt, type Grid } from '../cockpit/combat/combat-model';
+import { gridLinesOf } from '../cockpit/combat/battle-board';
 import { ProjectorService, type ProjectedCombat, type ProjectedCombatant, type ProjectedHealth } from './projector.service';
 
-/** Health word keys for the enemies' rows, one literal key per state so that the i18n check sees them. */
-const HEALTH_KEYS: Record<ProjectedHealth, TranslationKey> = {
-  unhurt: 'projector.health.unhurt',
-  wounded: 'projector.health.wounded',
-  bloodied: 'projector.health.bloodied',
-  down: 'projector.health.down',
+/** Lit segments of the health bar (out of HEALTH_SEGMENTS) for each enemy health state. */
+const ENEMY_HEALTH_SEGMENTS: Record<ProjectedHealth, number> = {
+  unhurt: 10,
+  wounded: 7,
+  bloodied: 4,
+  down: 0,
 };
 
-/** How many rows the initiative box shows with a map; the rest are counted as "+N". */
-export const ORDER_BOX_ROWS = 8;
+/** Number of segments in a health bar. */
+const HEALTH_SEGMENTS = 10;
+
+/** A PC or ally at or below this share of its maximum hit points is low. */
+const LOW_HP_SHARE = 0.3;
+
+/** Width of one tile in CSS px for a window width: clamp(64px, 5vw, 110px). Mirrored in projector-page.css. */
+export function tileWidth(vw: number): number {
+  return Math.min(110, Math.max(64, 0.05 * vw));
+}
+
+/** Gap between tiles in px: max(8px, 0.6vw). Mirrored in projector-page.css. */
+export function tileGap(vw: number): number {
+  return Math.max(8, 0.006 * vw);
+}
+
+/**
+ * How many tiles fit the row: the row may take at most 70% of the width, minus room for the round label
+ * (one tile width). At least 1.
+ */
+export function tilesFit(vw: number): number {
+  const w = tileWidth(vw);
+  const g = tileGap(vw);
+  const room = 0.7 * vw - w;
+  return Math.max(1, Math.floor((room + g) / (w + g)));
+}
 
 /** A token on the map: the combatant's initials at the centre of its cell, in percent of the map. */
 export interface ProjectedToken {
@@ -64,8 +89,7 @@ export function tokenLabel(name: string): string {
 /**
  * The projector window: no controls, black, shows the current projection or a neutral rest screen.
  * A projected fight shows the battle map (when there is one) with its tokens, and the initiative
- * order in large type. It is read from across a room, so the text is big and the current turn is the
- * one inverted row.
+ * order as a row of tiles at the bottom right. The creature on turn is the leftmost tile.
  */
 @Component({
   selector: 'ms-projector-page',
@@ -111,46 +135,44 @@ export class ProjectorPage {
   /** The window size in CSS pixels, kept up to date on resize. */
   readonly vw = signal(typeof window !== 'undefined' ? window.innerWidth : 1920);
   readonly vh = signal(typeof window !== 'undefined' ? window.innerHeight : 1080);
-  private readonly orderBox = viewChild<ElementRef<HTMLElement>>('orderBox');
   /**
-   * How many rows of the initiative box fit with a map. Starts at ORDER_BOX_ROWS and is shrunk after render
-   * while the box overflows (names wrap, so a row can be taller than the rest), then reset on a new fight or resize.
-   */
-  readonly rowsFit = signal(ORDER_BOX_ROWS);
-  /**
-   * The rows of the initiative box. Without a map, the whole order. With a map, the rows from the one on turn
-   * onward, wrapping to the start, capped at the rows that fit.
+   * The tiles of the initiative row. The row starts at the creature on turn and continues in order, wrapping.
+   * When not all combatants fit, the last slot is left for the "+N" tile.
    */
   readonly visibleOrder = computed<ProjectedCombatant[]>(() => {
     const combat = this.combat();
     if (!combat) return [];
-    if (!combat.map) return combat.order;
     const order = combat.order;
     const n = order.length;
     if (n === 0) return [];
     const found = order.findIndex((c) => c.current);
     const start = found < 0 ? 0 : found;
-    const count = Math.min(this.rowsFit(), n);
+    const fit = tilesFit(this.vw());
+    const count = n <= fit ? n : Math.max(1, fit - 1);
     return Array.from({ length: count }, (_, k) => order[(start + k) % n]);
   });
-  /** How many rows are left out of the box (with a map only). */
+  /** How many combatants are left out of the row (0 when all of them are shown). */
   readonly hiddenCount = computed(() => {
-    const combat = this.combat();
-    if (!combat?.map) return 0;
-    return Math.max(0, combat.order.length - Math.min(this.rowsFit(), combat.order.length));
+    const n = this.combat()?.order.length ?? 0;
+    return n - this.visibleOrder().length;
   });
   /**
-   * True when the map frame, fitted to the screen, leaves a band on the right at least as wide as the
-   * initiative box, so the frame can align left and the box sits in that band.
+   * True when the map frame, fitted to the screen, leaves a band at the bottom at least as tall as the tiles,
+   * so the frame aligns to the top and the tiles sit in the band instead of over the map.
    */
-  readonly alignLeft = computed(() => {
+  readonly alignTop = computed(() => {
     if (!this.combat()?.map) return false;
     const vw = this.vw();
     const vh = this.vh();
-    const frameWidth = Math.min(vw, vh * this.ratio());
-    const band = vw - frameWidth;
-    const box = Math.min(420, Math.max(220, 0.2 * vw));
-    return band >= box;
+    const frameHeight = Math.min(vh, vw / this.ratio());
+    const band = vh - frameHeight;
+    const tileH = (tileWidth(vw) * 4) / 3 * 1.12 + 0.04 * vh;
+    return band >= tileH;
+  });
+  /** The grid lines of the map as one path in a viewBox of cells; null when the map has no grid. */
+  readonly gridLines = computed(() => {
+    const m = this.combat()?.map;
+    return m?.cols && m.rows ? gridLinesOf({ cols: m.cols, rows: m.rows }) : null;
   });
   readonly tokens = computed<ProjectedToken[]>(() => {
     const combat = this.combat();
@@ -182,20 +204,6 @@ export class ProjectorPage {
       const label = this.i18n.t('projector.title');
       this.i18n.language();
       this.title.setTitle(name ? `${name} · ${label}` : label);
-    });
-    effect(() => {
-      this.combat();
-      this.vw();
-      this.vh();
-      untracked(() => this.rowsFit.set(ORDER_BOX_ROWS));
-    });
-    afterRenderEffect(() => {
-      const combat = this.combat();
-      this.vw();
-      this.vh();
-      const el = this.orderBox()?.nativeElement;
-      if (!combat?.map || !el) return;
-      if (el.scrollHeight > el.clientHeight + 1 && this.rowsFit() > 1) this.rowsFit.update((n) => n - 1);
     });
     effect(() => {
       const src = this.imageSrc();
@@ -244,14 +252,42 @@ export class ProjectorPage {
     if (img.naturalWidth > 0 && img.naturalHeight > 0) this.mapRatio.set(img.naturalWidth / img.naturalHeight);
   }
 
-  /** The word for an enemy's health, in the campaign language. */
-  healthLabel(health: ProjectedHealth): string {
-    return this.i18n.t(HEALTH_KEYS[health]);
+  /** The initials shown on a tile without artwork. */
+  initials(name: string): string {
+    return tokenLabel(name);
   }
 
-  /** A PC's or ally's hit points as "hp/hpMax", or a dash when they are not known. */
-  hitPoints(c: ProjectedCombatant): string {
-    return c.hp !== undefined && c.hpMax !== undefined ? `${c.hp}/${c.hpMax}` : '—';
+  /** The CSS background-image of a tile with artwork, or null when the combatant has none. */
+  artwork(c: ProjectedCombatant): string | null {
+    if (!c.image) return null;
+    return `url("${c.image.replace(/"/g, '%22').replace(/\\/g, '%5C')}")`;
+  }
+
+  /** The slots of the health bar, 0..HEALTH_SEGMENTS-1, in order. */
+  readonly segmentSlots = Array.from({ length: HEALTH_SEGMENTS }, (_, i) => i);
+
+  /**
+   * The lit segments of the health bar, 0..10, or null when health is unknown (no bar). Enemies follow their
+   * health word; PCs and allies follow hit points as a share of the maximum, rounded to the nearest segment.
+   */
+  healthSegments(c: ProjectedCombatant): number | null {
+    if (c.side === 'enemy') return c.health ? ENEMY_HEALTH_SEGMENTS[c.health] : null;
+    const ratio = this.hpRatio(c);
+    if (ratio === null) return null;
+    return Math.min(HEALTH_SEGMENTS, Math.max(0, Math.round(HEALTH_SEGMENTS * ratio)));
+  }
+
+  /** The health bar takes the danger hatch: a bloodied enemy, or a PC or ally at 30% of its maximum or below. */
+  healthLow(c: ProjectedCombatant): boolean {
+    if (c.side === 'enemy') return c.health === 'bloodied';
+    const ratio = this.hpRatio(c);
+    return ratio !== null && ratio <= LOW_HP_SHARE;
+  }
+
+  /** Hit points as a share of the maximum, or null when either is unknown. */
+  private hpRatio(c: ProjectedCombatant): number | null {
+    if (c.hp === undefined || c.hpMax === undefined || c.hpMax <= 0) return null;
+    return c.hp / c.hpMax;
   }
 
   /** Keeps the window size signals in step with the window. */
