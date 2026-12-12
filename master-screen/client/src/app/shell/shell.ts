@@ -151,7 +151,7 @@ export class Shell {
 
   titleFor(url: string, campaign: string): string {
     const path = url.split(/[?#]/)[0];
-    const page = path === '/' ? this.i18n.t('nav.home') : path.startsWith('/search') ? this.i18n.t('nav.search') : path.startsWith('/settings') ? this.i18n.t('nav.settings')
+    const page = path === '/' ? this.i18n.t('nav.home') : path.startsWith('/settings') ? this.i18n.t('nav.settings')
       : path.startsWith('/live') ? this.i18n.t('nav.liveTable') : path.startsWith('/plot') ? this.i18n.t('nav.plot')
       : path.startsWith('/music') ? this.i18n.t('nav.music')
       : path.startsWith('/docs') ? this.i18n.t('nav.documents')

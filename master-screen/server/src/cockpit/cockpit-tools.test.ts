@@ -1425,6 +1425,39 @@ test("un documento di una cartella esterna si legge e si cerca, ma non si riscri
   await h.close();
 });
 
+test("search_docs: with a didYouMean from the archive, the result is { hits, didYouMean }", async () => {
+  const raw = "# Merivale\nCittà sul delta.";
+  const docs = new Map<string, Detail>();
+  docs.set("shared/Luoghi/Merivale.md", detail("shared/Luoghi/Merivale.md", raw, headingsOf(raw), "Merivale"));
+  const categories = new CampaignCategories();
+  categories.load(
+    categoryEntries([
+      { id: "shared", folder: "shared", type: "external" },
+      { id: "characters", folder: "Personaggi", type: "subjects" },
+    ]),
+  );
+  const hit: Hit = {
+    path: "shared/Luoghi/Merivale.md",
+    title: "Merivale",
+    category: "shared",
+    area: "Luoghi",
+    scope: "Campagna",
+    master: false,
+    excerpt: "Città sul delta",
+    anchor: "merivale",
+  };
+  const h = await setup(docs, [], undefined, {
+    categories,
+    search: () => ({ hits: [hit], total: 1, didYouMean: "Merivale" }),
+  });
+
+  const found = h.json(await h.call("search_docs", { query: "Merivale" }));
+  expect(Array.isArray(found.hits)).toBe(true);
+  expect(found.hits.map((item: Hit) => item.path)).toEqual(["shared/Luoghi/Merivale.md"]);
+  expect(found.didYouMean).toBe("Merivale");
+  await h.close();
+});
+
 test("combat_turn: activeId null sends combat.turn with activeId null and no round; a round is an invalid input", async () => {
   const h = await setup(new Map());
   await h.call("combat_start", {

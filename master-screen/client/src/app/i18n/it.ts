@@ -167,7 +167,6 @@ export const it: Record<TranslationKey, string> = {
   'search.emptyBrowse': 'I documenti che apri compaiono qui, per tornarci più in fretta.',
   'search.noResults': 'Nessun risultato, per ora. Prova una parola più breve o un\'altra grafia.',
   'search.hint': 'Frecce per muoverti, Invio per aprire, Esc per chiudere.',
-  'search.openFull': 'Apri la ricerca completa',
   'search.favourites': 'Preferiti',
   'search.recents': 'Recenti',
   'settings.appearance': 'Aspetto',

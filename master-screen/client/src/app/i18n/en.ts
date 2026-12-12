@@ -166,7 +166,6 @@ export const en = {
   'search.emptyBrowse': 'Documents you open show up here, so you can come back to them.',
   'search.noResults': 'Nothing matches yet. Try a shorter word or another spelling.',
   'search.hint': 'Arrow keys to move, Enter to open, Esc to close.',
-  'search.openFull': 'Open full search',
   'search.favourites': 'Favourites',
   'search.recents': 'Recent',
   'settings.appearance': 'Appearance',

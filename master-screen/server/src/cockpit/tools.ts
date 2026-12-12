@@ -977,7 +977,7 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
   tools.push(
     tool(
       "search_docs",
-      "Cerca nomi o temi nelle fonti ammesse quando devi identificare qualcosa citato dal master. Restituisce fino a 12 risultati con percorso, titolo, categoria, area, ancora ed estratto.",
+      "Cerca nomi o temi nelle fonti ammesse quando devi identificare qualcosa citato dal master. Restituisce fino a 12 risultati con percorso, titolo, categoria, area, ancora ed estratto. I risultati con similarTo sono solo simili alla query (probabile refuso) e vengono dopo quelli esatti; didYouMean, quando presente, è la query corretta che il master probabilmente intendeva, da cercare di nuovo (in quel caso la risposta è un oggetto con hits e didYouMean).",
       z
         .object({
           query: z.string().min(1).max(500),
@@ -991,11 +991,13 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
           "",
           0,
         );
-        return result.hits
+        const hits = result.hits
           .filter((hit) =>
             deps.categories.kindOf(hit.path) !== "other",
           )
           .slice(0, 12);
+        if (result.didYouMean === undefined) return hits;
+        return { hits, didYouMean: result.didYouMean };
       },
       (args) => `Cerca · ${args.query}`,
     ),

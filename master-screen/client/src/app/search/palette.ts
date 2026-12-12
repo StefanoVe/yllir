@@ -11,8 +11,8 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
-import { LucideAngularModule, Search, X } from 'lucide-angular';
+import { Router } from '@angular/router';
+import { LucideAngularModule, Search, SpellCheck, X } from 'lucide-angular';
 import { ApiService } from '../core/api.service';
 import { DocNavService, docUrl } from '../core/doc-nav.service';
 import { ViewModeService } from '../core/view-mode.service';
@@ -44,7 +44,7 @@ export class PaletteController {
  */
 @Component({
   selector: 'ms-palette',
-  imports: [LucideAngularModule, SearchHitRow, RouterLink],
+  imports: [LucideAngularModule, SearchHitRow],
   templateUrl: './palette.html',
   styleUrl: './palette.css',
   host: {
@@ -62,7 +62,7 @@ export class Palette implements AfterViewInit, OnDestroy {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly returnFocus = typeof document !== 'undefined' ? document.activeElement : null;
 
-  readonly icons = { Search, X };
+  readonly icons = { Search, X, SpellCheck };
   readonly query = new SearchQuery(this.api, this.view);
   readonly input = viewChild.required<ElementRef<HTMLInputElement>>('input');
 

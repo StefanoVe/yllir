@@ -13,10 +13,6 @@ export const routes: Routes = [
     ],
   },
   {
-    path: 'search',
-    loadComponent: () => import('./search/search').then((m) => m.Search),
-  },
-  {
     path: 'settings',
     loadComponent: () => import('./settings/settings').then((m) => m.Settings),
   },

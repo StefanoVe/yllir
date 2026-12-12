@@ -13,15 +13,15 @@
   </div>
 
   <div class="body">
-    @if (query.status() === 'loading') {
-      <p class="state" role="status">{{ label('search.loading') }}</p>
-    } @else if (query.status() === 'error') {
+    @if (query.status() === 'error') {
       <p class="state" role="alert">{{ query.error() }}</p>
+    } @else if (query.status() === 'loading' && entries().length === 0) {
+      <p class="state" role="status">{{ label('search.loading') }}</p>
     }
 
-    @if (query.didYouMean() !== '' && query.status() === 'done') {
+    @if (query.didYouMean() !== '' && query.text().trim() !== '' && query.status() !== 'error') {
       <button type="button" class="suggest" (mousedown)="$event.preventDefault()" (click)="query.acceptSuggestion()">
-        <svg class="suggest-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 16 6-12 6 12" /><path d="M8 12h8" /><path d="m16 20 2 2 4-4" /></svg>
+        <lucide-angular [img]="icons.SpellCheck" [size]="18" class="suggest-icon" aria-hidden="true" />
         <span>{{ query.didYouMeanLabel() }}</span>
       </button>
     }
@@ -30,7 +30,8 @@
       @if (query.text().trim() === '') {
         <p class="group-title">{{ label('search.browse') }}</p>
       }
-      <div class="list" [attr.id]="listId" role="listbox" [attr.aria-label]="label('search.results')">
+      <div class="list" [attr.id]="listId" role="listbox" [attr.aria-label]="label('search.results')"
+           [attr.aria-busy]="query.status() === 'loading'">
         @for (entry of entries(); track entry.path + entry.group; let i = $index) {
           <ms-search-row [entry]="entry" [query]="query.text().trim()" [id]="optionId(i)"
                          [selected]="i === cursor()" (opened)="choose(i)" (hovered)="active.set(i)" />
@@ -45,6 +46,5 @@
 
   <footer class="foot">
     <span class="hint">{{ label('search.hint') }}</span>
-    <a class="full" routerLink="/search" (click)="close()">{{ label('search.openFull') }}</a>
   </footer>
 </div>

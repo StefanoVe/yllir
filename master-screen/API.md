@@ -151,7 +151,7 @@ The live table (cockpit) has its own turn manager, `server/src/cockpit/turns.ts`
 
 ## Client rules
 
-- Angular standalone components, signals, lazy routes. Routes: `/` (chat + changes), `/doc/:path*` (reader), `/search`, `/settings`, `/live` (the live table, see "Live table (cockpit)"), `/plot` (plot map), `/docs` (documents explorer).
+- Angular standalone components, signals, lazy routes. Routes: `/` (chat + changes), `/doc/:path*` (reader), `/settings`, `/live` (the live table, see "Live table (cockpit)"), `/plot` (plot map), `/docs` (documents explorer).
 - One `EventSource` on `/api/events`, reconnecting with backoff. It stays open while the tab is hidden (the server uses the open stream to know the screen is still there).
 - Icons only in the navigation (Lucide), each with a tooltip and an `aria-label`; no text labels next to icons. Page content may contain text.
 - Words shown to the master: document, scene, sheet, session, character. Never: commit, index, canon, frontmatter, token, provider, sha.
@@ -217,7 +217,7 @@ Error messages are plain language, in the campaign language, with no stack trace
 These are the tools of `COCKPIT_TOOL_NAMES` (`server/src/cockpit/tools.ts`), in the campaign language in their descriptions. The list is split by turn: the table has the tools below, and a combat thread has the tools under "Combat thread tools" at the end of this section.
 
 Reading the campaign:
-- `search_docs`: finds names or themes in the sources the master can see (up to 12 hits). Hits found only through a typo come after the exact ones and carry `similarTo`; the order and hits are those of `GET /search`.
+- `search_docs`: finds names or themes in the sources the master can see (up to 12 hits). Hits found only through a typo come after the exact ones and carry `similarTo`; the order and hits are those of `GET /search`. With a suggestion the result is `{ hits, didYouMean }` (the whole corrected query), otherwise the plain array of hits.
 - `read_doc`: reads a document or a section and lists its headings; the text may be truncated, and the result says so.
 - `plot_neighbors`: the plot node of the current scene, with its predecessors, successors and optional branches.
 - `session_outline`: a whole session or activity: scenes in order, sections, branches, linked sheets and maps.

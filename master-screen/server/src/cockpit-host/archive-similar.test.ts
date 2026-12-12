@@ -79,4 +79,11 @@ describe('cockpit archive search keeps similarTo', () => {
     assert.equal(exact[0]?.title, 'Merivale');
     assert.equal(exact[0]?.similarTo, undefined, 'an exact hit carries no similarTo');
   });
+
+  it('suggests the whole corrected query only when the exact results are few', () => {
+    const typo = archive.search('Mervale');
+    assert.equal(typo.didYouMean, 'Merivale');
+    const exact = archive.search('Merivale');
+    assert.equal(Object.prototype.hasOwnProperty.call(exact, 'didYouMean'), false, 'no didYouMean key on an exact query');
+  });
 });

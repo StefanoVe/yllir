@@ -15,7 +15,7 @@
   position: relative;
   margin: 8vh auto 0;
   width: min(640px, calc(100% - 2 * var(--space-2)));
-  max-height: 76vh;
+  height: min(520px, 76vh);
   display: flex;
   flex-direction: column;
   background: var(--color-surface);
@@ -72,6 +72,7 @@
 }
 
 .body {
+  flex: 1;
   overflow-y: auto;
   padding: var(--space-1);
   min-height: 0;
@@ -87,6 +88,16 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  transition: opacity 120ms ease-out;
+}
+
+/* A request in progress dims the shown results instead of moving them. */
+.list[aria-busy='true'] {
+  opacity: 0.7;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .list { transition: none; }
 }
 
 .state {
@@ -106,14 +117,10 @@
   flex-wrap: wrap;
 }
 
-.full {
-  font-weight: 600;
-}
-
 @media (max-width: 719px) {
   .dialog {
     margin-top: var(--space-1);
-    max-height: calc(100dvh - 2 * var(--space-1));
+    height: calc(100dvh - 2 * var(--space-1));
   }
 }
 
@@ -144,16 +151,15 @@
 
 .group-title { text-transform: uppercase; letter-spacing: 0.04em; font-size: 0.75rem; margin-top: var(--space-1); }
 
-.foot { background: var(--color-surface-2); }
+.foot { background: var(--color-surface-2); flex: none; }
+
+.box { flex: none; }
 
 .hint kbd, .foot kbd {
   display: inline-block; min-width: 1.5em; padding: 0 5px; margin: 0 2px;
   border: 1px solid var(--color-border); border-bottom-width: 2px; border-radius: 4px;
   background: var(--color-surface); font: inherit; font-size: 0.75rem; text-align: center;
 }
-
-.full { color: var(--color-accent); border-radius: var(--radius-sm); padding: 4px 8px; }
-.full:hover { background: var(--color-accent-soft); }
 
 @keyframes palette-in {
   from { opacity: 0; transform: translateY(-6px) scale(0.99); }

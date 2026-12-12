@@ -141,4 +141,51 @@ describe('Palette', () => {
     expect(component.query.text()).toBe('capitano Merivale');
     expect(api.search.mock.calls.at(-1)?.[0]).toBe('capitano Merivale');
   });
+
+  it('shows no loading line over the results while the next request is in progress', async () => {
+    const { fixture, component } = await openWithResults();
+    api.search.mockImplementationOnce(() => new Promise<never>(() => undefined));
+    component.onInput('vell s');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    fixture.detectChanges();
+    expect(component.query.status()).toBe('loading');
+    expect(component.entries()).toHaveLength(2);
+    expect(fixture.nativeElement.querySelector('[role="status"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.list')?.getAttribute('aria-busy')).toBe('true');
+  });
+
+  it('keeps the suggestion line while the next request is in progress', async () => {
+    api.search.mockResolvedValueOnce({ query: 'capitano Mervale', hits, didYouMean: 'capitano Merivale' });
+    const { fixture, component } = await searchFor('capitano Mervale');
+    expect(fixture.nativeElement.querySelector('.suggest')).not.toBeNull();
+    api.search.mockImplementationOnce(() => new Promise<never>(() => undefined));
+    component.onInput('capitano Merval');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    fixture.detectChanges();
+    expect(component.query.status()).toBe('loading');
+    expect(fixture.nativeElement.querySelector('.suggest')).not.toBeNull();
+  });
+
+  it('shows the loading line when a search is in progress and nothing is shown', async () => {
+    api.search.mockImplementationOnce(() => new Promise<never>(() => undefined));
+    const fixture = TestBed.createComponent(Palette);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    component.onInput('nothing');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    fixture.detectChanges();
+    expect(component.query.status()).toBe('loading');
+    expect(component.entries()).toHaveLength(0);
+    expect(fixture.nativeElement.querySelector('[role="status"]')?.textContent).toContain(
+      component.label('search.loading'),
+    );
+  });
+
+  it('has no link to a full search page in the footer', () => {
+    const fixture = TestBed.createComponent(Palette);
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+    expect(el.querySelector('a.full')).toBeNull();
+    expect(el.querySelector('a[href="/search"]')).toBeNull();
+  });
 });

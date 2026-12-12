@@ -9,7 +9,7 @@ import { watch, type FSWatcher } from 'chokidar';
 import MarkdownIt from 'markdown-it';
 import type { CockpitArchive, Detail, Heading, Hit } from '../cockpit/ports.js';
 import type { Ctx } from '../context.js';
-import { getSearchIndex, invalidateDocsIndex, searchIndex, type SearchIndex } from '../docs/index-cache.js';
+import { getSearchIndex, invalidateDocsIndex, searchIndex, suggestFor, type SearchIndex } from '../docs/index-cache.js';
 import { partsForView, renderParts } from '../docs/markdown.js';
 import {
   listCampaignDocuments,
@@ -211,11 +211,14 @@ export function createArchive(ctx: Ctx, categories: CampaignCategories, prepare:
     get docs() {
       return snapshot.docs;
     },
-    search(query, category = '', scope = '', offset = 0): { hits: Hit[]; total: number } {
+    search(query, category = '', scope = '', offset = 0): { hits: Hit[]; total: number; didYouMean?: string } {
       const { search, mods: loaded } = snapshot;
       if (!search || !loaded) return { hits: [], total: 0 };
+      const found = searchIndex(search, query, loaded.fold, SEARCH_LIMIT);
+      const exactCount = found.filter((result) => result.similarTo === undefined).length;
+      const didYouMean = suggestFor(search, query, loaded.fold, exactCount);
       const hits: Hit[] = [];
-      for (const result of searchIndex(search, query, loaded.fold, SEARCH_LIMIT)) {
+      for (const result of found) {
         const doc = snapshot.docs.get(result.path);
         if (!doc) continue;
         if ((category && doc.category !== category) || (scope && doc.scope !== scope)) continue;
@@ -233,7 +236,11 @@ export function createArchive(ctx: Ctx, categories: CampaignCategories, prepare:
           ...(result.similarTo !== undefined ? { similarTo: result.similarTo } : {}),
         });
       }
-      return { hits: hits.slice(offset, offset + HIT_PAGE), total: hits.length };
+      return {
+        hits: hits.slice(offset, offset + HIT_PAGE),
+        total: hits.length,
+        ...(didYouMean !== undefined ? { didYouMean } : {}),
+      };
     },
     version: () => snapshot.version,
     refresh: () => enqueue(true),

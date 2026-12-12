@@ -136,7 +136,7 @@ export interface CockpitArchive {
     category?: string,
     scope?: string,
     offset?: number,
-  ): { hits: Hit[]; total: number };
+  ): { hits: Hit[]; total: number; didYouMean?: string };
   /** Changes whenever the documents change: the cockpit rebuilds its caches when it does. */
   version(): string;
   /** Re-reads the documents, so a sheet the cockpit just wrote is readable at once. */
