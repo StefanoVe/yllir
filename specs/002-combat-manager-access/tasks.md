@@ -22,15 +22,15 @@ description: "Task list for Combat Manager Access, Creature Cards and Projector 
 
 ## Phase 1: Setup (shared labels and icon)
 
-- [ ] T001 [P] Add the new combat labels in `app/i18n/parts/combat.en.ts` and `app/i18n/parts/combat.it.ts`. The keys are `combat.minimize`, `combat.dock.restore`, `combat.dock.label` (params `n` = round, `name`), `combat.inspect.title` (param `name`), `combat.inspect.close` and `combat.inspect.open` (param `name`). Use the English and Italian wording style of the existing keys in the same files. Contract: [contracts/ui-contract.md](contracts/ui-contract.md).
-- [ ] T002 [P] Add `projector.more` (param `n`, e.g. "+{n} more" / "+{n} altri") next to `projector.round` in `app/i18n/en.ts` and `app/i18n/it.ts`.
-- [ ] T003 [P] Register a `minimize` icon (lucide `Minimize2`) in `app/cockpit/support/icon.ts`, following the existing import and map pattern (see `minus: Minus`).
+- [X] T001 [P] Add the new combat labels in `app/i18n/parts/combat.en.ts` and `app/i18n/parts/combat.it.ts`. The keys are `combat.minimize`, `combat.dock.restore`, `combat.dock.label` (params `n` = round, `name`), `combat.inspect.title` (param `name`), `combat.inspect.close` and `combat.inspect.open` (param `name`). Use the English and Italian wording style of the existing keys in the same files. Contract: [contracts/ui-contract.md](contracts/ui-contract.md).
+- [X] T002 [P] Add `projector.more` (param `n`, e.g. "+{n} more" / "+{n} altri") next to `projector.round` in `app/i18n/en.ts` and `app/i18n/it.ts`.
+- [X] T003 [P] Register a `minimize` icon (lucide `Minimize2`) in `app/cockpit/support/icon.ts`, following the existing import and map pattern (see `minus: Minus`).
 
 ---
 
 ## Phase 2: Foundational (blocks US1 and US3)
 
-- [ ] T004 Rework `app/cockpit/combat/combat-overlay.service.ts` into the display-state machine of [data-model.md](data-model.md) `CombatDisplayState.state`, `CombatDisplayState.open` and `CombatDisplayState.clicked`, with the full transitions table of that section.
+- [X] T004 Rework `app/cockpit/combat/combat-overlay.service.ts` into the display-state machine of [data-model.md](data-model.md) `CombatDisplayState.state`, `CombatDisplayState.open` and `CombatDisplayState.clicked`, with the full transitions table of that section.
   - Add the public methods `restore()`, `minimize()` and `close()`. `openFor(card)` now calls `restore()`.
   - `restore()` pushes the `combat` id on `OverlayService`. `minimize()` and `close()` remove it.
   - `sync()` follows research R2:
@@ -50,12 +50,12 @@ description: "Task list for Combat Manager Access, Creature Cards and Projector 
 
 **Independent test**: quickstart manual check 1. Start a fight, reload, press "Combat": the overlay opens on the same round, turn, HP and conditions.
 
-- [ ] T005 [US1] In `app/cockpit/board/board.ts` and `app/cockpit/board/board.html`:
+- [X] T005 [US1] In `app/cockpit/board/board.ts` and `app/cockpit/board/board.html`:
   - The "Combat" pill calls `inject(CombatOverlayService).restore()`. Remove `[class.on]` and `[attr.aria-pressed]` from it.
   - Remove `'combat'` from the `Panel` type, the `combatWasActive`/`combatSessionId` fields and the effect that auto-opens the panel (research R1).
   - Remove the `<cockpit-combat>` usage and the `CombatView` import.
-- [ ] T006 [US1] Delete `app/cockpit/board/combat.ts`, `app/cockpit/board/combat.html` and `app/cockpit/board/combat.css`. Remove any `@import` or reference to `combat.css` in `app/cockpit/board/board.css`. Run `grep -rn "board/combat\|cockpit-combat\b\|CombatView" master-screen/client/src` and expect no matches.
-- [ ] T007 [US1] Remove the `liveAgent.combat.*` keys that are no longer referenced from `app/i18n/en.ts` and `app/i18n/it.ts`. Before removing each key, check with `grep -rn "<key>" master-screen/client/src --include=*.ts --include=*.html`. Keep `liveAgent.combat.title`, which the pill uses.
+- [X] T006 [US1] Delete `app/cockpit/board/combat.ts`, `app/cockpit/board/combat.html` and `app/cockpit/board/combat.css`. Remove any `@import` or reference to `combat.css` in `app/cockpit/board/board.css`. Run `grep -rn "board/combat\|cockpit-combat\b\|CombatView" master-screen/client/src` and expect no matches.
+- [X] T007 [US1] Remove the `liveAgent.combat.*` keys that are no longer referenced from `app/i18n/en.ts` and `app/i18n/it.ts`. Before removing each key, check with `grep -rn "<key>" master-screen/client/src --include=*.ts --include=*.html`. Keep `liveAgent.combat.title`, which the pill uses.
 
 **Checkpoint**: US1 works on its own (unit tests pass, plus quickstart check 1).
 
@@ -67,12 +67,12 @@ description: "Task list for Combat Manager Access, Creature Cards and Projector 
 
 **Independent test**: quickstart manual check 2.
 
-- [ ] T008 [P] [US2] In `app/cockpit/combat/combat-hud.service.ts`, add the selection state of [data-model.md](data-model.md) `Inspect selection.inspectId`.
+- [X] T008 [P] [US2] In `app/cockpit/combat/combat-hud.service.ts`, add the selection state of [data-model.md](data-model.md) `Inspect selection.inspectId`.
   - Add `inspect(id)`, which toggles the selection, and `clearInspect()`.
   - On medium screens (900–1199 px, i.e. `!narrow() && !wide()`), setting `inspectId` closes the chat, and opening the chat clears `inspectId`.
   - The turn changing never touches it.
   - Add tests in `app/cockpit/combat/combat-hud.service.spec.ts`.
-- [ ] T009 [P] [US2] In `app/cockpit/combat/turn-panel.ts`, `turn-panel.html` and `turn-panel.css`, add `inspect = input(false)` and `closed = output<void>()`, plus `select = output<string>()` for the out-of-turn heads. This follows research R5 and [data-model.md](data-model.md) "Creature card view".
+- [X] T009 [P] [US2] In `app/cockpit/combat/turn-panel.ts`, `turn-panel.html` and `turn-panel.css`, add `inspect = input(false)` and `closed = output<void>()`, plus `select = output<string>()` for the out-of-turn heads. This follows research R5 and [data-model.md](data-model.md) "Creature card view".
   - In inspect mode:
     - build the card for `activeId` with all scopes (`own_turn`, `any_turn`, `others_turns`);
     - show the title from `combat.inspect.title`;
@@ -83,13 +83,13 @@ description: "Task list for Combat Manager Access, Creature Cards and Projector 
   - In turn mode, make each `.other-head` a `<button>` that emits `select(id)`, with the `combat.inspect.open` aria-label.
   - Turn mode must otherwise render exactly as before.
   - Tests go in `app/cockpit/combat/turn-panel.spec.ts`.
-- [ ] T010 [P] [US2] In `app/cockpit/combat/battle-board.ts` and `battle-board.html`, add `select = output<string>()`.
+- [X] T010 [P] [US2] In `app/cockpit/combat/battle-board.ts` and `battle-board.html`, add `select = output<string>()`.
   - On `pointerUp`, when the drag moved less than 6 px and ended on its start cell (or the token is a tray chip that never moved), emit `select(id)` and do not place.
   - On `keydown` Enter or Space on a map token or tray chip, emit `select(id)`. The arrow keys keep moving the token.
   - In list mode, forward the row's `select` output.
   - Tests in `app/cockpit/combat/battle-board.spec.ts`: a tap selects, a drag moves, and Enter selects. Contract: [contracts/ui-contract.md](contracts/ui-contract.md) "Creature card".
-- [ ] T011 [P] [US2] In `app/cockpit/combat/combatant-row.ts` and `combatant-row.html`, wrap the portrait/chip and name in a `<button type="button">` that emits `select = output<string>()` with the combatant id. Use the `combat.inspect.open` aria-label and keep the current look (reset the button styles in `combatant-row.css`). Tests go in `app/cockpit/combat/combatant-row.spec.ts`.
-- [ ] T012 [US2] In `app/cockpit/combat/combat-overlay.ts`, `combat-overlay.html` and `combat-overlay.css` (depends on T008 to T011):
+- [X] T011 [P] [US2] In `app/cockpit/combat/combatant-row.ts` and `combatant-row.html`, wrap the portrait/chip and name in a `<button type="button">` that emits `select = output<string>()` with the combatant id. Use the `combat.inspect.open` aria-label and keep the current look (reset the button styles in `combatant-row.css`). Tests go in `app/cockpit/combat/combatant-row.spec.ts`.
+- [X] T012 [US2] In `app/cockpit/combat/combat-overlay.ts`, `combat-overlay.html` and `combat-overlay.css` (depends on T008 to T011):
   - Render the initiative strip tile content as a `<button>` with `[attr.aria-pressed]` bound to `hud.inspectId() === p.id`, calling `hud.inspect(p.id)`.
   - Bind `(select)` from `cockpit-battle-board` and from the turn panel's out-of-turn heads to `hud.inspect`.
   - Add the HUD slot `.inspect-card panel-card` with `<cockpit-turn-panel [inspect]="true" [activeId]="hud.inspectId()" (closed)="closeInspect()" …/>`, using the same hover and focus hold calls as the other panels.
@@ -108,14 +108,14 @@ description: "Task list for Combat Manager Access, Creature Cards and Projector 
 
 **Independent test**: quickstart manual checks 3 to 5.
 
-- [ ] T013 [P] [US3] Create `app/cockpit/combat/combat-dock.ts`, `combat-dock.html` and `combat-dock.css` (standalone component, selector `cockpit-combat-dock`).
+- [X] T013 [P] [US3] Create `app/cockpit/combat/combat-dock.ts`, `combat-dock.html` and `combat-dock.css` (standalone component, selector `cockpit-combat-dock`).
   - It renders only when `CombatOverlayService` `state() === 'minimized'` ([data-model.md](data-model.md) `CombatDisplayState.state`) and the session has a combat (`CockpitService.session()?.state.combat`).
   - It is one `<button>` with the `swords` icon, `combat.dock.label` (round and the name of the combatant on turn) and `combat.dock.restore` as the accessible name, plus an `aria-live="polite"` span.
   - A click calls `restore()`.
   - It is `position: fixed` at the bottom-left, above the board and below other overlays, and does not cover the chat composer.
   - Tests in `app/cockpit/combat/combat-dock.spec.ts`: hidden when open or closed, hidden without a fight, shows the round and the name, and a click restores.
-- [ ] T014 [US3] Mount `<cockpit-combat-dock />` next to `<cockpit-combat-overlay />` in `app/cockpit/cockpit.html`, and add `CombatDock` to the `imports` of `app/cockpit/cockpit.ts` (depends on T013).
-- [ ] T015 [US3] In `app/cockpit/combat/combat-overlay.html` and `combat-overlay.ts` (after T012), add a "Minimize" icon button (`minimize` icon, `combat.minimize` label and tooltip) just before the close (X) button, calling `svc.minimize()`. Close (X) keeps calling `close()`.
+- [X] T014 [US3] Mount `<cockpit-combat-dock />` next to `<cockpit-combat-overlay />` in `app/cockpit/cockpit.html`, and add `CombatDock` to the `imports` of `app/cockpit/cockpit.ts` (depends on T013).
+- [X] T015 [US3] In `app/cockpit/combat/combat-overlay.html` and `combat-overlay.ts` (after T012), add a "Minimize" icon button (`minimize` icon, `combat.minimize` label and tooltip) just before the close (X) button, calling `svc.minimize()`. Close (X) keeps calling `close()`.
   - Check that the open effect does not reset the HUD panels or `inspectId` (research R3).
   - Add tests in `app/cockpit/combat/combat-overlay.spec.ts`: Minimize gives `minimized` and Close gives `closed`, and after minimize and restore the panels and `inspectId` are unchanged.
 
@@ -129,11 +129,11 @@ description: "Task list for Combat Manager Access, Creature Cards and Projector 
 
 **Independent test**: quickstart manual check 8.
 
-- [ ] T016 [P] [US4] In `app/projector/projector-page.ts`, add the computeds of [data-model.md](data-model.md) `Projected order window.visibleOrder`, `Projected order window.hiddenCount` and `Projected order window.alignLeft`.
+- [X] T016 [P] [US4] In `app/projector/projector-page.ts`, add the computeds of [data-model.md](data-model.md) `Projected order window.visibleOrder`, `Projected order window.hiddenCount` and `Projected order window.alignLeft`.
   - Add a constant `ORDER_BOX_ROWS = 8`.
   - For `alignLeft`, compare the right band `100vw − min(100vw, 100vh × ratio)` with the box width `clamp(220px, 20vw, 420px)`, using window size signals updated on `resize`.
   - Tests in `app/projector/projector-page.spec.ts`: the window starts at the creature on turn, wraps, is capped, and gives the right `hiddenCount`; without a map the whole order is shown; `alignLeft` is true only when the band fits.
-- [ ] T017 [US4] In `app/projector/projector-page.html` and `projector-page.css` (after T016), follow research R8.
+- [X] T017 [US4] In `app/projector/projector-page.html` and `projector-page.css` (after T016), follow research R8.
   - With a map:
     - `.map-area` takes the full screen, and `justify-content: flex-start` applies when `alignLeft()`;
     - `.order` becomes a `position: fixed` box at the top right: width `clamp(220px, 20vw, 420px)`, `max-height: 50vh`, background `rgb(0 0 0 / 0.6)` with `backdrop-filter: blur()` where supported, rounded corners, no left border;
@@ -148,14 +148,14 @@ description: "Task list for Combat Manager Access, Creature Cards and Projector 
 
 ## Phase 7: Polish and release
 
-- [ ] T018 Run `cd master-screen/client && npm run test:unit` and `npm run build`, and fix any failure in the file that caused it.
+- [X] T018 Run `cd master-screen/client && npm run test:unit` and `npm run build`, and fix any failure in the file that caused it.
 - [ ] T019 Run the manual checks 1 to 8 of [quickstart.md](quickstart.md) on the master screen preview, with migrations marked complete in the test copy. Record the results in a comment on #149.
-- [ ] T020 Versions (CLAUDE.md, same commit as the code):
+- [X] T020 Versions (CLAUDE.md, same commit as the code):
   - Bump `master-screen/VERSION` minor (read the current value first; 0.26.0 → 0.27.0 at planning time).
   - Set the same version and its release URL in `yllir/master-screen.json`.
   - Bump the patch of `yllir/.claude-plugin/plugin.json`, read from `HEAD` at commit time.
   - Add `yllir/news/<framework version>.md` in plain words for the master, in the format of the existing files. It says: the fight can be minimized, any creature's card is at hand, the Combat button returns to the fight after a reload, and the projector shows the map on the whole screen. There is nothing to decide, and no documents are touched.
-- [ ] T021 Commit only the files of this task list (no `git add -A`), with the message `Combat view: any creature's card, minimize and dock, return after reload, projector map full screen; version X.Y.Z` followed by `Refs #149` (or `Fixes #149` if every acceptance item of #149 is met) and the attribution line. Never push.
+- [X] T021 Commit only the files of this task list (no `git add -A`), with the message `Combat view: any creature's card, minimize and dock, return after reload, projector map full screen; version X.Y.Z` followed by `Refs #149` (or `Fixes #149` if every acceptance item of #149 is met) and the attribution line. Never push.
 
 ---
 

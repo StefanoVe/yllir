@@ -1,0 +1,15 @@
+@if (visible()) {
+<button
+  type="button"
+  class="dock"
+  [attr.aria-label]="i18n.t('combat.dock.restore') + ': ' + label()"
+  [msTooltip]="i18n.t('combat.dock.restore')"
+  msTooltipPosition="top"
+  (click)="restore()"
+>
+  <ui-icon name="swords" [size]="18" />
+  <span class="dock-text">{{ label() }}</span>
+  <ui-icon name="up" [size]="14" />
+</button>
+<span class="sr-only" aria-live="polite">{{ label() }}</span>
+}

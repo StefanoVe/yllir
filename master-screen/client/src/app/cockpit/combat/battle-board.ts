@@ -34,7 +34,14 @@ interface Drag {
   cx: number;
   cy: number;
   cell: Cell | null;
+  /** Where the pointer went down, and the cell under it (null off the map or in the tray). */
+  sx: number;
+  sy: number;
+  start: Cell | null;
 }
+
+/** A press that moves less than this many pixels is a tap, which selects the combatant. */
+const TAP_DISTANCE = 6;
 
 let nextBoardId = 0;
 
@@ -71,6 +78,10 @@ export class BattleBoard {
   activeId = input<string | null>(null);
   rules = input<CombatRules | null>(null);
   findMap = output<void>();
+  /** A combatant was tapped (or selected with Enter or Space) without being moved. */
+  readonly select = output<string>();
+  /** A press without a map: no drag, but a tap can still select. */
+  private press: Drag | null = null;
   readonly positions = signal<Record<string, Cell>>({});
   readonly moveError = signal("");
   readonly drag = signal<Drag | null>(null);
@@ -142,18 +153,31 @@ export class BattleBoard {
   }
 
   pointerDown(event: PointerEvent, c: Combatant): void {
-    if (!this.hasMap() || event.button !== 0) return;
-    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-    event.preventDefault();
-    this.drag.set({
+    if (event.button !== 0) return;
+    const start = this.cellFor(event.clientX, event.clientY);
+    const press: Drag = {
       id: c.id,
       cx: event.clientX,
       cy: event.clientY,
-      cell: this.cellFor(event.clientX, event.clientY),
-    });
+      cell: start,
+      sx: event.clientX,
+      sy: event.clientY,
+      start,
+    };
+    if (!this.hasMap()) {
+      this.press = press;
+      return;
+    }
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    event.preventDefault();
+    this.drag.set(press);
   }
 
   pointerMove(event: PointerEvent): void {
+    if (this.press && !this.drag()) {
+      this.press = { ...this.press, cx: event.clientX, cy: event.clientY };
+      return;
+    }
     const d = this.drag();
     if (!d) return;
     this.drag.set({
@@ -165,16 +189,31 @@ export class BattleBoard {
   }
 
   pointerUp(): void {
-    const d = this.drag();
+    const d = this.drag() ?? this.press;
     this.drag.set(null);
-    if (d?.cell) void this.place(d.id, d.cell);
+    this.press = null;
+    if (!d) return;
+    const moved = Math.hypot(d.cx - d.sx, d.cy - d.sy);
+    const sameCell =
+      !d.start || (!!d.cell && d.cell.x === d.start.x && d.cell.y === d.start.y);
+    if (moved < TAP_DISTANCE && sameCell) {
+      this.select.emit(d.id);
+      return;
+    }
+    if (d.cell) void this.place(d.id, d.cell);
   }
 
   pointerCancel(): void {
     this.drag.set(null);
+    this.press = null;
   }
 
   key(event: KeyboardEvent, c: Combatant): void {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      this.select.emit(c.id);
+      return;
+    }
     const current = this.positions()[c.id];
     if (!current) return;
     const next = stepCell(current, event.key, this.grid());

@@ -49,6 +49,7 @@ export const it: Record<TranslationKey, string> = {
   'projector.combat.failed': 'Non è stato possibile proiettare il combattimento.',
   'projector.order': 'Ordine di iniziativa',
   'projector.round': 'Round {n}',
+  'projector.more': '+{n} altri',
   'projector.temp': '+{n} temp',
   'projector.health.unhurt': 'Illeso',
   'projector.health.wounded': 'Ferito',

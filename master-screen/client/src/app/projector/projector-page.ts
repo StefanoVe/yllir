@@ -1,4 +1,4 @@
-import { Component, DOCUMENT, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DOCUMENT, ElementRef, HostListener, afterRenderEffect, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { Title } from '@angular/platform-browser';
 import { I18n, type TranslationKey } from '../i18n';
 import { StatusService } from '../core/status.service';
@@ -12,6 +12,9 @@ const HEALTH_KEYS: Record<ProjectedHealth, TranslationKey> = {
   bloodied: 'projector.health.bloodied',
   down: 'projector.health.down',
 };
+
+/** How many rows the initiative box shows with a map; the rest are counted as "+N". */
+export const ORDER_BOX_ROWS = 8;
 
 /** A token on the map: the combatant's initials at the centre of its cell, in percent of the map. */
 export interface ProjectedToken {
@@ -105,6 +108,50 @@ export class ProjectorPage {
     if (map?.cols && map.rows) return map.cols / map.rows;
     return this.mapRatio() ?? 16 / 9;
   });
+  /** The window size in CSS pixels, kept up to date on resize. */
+  readonly vw = signal(typeof window !== 'undefined' ? window.innerWidth : 1920);
+  readonly vh = signal(typeof window !== 'undefined' ? window.innerHeight : 1080);
+  private readonly orderBox = viewChild<ElementRef<HTMLElement>>('orderBox');
+  /**
+   * How many rows of the initiative box fit with a map. Starts at ORDER_BOX_ROWS and is shrunk after render
+   * while the box overflows (names wrap, so a row can be taller than the rest), then reset on a new fight or resize.
+   */
+  readonly rowsFit = signal(ORDER_BOX_ROWS);
+  /**
+   * The rows of the initiative box. Without a map, the whole order. With a map, the rows from the one on turn
+   * onward, wrapping to the start, capped at the rows that fit.
+   */
+  readonly visibleOrder = computed<ProjectedCombatant[]>(() => {
+    const combat = this.combat();
+    if (!combat) return [];
+    if (!combat.map) return combat.order;
+    const order = combat.order;
+    const n = order.length;
+    if (n === 0) return [];
+    const found = order.findIndex((c) => c.current);
+    const start = found < 0 ? 0 : found;
+    const count = Math.min(this.rowsFit(), n);
+    return Array.from({ length: count }, (_, k) => order[(start + k) % n]);
+  });
+  /** How many rows are left out of the box (with a map only). */
+  readonly hiddenCount = computed(() => {
+    const combat = this.combat();
+    if (!combat?.map) return 0;
+    return Math.max(0, combat.order.length - Math.min(this.rowsFit(), combat.order.length));
+  });
+  /**
+   * True when the map frame, fitted to the screen, leaves a band on the right at least as wide as the
+   * initiative box, so the frame can align left and the box sits in that band.
+   */
+  readonly alignLeft = computed(() => {
+    if (!this.combat()?.map) return false;
+    const vw = this.vw();
+    const vh = this.vh();
+    const frameWidth = Math.min(vw, vh * this.ratio());
+    const band = vw - frameWidth;
+    const box = Math.min(420, Math.max(220, 0.2 * vw));
+    return band >= box;
+  });
   readonly tokens = computed<ProjectedToken[]>(() => {
     const combat = this.combat();
     if (!combat?.map) return [];
@@ -135,6 +182,20 @@ export class ProjectorPage {
       const label = this.i18n.t('projector.title');
       this.i18n.language();
       this.title.setTitle(name ? `${name} · ${label}` : label);
+    });
+    effect(() => {
+      this.combat();
+      this.vw();
+      this.vh();
+      untracked(() => this.rowsFit.set(ORDER_BOX_ROWS));
+    });
+    afterRenderEffect(() => {
+      const combat = this.combat();
+      this.vw();
+      this.vh();
+      const el = this.orderBox()?.nativeElement;
+      if (!combat?.map || !el) return;
+      if (el.scrollHeight > el.clientHeight + 1 && this.rowsFit() > 1) this.rowsFit.update((n) => n - 1);
     });
     effect(() => {
       const src = this.imageSrc();
@@ -191,6 +252,13 @@ export class ProjectorPage {
   /** A PC's or ally's hit points as "hp/hpMax", or a dash when they are not known. */
   hitPoints(c: ProjectedCombatant): string {
     return c.hp !== undefined && c.hpMax !== undefined ? `${c.hp}/${c.hpMax}` : '—';
+  }
+
+  /** Keeps the window size signals in step with the window. */
+  @HostListener('window:resize')
+  onResize(): void {
+    this.vw.set(window.innerWidth);
+    this.vh.set(window.innerHeight);
   }
 
   /** Double-click toggles fullscreen. There is deliberately no visible button. */

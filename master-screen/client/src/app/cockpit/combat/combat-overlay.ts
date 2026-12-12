@@ -186,6 +186,14 @@ export class CombatOverlay implements OnDestroy {
         if (!active) this.clearPanelHolds();
       });
     });
+    // The inspected creature's card closes when the fight ends or the creature leaves the fight.
+    effect(() => {
+      const combat = this.combat();
+      const inspectId = this.hud.inspectId();
+      untracked(() => {
+        if (inspectId && !combat?.participants.some((p) => p.id === inspectId)) this.hud.clearInspect();
+      });
+    });
     // Opening the overlay or any cockpit state change (also one that keeps the revision, such
     // as a saved battle map) refetches the players and the battle view.
     effect(() => {
@@ -241,9 +249,12 @@ export class CombatOverlay implements OnDestroy {
     await this.requestBattleMap();
   }
 
+  /** Escape closes the creature card first, then the overlay. */
   @HostListener("document:keydown.escape")
   escape(): void {
-    if (this.svc.open() && this.overlay.isTop("combat")) this.close();
+    if (!this.svc.open() || !this.overlay.isTop("combat")) return;
+    if (this.hud.inspectId()) this.closeInspect();
+    else this.close();
   }
 
   @HostListener("pointermove")
@@ -294,8 +305,29 @@ export class CombatOverlay implements OnDestroy {
     this.hud.pin(this.pointerIn.size > 0 || this.focusIn.size > 0);
   }
 
+  minimize(): void {
+    this.svc.minimize();
+  }
+
   close(): void {
     this.svc.close();
+  }
+
+  /** The trigger that last opened the creature card, so that closing the card returns focus to it. */
+  private lastTrigger: HTMLElement | null = null;
+
+  /** Opens the card of a combatant from a strip tile, a token, a list row or a turn-panel head. */
+  select(id: string, event?: Event): void {
+    this.lastTrigger = (event?.currentTarget as HTMLElement) ?? (document.activeElement as HTMLElement | null);
+    this.hud.inspect(id);
+  }
+
+  /** Closes the creature card and returns the focus to the trigger that opened it. */
+  closeInspect(): void {
+    this.hud.clearInspect();
+    const trigger = this.lastTrigger;
+    this.lastTrigger = null;
+    if (trigger && trigger.isConnected) queueMicrotask(() => trigger.focus());
   }
 
   /** A notice as a sentence in the campaign language. */

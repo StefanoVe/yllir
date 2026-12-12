@@ -263,20 +263,47 @@
 }
 
 .tile {
-  display: grid;
-  grid-template-columns: 36px 10px minmax(0, 1fr);
-  align-items: center;
-  column-gap: var(--space-1);
-  row-gap: var(--space-0-5);
-  min-height: 44px;
-  padding: var(--space-1) var(--space-2);
   border-bottom: var(--border-width) solid var(--color-border);
   color: var(--color-text);
   font-size: var(--font-size-sm);
 }
 
+/* The tile's content is a button, so Enter and Space open the creature card. It lays out the row. */
+.tile-button {
+  display: grid;
+  grid-template-columns: 36px 10px minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-1);
+  row-gap: var(--space-0-5);
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.tile-button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
 .tile:last-child {
   border-bottom: 0;
+}
+
+/* The creature whose card is open: a thin accent ring, not the current-turn fill. */
+.tile.selected {
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+
+.tile.selected:not(.active) {
+  background: var(--color-selected-bg);
 }
 
 .tile-init {
@@ -472,6 +499,49 @@
   width: 340px;
   max-height: calc(100% - var(--turn-top) - 12px);
   overflow: auto;
+}
+
+/*
+ * Creature card: beside the turn card from 900 px up (to its left, never over it), and a bottom
+ * sheet under 900 px.
+ */
+@media (min-width: 900px) {
+  .inspect-card {
+    top: var(--turn-top);
+    right: calc(12px + 340px + 8px);
+    z-index: 3;
+    width: 340px;
+    max-height: calc(100% - var(--turn-top) - 12px);
+    overflow: auto;
+  }
+
+  /* Without a turn card, the creature card takes the turn card's place. */
+  .overlay:not(.turn-open) .inspect-card {
+    right: 12px;
+  }
+}
+
+/* Under 900 px: the creature card is a bottom sheet; with the turn card too, it sits above it. */
+@media (max-width: 899px) {
+  .inspect-card {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-height: 45vh;
+    overflow: auto;
+    z-index: 5;
+    border-bottom: 0;
+  }
+
+  .overlay.turn-open .inspect-card {
+    bottom: calc(45vh + 8px);
+  }
+
+  .overlay.turn-open.inspect-open .turn-card {
+    max-height: 45vh;
+  }
 }
 
 /* Chat drawer: the full height at the right. */

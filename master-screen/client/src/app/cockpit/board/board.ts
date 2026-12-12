@@ -2,12 +2,10 @@ import {
   Component,
   ElementRef,
   computed,
-  effect,
   input,
   inject,
   output,
   signal,
-  untracked,
   viewChild,
 } from "@angular/core";
 import { Icon } from "../support/icon";
@@ -25,7 +23,7 @@ import type {
 import type { DocSummary } from "@shared/types";
 import { MODULE_KINDS } from "./module-kinds";
 import { Ledger } from "./ledger";
-import { CombatView } from "./combat";
+import { CombatOverlayService } from "../combat/combat-overlay.service";
 import { CockpitCanvas } from "../canvas/canvas";
 import { MusicPlayerService } from "../../music/music-player.service";
 import { MusicApiService } from "../../music/music-api.service";
@@ -33,7 +31,7 @@ import { StatusService } from "../../core/status.service";
 import { I18n, type TranslationKey } from "../../i18n";
 import { TooltipDirective } from "../../core/tooltip.directive";
 
-type Panel = "ledger" | "combat" | null;
+type Panel = "ledger" | null;
 
 const DOC_KINDS: Record<string, ModuleKind> = {
   NPCs: "npc",
@@ -54,7 +52,7 @@ function normalizeText(text: string) {
 
 @Component({
   selector: "cockpit-board",
-  imports: [Icon, CockpitCanvas, Ledger, CombatView, TooltipDirective],
+  imports: [Icon, CockpitCanvas, Ledger, TooltipDirective],
   templateUrl: "./board.html",
   styleUrl: "./board.css",
 })
@@ -67,6 +65,7 @@ export class Board {
   private status = inject(StatusService);
   documents = inject(DocumentsService);
   viewer = inject(ViewerService);
+  private readonly combatOverlay = inject(CombatOverlayService);
   /** Music controls exist only when the campaign has the music module on. */
   musicOn = computed(() => !!this.status.modules()?.music);
   /** Session management lives in a modal owned by the cockpit. */
@@ -101,30 +100,11 @@ export class Board {
       .slice(0, 8);
   });
 
-  private combatWasActive = false;
-  private combatSessionId = "";
-
-  constructor() {
-    // A combat that starts opens its panel; switching session never does.
-    effect(() => {
-      const s = this.session();
-      const active = !!s?.state.combat;
-      untracked(() => {
-        const sameSession = s?.id === this.combatSessionId;
-        this.combatSessionId = s?.id || "";
-        if (!sameSession) {
-          this.combatWasActive = active;
-          return;
-        }
-        if (active && !this.combatWasActive) this.panel.set("combat");
-        if (!active && this.panel() === "combat") this.panel.set(null);
-        this.combatWasActive = active;
-      });
-    });
-  }
-
   togglePanel(panel: Exclude<Panel, null>) {
     this.panel.set(this.panel() === panel ? null : panel);
+  }
+  openCombat(): void {
+    this.combatOverlay.restore();
   }
 
   async undo() {

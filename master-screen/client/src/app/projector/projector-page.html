@@ -7,7 +7,7 @@
   } @else if (combat(); as c) {
     <div class="fight" [class.with-map]="!!c.map">
       @if (c.map; as map) {
-        <div class="map-area">
+        <div class="map-area" [class.align-left]="alignLeft()">
           <div class="map-frame" [style.--ratio]="ratio()">
             <img class="map-image" [attr.src]="mapSrc()" alt="" (load)="onMapLoad($event)" />
             @for (t of tokens(); track t.id) {
@@ -25,10 +25,10 @@
           </div>
         </div>
       }
-      <section class="order" [attr.aria-label]="i18n.t('projector.order')">
+      <section class="order" #orderBox [attr.aria-label]="i18n.t('projector.order')">
         <h1 class="round">{{ i18n.t('projector.round', { n: c.round }) }}</h1>
         <ol>
-          @for (row of c.order; track row.id) {
+          @for (row of visibleOrder(); track row.id) {
             <li
               [class.current]="row.current"
               [class.defeated]="row.defeated"
@@ -54,6 +54,9 @@
             </li>
           }
         </ol>
+        @if (hiddenCount() > 0) {
+          <p class="more">{{ i18n.t('projector.more', { n: hiddenCount() }) }}</p>
+        }
       </section>
     </div>
   } @else {

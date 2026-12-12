@@ -61,15 +61,6 @@ export const liveAgentIt = {
   'liveAgent.updated': 'Aggiornato',
 
   'liveAgent.combat.title': 'Combattimento',
-  'liveAgent.combat.confirmEnd': 'Terminare il combattimento?',
-  'liveAgent.combat.round': 'Round {n}',
-  'liveAgent.combat.next': 'Turno successivo',
-  'liveAgent.combat.end': 'Termina combattimento',
-  'liveAgent.combat.creature': 'Creatura',
-  'liveAgent.combat.initiativeShort': 'Iniz.',
-  'liveAgent.combat.hpShort': 'PF',
-  'liveAgent.combat.conditions': 'Condizioni',
-  'liveAgent.combat.phase': 'Fase',
 
   'liveAgent.kind.npc': 'Personaggio',
   'liveAgent.kind.pc': 'Personaggio giocante',

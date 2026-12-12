@@ -301,4 +301,54 @@ describe('CombatHud', () => {
     expect(() => service.toggleHidden()).not.toThrow();
     expect(service.hidden()).toBe(true);
   });
+
+  describe('inspect', () => {
+    it('sets the id, clears it when the same id is inspected again, and switches to another id', () => {
+      stubMedia({ [WIDE]: true });
+      const service = hud();
+      service.inspect('a');
+      expect(service.inspectId()).toBe('a');
+      service.inspect('a');
+      expect(service.inspectId()).toBeNull();
+      service.inspect('a');
+      service.inspect('b');
+      expect(service.inspectId()).toBe('b');
+    });
+
+    it('clearInspect sets the id to null', () => {
+      stubMedia({});
+      const service = hud();
+      service.inspect('a');
+      service.clearInspect();
+      expect(service.inspectId()).toBeNull();
+    });
+
+    it('on medium screens, inspecting closes the chat and opening the chat clears the card', () => {
+      stubMedia({});
+      const service = hud();
+      service.toggle('chat');
+      expect(service.chat()).toBe(true);
+
+      service.inspect('a');
+      expect(service.inspectId()).toBe('a');
+      expect(service.chat()).toBe(false);
+
+      service.setChat(true);
+      expect(service.chat()).toBe(true);
+      expect(service.inspectId()).toBeNull();
+
+      service.inspect('b');
+      service.toggle('chat');
+      expect(service.inspectId()).toBeNull();
+    });
+
+    it('on wide screens, inspecting leaves the chat open', () => {
+      stubMedia({ [WIDE]: true });
+      const service = hud();
+      service.toggle('chat');
+      service.inspect('a');
+      expect(service.inspectId()).toBe('a');
+      expect(service.chat()).toBe(true);
+    });
+  });
 });

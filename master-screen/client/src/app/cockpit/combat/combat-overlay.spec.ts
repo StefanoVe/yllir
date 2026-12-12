@@ -148,9 +148,10 @@ async function settle(fixture: { detectChanges: () => void; whenStable: () => Pr
   }
 }
 
-function chipByName(root: HTMLElement, name: string): HTMLElement {
-  const found = [...root.querySelectorAll<HTMLElement>('.token')].find((el) => el.getAttribute('aria-label')?.startsWith(`${name},`));
-  if (!found) throw new Error(`no chip for ${name}`);
+/** The name button of a combatant's row in the list (no map). */
+function rowButtonByName(root: HTMLElement, name: string): HTMLButtonElement {
+  const found = [...root.querySelectorAll<HTMLButtonElement>('.select-target')].find((el) => el.textContent?.includes(name));
+  if (!found) throw new Error(`no row for ${name}`);
   return found;
 }
 
@@ -524,7 +525,98 @@ describe('Combat overlay', () => {
     expect(root.querySelector('cockpit-turn-panel')?.textContent).toContain('Claw');
   });
 
-    it('moves a token from the tray onto the grid with a PUT that names the cell', async () => {
+  it('minimizes the fight to the dock and closes it from the header, keeping the panels on restore', async () => {
+    installServer({ battle: null });
+    TestBed.inject(CockpitService).session.set(session([], COMBAT));
+    const service = TestBed.inject(CombatOverlayService);
+    const fixture = create();
+    fixture.detectChanges();
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+    const hud = fixture.componentInstance.hud;
+
+    hud.inspect('c-ogre');
+    fixture.detectChanges();
+    const panels = [hud.initiative(), hud.turn(), hud.chat(), hud.music(), hud.hidden()];
+
+    root.querySelector<HTMLButtonElement>('.bar button[aria-label="Minimize"]')!.click();
+    fixture.detectChanges();
+    expect(service.state()).toBe('minimized');
+    expect(root.querySelector('.overlay')).toBeNull();
+
+    service.restore();
+    fixture.detectChanges();
+    await settle(fixture);
+    expect([hud.initiative(), hud.turn(), hud.chat(), hud.music(), hud.hidden()]).toEqual(panels);
+    expect(hud.inspectId()).toBe('c-ogre');
+
+    const closeButton = [...root.querySelectorAll<HTMLButtonElement>('.bar .icon-button')].at(-1)!;
+    closeButton.click();
+    fixture.detectChanges();
+    expect(service.state()).toBe('closed');
+  });
+
+  it('opens the creature card from a strip tile while the turn card stays', async () => {
+    installServer({ battle: null });
+    TestBed.inject(CockpitService).session.set(session([], COMBAT));
+    const fixture = create();
+    fixture.detectChanges();
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+
+    root.querySelector<HTMLButtonElement>('.strip .tile-button[aria-label="Show the card of Mira"]')!.click();
+    fixture.detectChanges();
+    await settle(fixture);
+
+    expect(fixture.componentInstance.hud.inspectId()).toBe('c-mira');
+    expect(root.querySelector('.inspect-card')).not.toBeNull();
+    expect(root.querySelector('.turn-card')).not.toBeNull();
+  });
+
+  it('closes the creature card with Escape first, and the overlay with the next Escape', async () => {
+    installServer({ battle: null });
+    TestBed.inject(CockpitService).session.set(session([], COMBAT));
+    const service = TestBed.inject(CombatOverlayService);
+    const fixture = create();
+    fixture.detectChanges();
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+
+    root.querySelector<HTMLButtonElement>('.strip .tile-button[aria-label="Show the card of Mira"]')!.click();
+    fixture.detectChanges();
+    await settle(fixture);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    await settle(fixture);
+    expect(fixture.componentInstance.hud.inspectId()).toBeNull();
+    expect(service.open()).toBe(true);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    expect(service.open()).toBe(false);
+  });
+
+  it('closes the creature card when its combatant leaves the fight', async () => {
+    installServer({ battle: null });
+    const cockpit = TestBed.inject(CockpitService);
+    cockpit.session.set(session([], COMBAT));
+    const fixture = create();
+    fixture.detectChanges();
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+
+    root.querySelector<HTMLButtonElement>('.strip .tile-button[aria-label="Show the card of Mira"]')!.click();
+    fixture.detectChanges();
+    await settle(fixture);
+    expect(fixture.componentInstance.hud.inspectId()).toBe('c-mira');
+
+    cockpit.session.set(session([], { ...COMBAT, participants: [COMBAT.participants[1]!] }));
+    await settle(fixture);
+    expect(fixture.componentInstance.hud.inspectId()).toBeNull();
+  });
+
+  it('moves a token from the tray onto the grid with a PUT that names the cell', async () => {
     const calls = installServer({ battle: MAP });
     TestBed.inject(PrefsService).setCampaign('test');
     TestBed.inject(CockpitService).session.set(session([], COMBAT));
@@ -536,7 +628,7 @@ describe('Combat overlay', () => {
     map.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 200, right: 400, bottom: 200, x: 0, y: 0, toJSON() {} }) as DOMRect;
 
     const tray = root.querySelector<HTMLElement>('.tray-chip')!;
-    tray.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 100, clientY: 50 }));
+    tray.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 100, clientY: 300 }));
     tray.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 100, clientY: 50 }));
     tray.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 100, clientY: 50 }));
     await settle(fixture);
@@ -552,7 +644,28 @@ describe('Combat overlay', () => {
     expect(calls.filter((call) => call.method === 'PUT').at(-1)?.body).toEqual({ positions: { 'c-mira': { x: 3, y: 2 } } });
   });
 
-  it('shows stats and attacks in the tooltip of a creature', async () => {
+  it('a tap on a tray chip opens its card and does not move it', async () => {
+    const calls = installServer({ battle: MAP });
+    TestBed.inject(PrefsService).setCampaign('test');
+    TestBed.inject(CockpitService).session.set(session([], COMBAT));
+    const fixture = create();
+    fixture.detectChanges();
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+    const map = root.querySelector<HTMLElement>('.map')!;
+    map.getBoundingClientRect = () => ({ left: 0, top: 0, width: 400, height: 200, right: 400, bottom: 200, x: 0, y: 0, toJSON() {} }) as DOMRect;
+
+    const tray = root.querySelector<HTMLElement>('.tray-chip')!;
+    tray.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 100, clientY: 300 }));
+    tray.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 100, clientY: 300 }));
+    await settle(fixture);
+
+    expect(calls.filter((call) => call.method === 'PUT')).toEqual([]);
+    expect(fixture.componentInstance.hud.inspectId()).toBe('c-mira');
+    expect(root.querySelector('.inspect-card')).not.toBeNull();
+  });
+
+  it('shows stats and attacks in the card of a creature, opened from its list row', async () => {
     const calls = installServer({ battle: null, stats: { 'c-ogre': OGRE_STATS } });
     TestBed.inject(CockpitService).session.set(session([], COMBAT));
     const fixture = create();
@@ -560,17 +673,17 @@ describe('Combat overlay', () => {
     await settle(fixture);
     const root = fixture.nativeElement as HTMLElement;
 
-    chipByName(root, 'Ogre').dispatchEvent(new MouseEvent('mouseenter'));
+    rowButtonByName(root, 'Ogre').click();
     await settle(fixture);
-    const tooltip = root.querySelector('.tooltip')?.textContent ?? '';
-    expect(tooltip).toContain('AC');
-    expect(tooltip).toContain('13');
-    expect(tooltip).toContain('Claw');
-    expect(tooltip).toContain('+5 to hit');
+    const card = root.querySelector('.inspect-card')?.textContent ?? '';
+    expect(card).toContain('AC');
+    expect(card).toContain('13');
+    expect(card).toContain('Claw');
+    expect(card).toContain('+5 to hit');
     expect(calls.some((call) => call.url === '/api/battle/stats/c-ogre')).toBe(true);
   });
 
-  it('shows only name and initiative in the tooltip of a player character', async () => {
+  it('shows only the name in the card of a player character, opened from its list row', async () => {
     const calls = installServer({ battle: null, stats: { 'c-mira': OGRE_STATS } });
     TestBed.inject(CockpitService).session.set(session([], COMBAT));
     const fixture = create();
@@ -578,12 +691,11 @@ describe('Combat overlay', () => {
     await settle(fixture);
     const root = fixture.nativeElement as HTMLElement;
 
-    chipByName(root, 'Mira').dispatchEvent(new MouseEvent('mouseenter'));
+    rowButtonByName(root, 'Mira').click();
     await settle(fixture);
-    const tooltip = root.querySelector('.tooltip')?.textContent ?? '';
-    expect(tooltip).toContain('Mira');
-    expect(tooltip).toContain('14');
-    expect(tooltip).not.toContain('Claw');
+    const card = root.querySelector('.inspect-card')?.textContent ?? '';
+    expect(card).toContain('Mira');
+    expect(card).not.toContain('Claw');
     expect(calls.some((call) => call.url === '/api/battle/stats/c-mira')).toBe(false);
   });
 

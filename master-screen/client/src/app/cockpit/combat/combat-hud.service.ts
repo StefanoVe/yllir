@@ -54,6 +54,8 @@ export class CombatHud {
   readonly narrow = signal(false);
   /** 1200 px and up. */
   readonly wide = signal(false);
+  /** Combatant whose card is open next to the turn card. Null when no card is open. */
+  readonly inspectId = signal<string | null>(null);
   /** True while the pointer or the keyboard focus is inside a panel. */
   readonly pinned = signal(false);
   /** Whether the floating layer is shown at all. */
@@ -146,11 +148,33 @@ export class CombatHud {
     this.saveHidden();
   }
 
+  /** Opens the card of a combatant, or closes it when that card is already open. On medium screens it closes the chat. */
+  inspect(id: string): void {
+    if (this.inspectId() === id) {
+      this.inspectId.set(null);
+      return;
+    }
+    this.inspectId.set(id);
+    if (this.isMedium()) this.setChat(false);
+  }
+
+  /** Closes the open combatant card. */
+  clearInspect(): void {
+    this.inspectId.set(null);
+  }
+
   private setPanel(panel: HudPanel, open: boolean): void {
     this.panelSignal(panel).set(open);
     if (open && !this.wide() && (panel === "turn" || panel === "chat")) {
       (panel === "turn" ? this.chat : this.turn).set(false);
     }
+    // On medium screens the chat and the combatant card do not stay open together.
+    if (open && panel === "chat" && this.isMedium()) this.clearInspect();
+  }
+
+  /** Between 900 px and 1199 px: neither narrow nor wide. */
+  private isMedium(): boolean {
+    return !this.narrow() && !this.wide();
   }
 
   private panelSignal(panel: HudPanel) {

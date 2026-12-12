@@ -255,6 +255,121 @@ describe('ProjectorPage', () => {
     expect(tokenLabel('Ogre')).toBe('O');
     expect(tokenLabel('  ')).toBe('?');
   });
+
+  it('shows a window of 8 rows from the row on turn, wrapping, with the rest counted', () => {
+    const order = Array.from({ length: 12 }, (_, i) => ({
+      id: `c-${i}`,
+      name: `Creature ${i}`,
+      side: 'enemy' as const,
+      initiative: 12 - i,
+      current: i === 10,
+    }));
+    projection.set({ kind: 'combat', combat: { ...FIGHT, order, map: { src: '/maps/a.png', cols: 10, rows: 10 }, positions: {} } });
+    const fixture = TestBed.createComponent(ProjectorPage);
+    fixture.detectChanges();
+    const page = fixture.componentInstance;
+    expect(page.visibleOrder().map((c) => c.id)).toEqual(['c-10', 'c-11', 'c-0', 'c-1', 'c-2', 'c-3', 'c-4', 'c-5']);
+    expect(page.hiddenCount()).toBe(4);
+  });
+
+  it('shows all rows of a short order with a map, starting from the row on turn, and nothing hidden', () => {
+    const order = Array.from({ length: 5 }, (_, i) => ({
+      id: `c-${i}`,
+      name: `Creature ${i}`,
+      side: 'enemy' as const,
+      initiative: 5 - i,
+      current: i === 3,
+    }));
+    projection.set({ kind: 'combat', combat: { ...FIGHT, order, map: { src: '/maps/a.png', cols: 10, rows: 10 }, positions: {} } });
+    const fixture = TestBed.createComponent(ProjectorPage);
+    fixture.detectChanges();
+    const page = fixture.componentInstance;
+    expect(page.visibleOrder().map((c) => c.id)).toEqual(['c-3', 'c-4', 'c-0', 'c-1', 'c-2']);
+    expect(page.hiddenCount()).toBe(0);
+  });
+
+  it('shows the whole order without a map, and hides nothing', () => {
+    projection.set({ kind: 'combat', combat: FIGHT });
+    const fixture = TestBed.createComponent(ProjectorPage);
+    fixture.detectChanges();
+    const page = fixture.componentInstance;
+    expect(page.visibleOrder()).toEqual(FIGHT.order);
+    expect(page.hiddenCount()).toBe(0);
+  });
+
+  it('aligns the map frame left only when the empty band fits the initiative box', () => {
+    projection.set({ kind: 'combat', combat: { ...FIGHT, map: { src: '/maps/square.png', cols: 10, rows: 10 }, positions: {} } });
+    const fixture = TestBed.createComponent(ProjectorPage);
+    fixture.detectChanges();
+    const page = fixture.componentInstance;
+    page.vw.set(1920);
+    page.vh.set(1080);
+    expect(page.ratio()).toBe(1);
+    expect(page.alignLeft()).toBe(true);
+
+    projection.set({ kind: 'combat', combat: { ...FIGHT, map: { src: '/maps/wide.png', cols: 16, rows: 9 }, positions: {} } });
+    fixture.detectChanges();
+    expect(page.ratio()).toBeCloseTo(16 / 9);
+    expect(page.alignLeft()).toBe(false);
+  });
+
+  it('shows at most 8 rows with a map, and a "+N" line for the rest', () => {
+    const order = Array.from({ length: 12 }, (_, i) => ({
+      id: `c-${i}`,
+      name: `Creature ${i}`,
+      side: 'enemy' as const,
+      initiative: 12 - i,
+      current: i === 0,
+    }));
+    projection.set({ kind: 'combat', combat: { ...FIGHT, order, map: { src: '/maps/a.png', cols: 10, rows: 10 }, positions: {} } });
+    const el = render();
+    expect(el.querySelectorAll('.order li').length).toBe(8);
+    const more = el.querySelector('.more');
+    expect(more).not.toBeNull();
+    expect(more?.textContent).toContain('4');
+  });
+
+  it('shows only as many rows as fit the initiative box, and counts the rest', async () => {
+    const order = Array.from({ length: 12 }, (_, i) => ({
+      id: `c-${i}`,
+      name: `Creature ${i}`,
+      side: 'enemy' as const,
+      initiative: 12 - i,
+      current: i === 0,
+    }));
+    projection.set({ kind: 'combat', combat: { ...FIGHT, order, map: { src: '/maps/a.png', cols: 10, rows: 10 }, positions: {} } });
+    const fixture = TestBed.createComponent(ProjectorPage);
+    const el = fixture.nativeElement as HTMLElement;
+    fixture.detectChanges();
+    const box = el.querySelector<HTMLElement>('.order');
+    if (!box) throw new Error('no order box');
+    // Each row is 100px tall and the "+N" line 60px; the box is 540px high (jsdom has no layout).
+    Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => box.querySelectorAll('li').length * 100 + 60 });
+    Object.defineProperty(box, 'clientHeight', { configurable: true, get: () => 540 });
+    // A new projection of the same fight restarts the fit, and the fit runs again after each render.
+    projection.set({ kind: 'combat', combat: { ...FIGHT, order, map: { src: '/maps/a.png', cols: 10, rows: 10 }, positions: {} } });
+    for (let i = 0; i < 10; i++) {
+      fixture.detectChanges();
+      TestBed.flushEffects();
+      await fixture.whenStable();
+    }
+    expect(el.querySelectorAll('.order li').length).toBe(4);
+    expect(el.querySelector('.more')?.textContent).toContain('8');
+  });
+
+  it('shows every row and no "+N" line without a map', () => {
+    const order = Array.from({ length: 12 }, (_, i) => ({
+      id: `c-${i}`,
+      name: `Creature ${i}`,
+      side: 'enemy' as const,
+      initiative: 12 - i,
+      current: i === 0,
+    }));
+    projection.set({ kind: 'combat', combat: { ...FIGHT, order, map: null, positions: {} } });
+    const el = render();
+    expect(el.querySelectorAll('.order li').length).toBe(12);
+    expect(el.querySelector('.more')).toBeNull();
+  });
 });
 
 function rowNamed(root: HTMLElement, name: string): HTMLElement {

@@ -6,6 +6,7 @@
   aria-labelledby="combat-overlay-title"
   [class.battle]="!!combat()"
   [class.turn-open]="hud.turn()"
+  [class.inspect-open]="!!hud.inspectId()"
 >
   <header class="bar">
     <ui-icon name="swords" [size]="20" />
@@ -82,6 +83,16 @@
     >
       <ui-icon [name]="hud.hidden() ? 'eye' : 'hide'" [size]="18" />
     </button>
+    <button
+      type="button"
+      class="icon-button"
+      [attr.aria-label]="i18n.t('combat.minimize')"
+      [msTooltip]="i18n.t('combat.minimize')"
+      msTooltipPosition="bottom"
+      (click)="minimize()"
+    >
+      <ui-icon name="minimize" [size]="18" />
+    </button>
     }
     <button
       type="button"
@@ -105,6 +116,7 @@
         [activeId]="c.activeId"
         [rules]="rules()"
         (findMap)="findMap()"
+        (select)="select($event)"
       />
     </div>
     @if (error()) {
@@ -180,22 +192,31 @@
           <li
             class="tile"
             [class.active]="p.id === c.activeId"
+            [class.selected]="hud.inspectId() === p.id"
             [class.defeated]="p.kind !== 'pc' && p.hp === 0"
             [attr.data-side]="p.kind"
           >
-            <span class="tile-init">{{ p.initiative ?? "—" }}</span>
-            <span class="tile-mark" aria-hidden="true"></span>
-            <span class="tile-name" [attr.title]="p.name">{{ p.name }}</span>
-            @if (p.kind !== "pc" && hpPct(p) !== null) {
-            <span class="tile-hp" [class.low]="hpLow(p)">
-              <span class="tile-segs" aria-hidden="true">
-                @for (t of ticks; track t) {
-                <span class="tile-seg" [class.on]="(hpPct(p) ?? 0) > $index * 10"></span>
-                }
+            <button
+              type="button"
+              class="tile-button"
+              (click)="select(p.id, $event)"
+              [attr.aria-pressed]="hud.inspectId() === p.id"
+              [attr.aria-label]="i18n.t('combat.inspect.open', { name: p.name })"
+            >
+              <span class="tile-init">{{ p.initiative ?? "—" }}</span>
+              <span class="tile-mark" aria-hidden="true"></span>
+              <span class="tile-name" [attr.title]="p.name">{{ p.name }}</span>
+              @if (p.kind !== "pc" && hpPct(p) !== null) {
+              <span class="tile-hp" [class.low]="hpLow(p)">
+                <span class="tile-segs" aria-hidden="true">
+                  @for (t of ticks; track t) {
+                  <span class="tile-seg" [class.on]="(hpPct(p) ?? 0) > $index * 10"></span>
+                  }
+                </span>
+                <span class="tile-hp-text">{{ p.hp }}/{{ p.maxHp }}</span>
               </span>
-              <span class="tile-hp-text">{{ p.hp }}/{{ p.maxHp }}</span>
-            </span>
-            }
+              }
+            </button>
           </li>
           }
         </ol>
@@ -214,6 +235,25 @@
           [combatants]="c.participants"
           [activeId]="c.activeId"
           [pending]="c.cardPending ?? []"
+          (select)="select($event)"
+        />
+      </div>
+      }
+
+      @if (hud.inspectId(); as inspectId) {
+      <div
+        class="inspect-card panel-card"
+        (pointerenter)="hover('inspect', true)"
+        (pointerleave)="hover('inspect', false)"
+        (focusin)="focusPanel('inspect', true)"
+        (focusout)="focusPanel('inspect', false)"
+      >
+        <cockpit-turn-panel
+          [inspect]="true"
+          [combatants]="c.participants"
+          [activeId]="inspectId"
+          [pending]="c.cardPending ?? []"
+          (closed)="closeInspect()"
         />
       </div>
       }

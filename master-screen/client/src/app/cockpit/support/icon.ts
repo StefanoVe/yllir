@@ -92,6 +92,7 @@ import {
   Scan,
   Palette,
   Projector,
+  Minimize2,
 } from "lucide-angular";
 const icons = {
   music: Music2,
@@ -187,6 +188,7 @@ const icons = {
   scan: Scan,
   palette: Palette,
   projector: Projector,
+  minimize: Minimize2,
   back: Undo2,
 };
 @Component({

@@ -1,17 +1,21 @@
-import { Injectable, inject, signal } from "@angular/core";
+import { Injectable, computed, inject, signal } from "@angular/core";
 import { OverlayService } from "../support/overlay.service";
 import type { FightCard } from "./combat-model";
 
 const OVERLAY_ID = "combat";
 
+/** `open` shows the fight overlay, `minimized` keeps it in the dock, `closed` hides it completely. */
+export type CombatDisplay = "open" | "minimized" | "closed";
+
 /**
- * Open state of the combat overlay. The overlay shows the initiative step when no combat
- * is active and the battle view when one is. It opens by itself only when a combat starts
- * while the session is on screen, and stays closed once the master closes it.
+ * Display state of the combat overlay. It starts closed (also after a reload) and opens by itself
+ * only when a fight starts in the session on screen and it was closed. A minimized fight stays
+ * minimized when a new one starts; it is closed when the fight ends or the session changes.
  */
 @Injectable({ providedIn: "root" })
 export class CombatOverlayService {
-  readonly open = signal(false);
+  readonly state = signal<CombatDisplay>("closed");
+  readonly open = computed(() => this.state() === "open");
   /** The card the master clicked the swords button on, if the overlay was opened from a card. */
   readonly clicked = signal<FightCard | null>(null);
   private readonly overlay = inject(OverlayService);
@@ -20,11 +24,23 @@ export class CombatOverlayService {
 
   openFor(card: FightCard): void {
     this.clicked.set(card);
-    this.show();
+    this.restore();
+  }
+
+  /** Shows the fight overlay again, from the dock, the board pill or a card. */
+  restore(): void {
+    this.state.set("open");
+    this.overlay.push(OVERLAY_ID);
+  }
+
+  /** Hides the overlay into the dock; the fight keeps running. */
+  minimize(): void {
+    this.state.set("minimized");
+    this.overlay.remove(OVERLAY_ID);
   }
 
   close(): void {
-    this.open.set(false);
+    this.state.set("closed");
     this.overlay.remove(OVERLAY_ID);
   }
 
@@ -39,13 +55,8 @@ export class CombatOverlayService {
       this.wasActive = active;
       return;
     }
-    if (active && !this.wasActive) this.show();
+    if (active && !this.wasActive && this.state() === "closed") this.restore();
     if (!active && this.wasActive) this.close();
     this.wasActive = active;
-  }
-
-  private show(): void {
-    this.open.set(true);
-    this.overlay.push(OVERLAY_ID);
   }
 }

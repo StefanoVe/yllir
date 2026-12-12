@@ -19,6 +19,7 @@ import { SessionModal } from "./modals/session-modal";
 import { DocumentsService } from "./support/documents.service";
 import { ViewerService } from "./support/viewer.service";
 import { CombatOverlay } from "./combat/combat-overlay";
+import { CombatDock } from "./combat/combat-dock";
 import { I18n } from "../i18n";
 
 const CHAT_WIDTH_KEY = "yllir.cockpit.chat-width";
@@ -32,7 +33,7 @@ const MAX_CHAT = 640;
  */
 @Component({
   selector: "app-cockpit",
-  imports: [Board, Chat, TurnStatus, Icon, DocumentModal, SessionModal, CombatOverlay],
+  imports: [Board, Chat, TurnStatus, Icon, DocumentModal, SessionModal, CombatOverlay, CombatDock],
   templateUrl: "./cockpit.html",
   styleUrl: "./cockpit.css",
   providers: [{ provide: ChatSource, useExisting: CockpitService }],

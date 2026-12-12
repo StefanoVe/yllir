@@ -48,6 +48,7 @@ export const en = {
   'projector.combat.failed': 'The fight could not be projected.',
   'projector.order': 'Initiative order',
   'projector.round': 'Round {n}',
+  'projector.more': '+{n} more',
   'projector.temp': '+{n} temp',
   'projector.health.unhurt': 'Unhurt',
   'projector.health.wounded': 'Wounded',

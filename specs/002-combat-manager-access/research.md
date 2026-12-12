@@ -47,7 +47,7 @@ All findings come from reading `master-screen/client/src/app/cockpit/` on 2026-1
 
 - **Decision**: a new HUD slot, `inspect-card`, holds a second `cockpit-turn-panel` in inspect mode for `hud.inspectId()`.
   - **≥ 1200 px**: the inspect card floats beside the turn card, side by side, with the same width rules.
-  - **900–1199 px**: the inspect card takes the slot of the chat drawer. Opening the inspect card closes the chat, and opening the chat closes the inspect card. The turn card stays, so acceptance scenario 2.6 holds.
+  - **900–1199 px**: same placement as ≥ 1200 px, to the left of the turn card. Turn and chat share one slot there, so the chat stays exclusive with the inspect card, which keeps the screen readable. Opening the inspect card closes the chat, and opening the chat closes the inspect card. The turn card stays, so acceptance scenario 2.6 holds. (Amended during implementation: the chat slot is the turn card's slot at this width, so using it made the two cards overlap.)
   - **< 900 px**: Turn and Inspect are stacked bottom sheets, each up to 45 vh, and Chat stays exclusive with both. The "next turn", damage and end-fight controls stay reachable: they sit in the header and in the rows, not in the sheets.
 - **Rationale**: the existing HUD machinery (hover, focus holds, auto-hide, the narrow rules) applies as is. A floating card does not cover the map more than the turn card already does.
 - **Alternatives**:

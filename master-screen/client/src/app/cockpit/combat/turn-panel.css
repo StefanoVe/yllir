@@ -281,16 +281,84 @@ h5.group-label {
   border-bottom: 0;
 }
 
+/* Out of turn: the head is a button that opens the creature card; it keeps the look of a plain line. */
 .other-head {
   display: flex;
   align-items: center;
   gap: var(--space-1);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.other-head:focus-visible {
+  outline: var(--border-width-strong) solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Inspect mode: the condition tags, as in the list rows. */
+.conditions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 2px 0 var(--space-0-5);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  line-height: 1.6;
+}
+
+.pill small {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+/* Inspect mode: the close button at the right end of the card head. */
+.inspect-close {
+  flex: none;
+  margin-left: auto;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+}
+
+.inspect-close:hover {
+  background: var(--color-accent-soft);
+  color: var(--color-text);
 }
 
 .other-name {
+  display: block;
   margin: 0;
+  color: inherit;
+  font-family: inherit;
   font-size: var(--font-size-sm);
   font-weight: 600;
+  line-height: inherit;
 }
 
 h5.group-label {

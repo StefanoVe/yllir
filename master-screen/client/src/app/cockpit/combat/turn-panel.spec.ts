@@ -105,11 +105,12 @@ async function settle(fixture: ComponentFixture<TurnPanel>) {
   }
 }
 
-function create(combatants: Combatant[], activeId: string | null, pending: string[] = []) {
+function create(combatants: Combatant[], activeId: string | null, pending: string[] = [], inspect = false) {
   const fixture = TestBed.createComponent(TurnPanel);
   fixture.componentRef.setInput('combatants', combatants);
   fixture.componentRef.setInput('activeId', activeId);
   fixture.componentRef.setInput('pending', pending);
+  fixture.componentRef.setInput('inspect', inspect);
   fixture.detectChanges();
   return fixture;
 }
@@ -307,5 +308,88 @@ describe('TurnPanel', () => {
     await settle(fixture);
     expect(asked()).toBe(2);
     expect((fixture.nativeElement as HTMLElement).querySelector('.reading')).toBeNull();
+  });
+
+  it('inspect mode: shows the name as title, no others block, and the close button emits closed', async () => {
+    installServer();
+    const fixture = create([GOBLIN, OGRE], 'c-goblin', [], true);
+    const closed = vi.fn();
+    fixture.componentInstance.closed.subscribe(closed);
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(root.querySelector('.title')?.textContent).toContain('Goblin');
+    expect(root.querySelector('.title')?.textContent).not.toContain('Turn of');
+    expect(root.querySelector('.others')).toBeNull();
+    expect(root.textContent).not.toContain('No reactions or actions out of turn.');
+
+    (root.querySelector('.inspect-close') as HTMLButtonElement).click();
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
+  it('inspect mode: reads every scope, so out-of-turn actions of the card show', async () => {
+    installServer();
+    const fixture = create([GOBLIN, OGRE], 'c-goblin', [], true);
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+
+    const now = root.querySelector('.now')!.textContent ?? '';
+    expect(now).toContain('Scimitar');
+    expect(now).toContain('Nimble Escape');
+  });
+
+  it('inspect mode: shows the card of a monster with its out-of-turn card actions', async () => {
+    installServer();
+    const fixture = create([WYRM], 'c-wyrm', [], true);
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(root.querySelector('.now')?.textContent).toContain('Tail parry');
+  });
+
+  it('inspect mode: shows the condition pills with their duration', async () => {
+    installServer();
+    const conditioned: Combatant = {
+      ...GOBLIN,
+      conditions: ['Poisoned', 'Prone'],
+      conditionDetails: [
+        { id: 'Poisoned', rounds: 3 },
+        { id: 'Prone', duration: 'until it stands' },
+      ],
+    };
+    const fixture = create([conditioned, OGRE], 'c-goblin', [], true);
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+
+    const pills = [...root.querySelectorAll('.now .conditions .pill')];
+    expect(pills.map((p) => p.textContent?.trim())).toEqual(['Poisoned3 t', 'Proneuntil it stands']);
+    expect([...root.querySelectorAll('.now .conditions small')].map((s) => s.textContent?.trim())).toEqual([
+      '3 t',
+      'until it stands',
+    ]);
+  });
+
+  it('inspect mode: a player character shows no stat lines and is never asked for stats', async () => {
+    const calls = installServer();
+    const fixture = create([MIRA, GOBLIN, OGRE], 'c-mira', [], true);
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(root.querySelector('.title')?.textContent).toContain('Mira');
+    expect(root.querySelector('.now .stat-lines')).toBeNull();
+    expect(root.querySelector('.now .muted')).toBeNull();
+    expect(calls.some((call) => call.url === '/api/battle/stats/c-mira')).toBe(false);
+  });
+
+  it('turn mode: clicking an out-of-turn head emits select with its id', async () => {
+    installServer();
+    const fixture = create([GOBLIN, OGRE], 'c-goblin');
+    const select = vi.fn();
+    fixture.componentInstance.select.subscribe(select);
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+
+    (root.querySelector('.other .other-head') as HTMLButtonElement).click();
+    expect(select).toHaveBeenCalledWith('c-ogre');
   });
 });

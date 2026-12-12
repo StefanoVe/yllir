@@ -5,6 +5,7 @@ import {
   effect,
   inject,
   input,
+  output,
   signal,
   untracked,
 } from "@angular/core";
@@ -12,6 +13,8 @@ import { NgTemplateOutlet } from "@angular/common";
 import type { ActionCard, CardAction, CombatantStats } from "@shared/types";
 import type { Combatant } from "@shared/cockpit-types";
 import { I18n, type TranslationKey } from "../../i18n";
+import { Icon } from "../support/icon";
+import { TooltipDirective } from "../../core/tooltip.directive";
 import { BattleApi } from "./battle-api";
 import {
   cardGroups,
@@ -85,7 +88,7 @@ const COST_KEYS: Record<CardAction["cost"], TranslationKey> = {
  */
 @Component({
   selector: "cockpit-turn-panel",
-  imports: [NgTemplateOutlet],
+  imports: [NgTemplateOutlet, Icon, TooltipDirective],
   templateUrl: "./turn-panel.html",
   styleUrl: "./turn-panel.css",
 })
@@ -98,6 +101,12 @@ export class TurnPanel {
   activeId = input<string | null>(null);
   /** Combatants whose sheet is being interpreted into an action card right now. */
   pending = input<readonly string[]>([]);
+  /** Inspect mode: the card of the active combatant with every scope, no out-of-turn block, a close button. */
+  readonly inspect = input(false);
+  /** Inspect mode: the close button was pressed. */
+  readonly closed = output<void>();
+  /** Turn mode: an out-of-turn combatant was picked, by id. */
+  readonly select = output<string>();
   readonly entries = signal<Record<string, StatsEntry>>({});
   /** The key of the stats last asked for each combatant: an answer for an older key is dropped. */
   private readonly requested = new Map<string, string>();
@@ -115,10 +124,12 @@ export class TurnPanel {
     const a = this.active();
     if (!a) return null;
     const face = this.face(a);
+    const conditions = this.conditionsOf(a);
     if (a.kind === "pc")
       return {
         ...face,
         pc: true,
+        conditions,
         status: "ready" as Status,
         pending: false,
         hasCard: false,
@@ -128,11 +139,15 @@ export class TurnPanel {
         traits: [] as Array<{ name: string; text: string }>,
         lines: [] as Array<{ label: string; value: string }>,
       };
-    return { ...face, pc: false, ...this.read(a, ["own_turn"]) };
+    const timings: Timing[] = this.inspect()
+      ? ["own_turn", "any_turn", "others_turns"]
+      : ["own_turn"];
+    return { ...face, pc: false, conditions, ...this.read(a, timings) };
   });
 
-  /** Everyone else who is not defeated, with their out-of-turn actions; those with none are left out once loaded. */
+  /** Everyone else who is not defeated, with their out-of-turn actions; those with none are left out once loaded. Nothing in inspect mode. */
   readonly others = computed(() => {
+    if (this.inspect()) return [];
     const activeId = this.activeId();
     return this.combatants()
       .filter((c) => c.kind !== "pc" && c.id !== activeId && c.hp !== 0)
@@ -198,6 +213,16 @@ export class TurnPanel {
 
   triggerLabel(trigger: string): string {
     return this.i18n.t("combat.card.trigger", { text: trigger });
+  }
+
+  /** Conditions of a combatant with their duration: rounds when counted, else the duration text, else nothing. */
+  private conditionsOf(c: Combatant): Array<{ label: string; duration: string }> {
+    return c.conditions.map((label) => {
+      const detail = c.conditionDetails?.find((d) => d.id === label);
+      const duration =
+        detail?.rounds !== undefined ? `${detail.rounds} t` : (detail?.duration ?? "");
+      return { label, duration };
+    });
   }
 
   /** Name, portrait (from the stats already loaded for the panel) and hit points of a combatant. */

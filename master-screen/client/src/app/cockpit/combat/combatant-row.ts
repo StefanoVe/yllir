@@ -4,6 +4,7 @@ import {
   effect,
   inject,
   input,
+  output,
   signal,
   untracked,
 } from "@angular/core";
@@ -13,7 +14,6 @@ import { Icon } from "../support/icon";
 import { CockpitService } from "../cockpit.service";
 import { I18n } from "../../i18n";
 import { BattleApi } from "./battle-api";
-import { CombatantChip } from "./combatant-chip";
 import { ConfirmButton } from "../support/confirm-button";
 import { TooltipDirective } from "../../core/tooltip.directive";
 import {
@@ -22,6 +22,7 @@ import {
   conditionSummary,
   hpLow,
   hpPercent,
+  initials,
   statsKey,
 } from "./combat-model";
 
@@ -54,7 +55,7 @@ export function parseRounds(raw: string): number | null {
  */
 @Component({
   selector: "cockpit-combatant-row",
-  imports: [Icon, CombatantChip, ConfirmButton, TooltipDirective],
+  imports: [Icon, ConfirmButton, TooltipDirective],
   templateUrl: "./combatant-row.html",
   styleUrl: "./combatant-row.css",
 })
@@ -68,6 +69,8 @@ export class CombatantRow {
   active = input(false);
   /** Conditions and durations of the game system, loaded once by the overlay. */
   rules = input<CombatRules | null>(null);
+  /** Emits the combatant id when the portrait or the name block is pressed (opens the inspector). */
+  readonly select = output<string>();
   readonly statsState = signal<"loading" | "ready" | "error">("loading");
   readonly stats = signal<CombatantStats | null>(null);
   readonly amount = signal("");
@@ -82,6 +85,8 @@ export class CombatantRow {
   private readonly t: Translate = (key, params) => this.i18n.t(key, params);
 
   readonly isPc = computed(() => this.combatant().kind === "pc");
+  /** Initials shown in place of the portrait, as the chip does. */
+  readonly initialsText = computed(() => initials(this.combatant().name));
   readonly defeated = computed(
     () => !this.isPc() && this.combatant().hp === 0,
   );

@@ -276,3 +276,57 @@
 .order li.defeated .name {
   text-decoration: line-through;
 }
+
+/* With a map: the map takes the whole screen and the order floats as a box in the top right corner. */
+.fight.with-map .map-area {
+  flex: 1 1 100%;
+  width: 100vw;
+  height: 100vh;
+}
+
+/* Aligned left only when the empty band on the right fits the box (see alignLeft in projector-page.ts). */
+.fight.with-map .map-area.align-left {
+  justify-content: flex-start;
+}
+
+.fight.with-map .map-frame {
+  width: min(100vw, calc(100vh * var(--ratio, 1.7778)));
+}
+
+.fight.with-map .order {
+  position: fixed;
+  top: 2vh;
+  right: 1.5vw;
+  z-index: 2;
+  flex: none;
+  width: clamp(220px, 20vw, 420px);
+  height: auto;
+  max-height: 50vh;
+  padding: 1.6vh 1.2vw;
+  gap: 1vh;
+  border-radius: 14px;
+  background: rgb(0 0 0 / 0.6);
+  border: 1px solid rgb(255 255 255 / 0.12);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 0.45);
+  overflow: hidden;
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  .fight.with-map .order {
+    backdrop-filter: blur(6px);
+  }
+}
+
+.fight.with-map {
+  --name-size: clamp(16px, 1.5vw, 30px);
+}
+
+.fight.with-map .round {
+  font-size: clamp(18px, 1.8vw, 36px);
+}
+
+.more {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: calc(var(--name-size) * 0.8);
+}

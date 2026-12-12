@@ -57,6 +57,7 @@
           (pointermove)="pointerMove($event)"
           (pointerup)="pointerUp()"
           (pointercancel)="pointerCancel()"
+          (keydown)="key($event, c)"
         />
         }
       </div>
@@ -65,7 +66,7 @@
     <ol class="list" [attr.aria-label]="i18n.t('combat.list')">
       @for (c of ordered(); track c.id) {
       <li>
-        <cockpit-combatant-row [combatant]="c" [active]="activeId() === c.id" [rules]="rules()" />
+        <cockpit-combatant-row [combatant]="c" [active]="activeId() === c.id" [rules]="rules()" (select)="select.emit($event)" />
       </li>
       }
     </ol>

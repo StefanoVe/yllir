@@ -49,6 +49,30 @@
   min-width: 0;
 }
 
+/* The press target: portrait (or initials) and identity. A button, so it takes focus; it lays out
+   as the two children did in the main line (same gap, identity keeps its basis). */
+.select-target {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  flex: 1 1 calc(44px + var(--space-2) + 140px);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.select-target:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
 .row-portrait {
   flex: none;
   width: 44px;
@@ -56,6 +80,24 @@
   object-fit: cover;
   border: var(--border-width-strong) solid currentColor;
   border-radius: var(--radius-sm);
+}
+
+/* Initials in place of the portrait: the chip's token, round. */
+.row-initials {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: var(--border-width-strong) solid var(--color-border-strong);
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
 
 .identity {

@@ -9,7 +9,7 @@
       }
       <div class="now-text">
         <h3 id="turn-now-title" class="title">
-          {{ i18n.t(n.pc ? "combat.turn.pc" : "combat.turn.now", { name: n.name }) }}
+          {{ inspect() ? i18n.t("combat.inspect.title", { name: n.name }) : i18n.t(n.pc ? "combat.turn.pc" : "combat.turn.now", { name: n.name }) }}
           @if (n.basic) {
           <span class="badge" [attr.title]="i18n.t('combat.card.basicTitle')">{{ i18n.t("combat.card.basic") }}</span>
           }
@@ -19,7 +19,31 @@
           <b class="hp-now">{{ n.hp }}</b><span class="sep">/</span>{{ n.maxHp ?? "—" }}
         </p>
         }
+        @if (inspect() && n.conditions.length) {
+        <ul class="conditions">
+          @for (condition of n.conditions; track condition.label) {
+          <li class="pill">
+            <span class="pill-text">{{ condition.label }}</span>
+            @if (condition.duration) {
+            <small>{{ condition.duration }}</small>
+            }
+          </li>
+          }
+        </ul>
+        }
       </div>
+      @if (inspect()) {
+      <button
+        type="button"
+        class="icon-button inspect-close"
+        [msTooltip]="i18n.t('combat.inspect.close')"
+        msTooltipPosition="top"
+        [attr.aria-label]="i18n.t('combat.inspect.close')"
+        (click)="closed.emit()"
+      >
+        <ui-icon name="x" [size]="16" />
+      </button>
+      }
     </div>
     @if (n.hpPct !== null) {
     <span class="hp-bar" [class.low]="n.low" aria-hidden="true">
@@ -65,11 +89,11 @@
     <p class="muted">{{ i18n.t("combat.turn.noneNow") }}</p>
     }
     }
-    @if (!others().length) {
+    @if (!inspect() && !others().length) {
     <p class="muted card-foot">{{ i18n.t("combat.turn.noOthers") }}</p>
     }
   </div>
-  } @else if (!others().length) {
+  } @else if (!inspect() && !others().length) {
   <p class="muted">{{ i18n.t("combat.turn.noOthers") }}</p>
   }
 
@@ -79,17 +103,22 @@
     <div class="others-body">
       @for (other of others(); track other.id) {
       <div class="other">
-        <div class="other-head">
+        <button
+          type="button"
+          class="other-head"
+          (click)="select.emit(other.id)"
+          [attr.aria-label]="i18n.t('combat.inspect.open', { name: other.name })"
+        >
           @if (other.image; as src) {
           <img class="avatar sm" [attr.src]="src" alt="" draggable="false" (error)="failed.set(src)" />
           } @else {
           <span class="avatar sm initials" aria-hidden="true">{{ other.initials }}</span>
           }
-          <h4 class="other-name">{{ other.name }}</h4>
+          <span class="other-name">{{ other.name }}</span>
           @if (other.basic) {
           <span class="badge" [attr.title]="i18n.t('combat.card.basicTitle')">{{ i18n.t("combat.card.basic") }}</span>
           }
-        </div>
+        </button>
         @if (other.lines.length) {
         <dl class="stat-lines">
           @for (line of other.lines; track $index) {

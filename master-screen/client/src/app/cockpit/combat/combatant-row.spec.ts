@@ -383,6 +383,31 @@ describe('CombatantRow', () => {
 
     expect(root.querySelector('.hp-bar')?.classList.contains('low')).toBe(true);
   });
+
+  it('pressing the portrait and name block emits the combatant id', async () => {
+    installServer();
+    const fixture = create(OGRE);
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+    const emitted: string[] = [];
+    fixture.componentInstance.select.subscribe((id) => emitted.push(id));
+
+    root.querySelector<HTMLButtonElement>('button.select-target')!.click();
+
+    expect(emitted).toEqual(['c-ogre']);
+  });
+
+  it('the press target carries an aria-label and shows initials when there is no portrait', async () => {
+    installServer();
+    const fixture = create(OGRE);
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+
+    const target = root.querySelector<HTMLButtonElement>('button.select-target')!;
+    expect(target.getAttribute('aria-label')).toBeTruthy();
+    expect(root.querySelector('.row-initials')?.textContent?.trim()).toBe('OG');
+    expect(root.querySelector('cockpit-combatant-chip')).toBeNull();
+  });
 });
 
 describe('combatant row helpers', () => {
