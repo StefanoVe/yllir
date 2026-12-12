@@ -50,3 +50,13 @@ Derived from `Combatant` (fight state) plus the `BattleApi` stats for non-player
 - a loading, error or reading state.
 
 For player characters it contains the face, HP and conditions only.
+
+## Projected order window (derived, in `ProjectorPage`)
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `visibleOrder` | rows of the existing projected order | With a map only. Starts at the row on turn and continues in order, wrapping to the start; capped at `ORDER_BOX_ROWS` (constant, e.g. 8). Without a map: the whole order, as today. |
+| `hiddenCount` | number | Rows left out of the window; it gives the "+N" line when it is above 0. |
+| `alignLeft` | boolean | True when the map frame, fitted to the screen, leaves a right band at least as wide as the box. |
+
+The projected combat payload from the server does not change.

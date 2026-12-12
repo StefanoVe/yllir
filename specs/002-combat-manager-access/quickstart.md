@@ -34,6 +34,11 @@ Expected: all specs pass. The new or changed specs cover:
   - the inspect card renders next to the turn card;
   - selection from the strip.
 - Board: no `cockpit-combat` element. The "Combat" pill calls `restore()`.
+- `projector-page.spec.ts`:
+  - with a map, the order box is rendered with the `with-map` class and no column;
+  - `visibleOrder` starts at the creature on turn, wraps, is capped, and gives the right "+N";
+  - without a map, the order is unchanged;
+  - the frame aligns left only when the right band fits the box.
 
 ## Manual checks (master screen preview)
 
@@ -59,3 +64,9 @@ Prerequisites: a test campaign with a session on screen. See the memory note on 
 5. **End while minimized**: minimize, then end the fight from the chat. The dock disappears.
 6. **Widths**: repeat step 2 at 1280, 1000 and 400 px. Turn and inspect cards are both visible, and next turn and end fight stay reachable.
 7. **Projector**: with the fight projected, open a card and minimize. The projector does not change.
+8. **Projector map (SC-006, SC-007)**:
+   - Project a fight with a 16:9 map on a 16:9 window: the map fills the window, and the order is a small box at the top right that the map shows through.
+   - Use a tall map: the box sits in the empty band on the right and covers no map.
+   - Add 15 combatants: the box shows the creature on turn first, the next ones, and "+N". Advance the turn: the window moves.
+   - From about 4 m, read the round, the name on turn and the next two names.
+   - Remove the map: the centred order is back.

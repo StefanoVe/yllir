@@ -1,4 +1,4 @@
-# Implementation Plan: Combat Manager Access and Creature Cards
+# Implementation Plan: Combat Manager Access, Creature Cards and Projector Map
 
 **Branch**: `main` (no feature branch) | **Date**: 2026-12-12 | **Spec**: [spec.md](spec.md) | **Issue**: StefanoVe/yllir#149
 
@@ -6,12 +6,13 @@
 
 ## Summary
 
-Client-only change to the master screen combat view (`master-screen/client/src/app/cockpit/`). The server, the shared types and the framework skills are not touched.
+Client-only change to the master screen combat view (`master-screen/client/src/app/cockpit/`) and to the projector fight view (`master-screen/client/src/app/projector/`). The server, the shared types (the projected combat payload included) and the framework skills are not touched.
 
 1. **One way into the fight.** The board header "Combat" button opens the current combat overlay through `CombatOverlayService`, instead of toggling the old table panel. The old `CombatView` (`cockpit/board/combat.*`) and its auto-open logic in `board.ts` are removed (research R1).
 2. **Three display states.** `CombatOverlayService` moves from a boolean `open` to `open | minimized | closed`. `open` stays as a derived signal, so existing readers keep working. "Minimize" and "Close" are separate header buttons; Escape keeps closing (R2).
 3. **Combat dock.** A new small component, shown on the cockpit only while the fight is minimized, gives the round and who is on turn. One click restores the overlay. The HUD panels survive because the overlay component and its `CombatHud` stay mounted (R3).
 4. **Creature card for anyone.** The HUD gains an "inspect" slot: selecting a combatant from the initiative strip, a map token, a list row or the out-of-turn block opens its card next to the turn card. The card is the existing turn panel card, reused through an `inspect` mode, so its content and look do not change (author decision Q1; R4, R5).
+5. **Projector: map on the whole screen.** With a battle map, the projector fight view drops the side column: the map frame fits the whole screen, and the initiative order becomes a small translucent box fixed at the top right, over the map. It shows a window of rows starting at the creature on turn when they do not fit. Without a map, the centred order is unchanged (R8).
 
 ## Technical Context
 
@@ -31,13 +32,13 @@ Client-only change to the master screen combat view (`master-screen/client/src/a
 
 **Constraints**:
 
-- The projector is unaffected.
+- On the projector only the fight layout changes (Story 4); the master-screen changes never reach it.
 - Master-only text stays on the master screen.
 - Player character sheets are never loaded.
 - New labels exist in every language file.
 - Keyboard, touch and pointer all work.
 
-**Scale/Scope**: about 10 files changed, 1 new component plus its spec, and 3 files deleted (`board/combat.{ts,html,css}`).
+**Scale/Scope**: about 13 files changed, 1 new component plus its spec, and 3 files deleted (`board/combat.{ts,html,css}`).
 
 ## Constitution Check
 
@@ -90,6 +91,9 @@ master-screen/client/src/app/
 │       ├── battle-board.{ts,html}        # tap on a token / Enter → select output
 │       ├── combatant-chip.ts             # unchanged hover tooltip (kept as quick glance)
 │       └── combatant-row.{ts,html}       # name/portrait button → select output
+├── projector/
+│   ├── projector-page.{html,css}         # map full screen; order as fixed corner box with a row window
+│   └── projector-page.ts                 # visibleOrder computed (window from the creature on turn)
 └── i18n/en.ts, i18n/it.ts                # new combat.* labels
 ```
 
@@ -107,6 +111,7 @@ master-screen/client/src/app/
 | U6 | Select from map and list | `battle-board.ts/html`, `combatant-row.ts/html` + specs | — |
 | U7 | Overlay wiring | `combat-overlay.ts/html/css` + spec | U1, U4, U5, U6 |
 | U8 | Labels | `i18n/en.ts`, `i18n/it.ts` (and `parts/` if combat labels live there) | — (keys listed in the contract) |
+| U10 | Projector order box | `projector/projector-page.{ts,html,css}` + spec | — |
 | U9 | Versions and news | `master-screen/VERSION`, `yllir/master-screen.json`, `yllir/.claude-plugin/plugin.json`, `yllir/news/<v>.md` | all |
 
 ## Complexity Tracking

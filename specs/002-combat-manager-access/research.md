@@ -100,3 +100,31 @@ All findings come from reading `master-screen/client/src/app/cockpit/` on 2026-1
   - `combat.inspect.close`
   - `combat.inspect.open` (with name)
   - The `liveAgent.combat.*` keys used only by the deleted panel are removed.
+
+## R8 — Projector: map on the whole screen, order as a corner box
+
+- **Finding** (`projector/projector-page.*`):
+  - `.fight` is a full-screen flex row. With a map, `.map-area` takes the rest of the width, and `.order` is a full-height column of `clamp(260px, 30vw, 560px)` with a left border.
+  - `.map-frame` fits the area by `width: min(100%, 100vh * ratio)` with the map's aspect ratio.
+  - Without a map, `.order` is centred and wider.
+- **Decision**:
+  - **With a map**:
+    - `.order` leaves the flex flow and becomes `position: fixed` at the top right, with a margin of about 2vh/1.5vw.
+    - Its size is `width: clamp(220px, 20vw, 420px)` and `max-height: 50vh`.
+    - It has a translucent dark background (`rgb(0 0 0 / 0.6)`), a blur of the map behind it where the browser supports it, and rounded corners. It has no left border.
+    - `.map-area` takes `100vw × 100vh`, so the frame fits the whole screen through its existing formula.
+  - **Type**: the rows keep their structure (initiative, name, status). The type is scaled down from the column but stays large: name `clamp(16px, 1.5vw, 30px)`, round `clamp(18px, 1.8vw, 36px)`. The current-turn highlight is unchanged.
+  - **Row window**:
+    - A new computed `visibleOrder` holds the rows from the creature on turn onward, wrapping around to the start of the order.
+    - It is capped at a row count derived from the box height (a constant, for example 8), so there is no scroll bar.
+    - When the order is cut, a small "+N" line says how many are not shown.
+    - The order stays in initiative order, and the current row is always the first shown. Players read "who is now, who is next".
+  - **Empty band**: when the map frame leaves a band on the right at least as wide as the box (a tall map on a wide screen), the box sits in that band, because the fixed top-right position already falls there. No extra logic is needed beyond aligning the frame. The map frame is centred, so the band is split. Decision: with a map, `.map-area` aligns the frame to the left (`justify-content: flex-start`) only when the band would fit the box, computed from `ratio()` and the viewport in `projector-page.ts`. Otherwise it stays centred.
+  - **Without a map**: unchanged (`.fight:not(.with-map)` rules stay).
+- **Rationale**:
+  - FR-015 to FR-019 and SC-006 (box ≤ 25% of the width and ≤ 50% of the height).
+  - The top right is where the tokens are least often placed on a map drawn in reading order. It is a default without a setting (spec Assumptions).
+- **Alternatives**:
+  - A horizontal strip at the bottom. Rejected: on a 16:9 map it covers a whole row of cells.
+  - Auto-hiding the box. Rejected: the players need the order at all times.
+  - A master setting for the corner. YAGNI for now.

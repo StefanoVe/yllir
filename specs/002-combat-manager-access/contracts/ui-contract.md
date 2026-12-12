@@ -52,3 +52,14 @@ Guarantees:
 - It has `aria-live="polite"` text for turn changes.
 - It is fixed at the bottom-left of the cockpit and does not cover the chat composer.
 - It is not shown when the state is `open` or `closed`, or when no fight is in progress.
+
+## Projector fight view
+
+| Case | Layout |
+| --- | --- |
+| Fight with a battle map | The map frame fits the whole screen (`100vw × 100vh` area, frame limited only by the map ratio). The order is a box `position: fixed` at the top right, at most 25% of the width and 50% of the height, translucent dark background, rows unchanged in content. |
+| Rows do not fit the box | The box shows the creature on turn first, then the next ones in turn order (wrapping), plus a "+N" line (`projector.more`, with N). There is no scroll bar. |
+| The map leaves a right band wide enough for the box | The frame aligns left, so the box sits in the band and covers no map. |
+| Fight without a map | Unchanged: the order is centred, alone. |
+
+New i18n key: `projector.more` (en, it).
