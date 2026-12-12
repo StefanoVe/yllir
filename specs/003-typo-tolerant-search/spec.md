@@ -14,6 +14,7 @@
 
 - Q: How few exact results trigger the "did you mean" line? → A: fewer than 3 exact or prefix results.
 - Q: Does a typo in a half-typed word still match? → A: yes, from 5 letters: the word is compared with the start of titles and aliases as well as with whole words.
+- Q: Does a whole-word title match rank above a plain prefix title match among exact results? → A: yes (2026-12-12 second session).
 - Q: In what order are results shown? → A: from the most to the least likely match: exact and prefix results first, in today's order; similar results after them, the closest spelling first.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -100,14 +101,14 @@ The assistant's document search gives the same results, order and labels as the 
 - **FR-003**: Every result found only through a typo MUST show the label "similar to <matched word>".
 - **FR-004**: When a query has fewer than 3 exact or prefix results and at least one word matches no known word, the search MUST show a "did you mean <corrected query>" line, the query with that word replaced by the closest real word; choosing it MUST run that search.
 - **FR-012**: A query word of 5 letters or more MUST also be compared, with the same tolerance, with the beginning of each word of a title or alias, so a half-typed word with a typo ("Merivl" for "Merivale") still finds it. Shorter words are compared with whole words only.
-- **FR-013**: Results MUST be ordered from the most to the least likely match. Exact and prefix results keep today's order and come first. Similar results follow: fewer differences first; at equal distance, a title match before an alias match, then the stronger match by today's score, then title.
+- **FR-013**: Results MUST be ordered from the most to the least likely match. Exact and prefix results come first; among them a result whose title has a whole word equal to every query word comes before one that only matches by prefix, and the rest keeps today's order (title weight, then body matches, then title). Similar results follow: fewer differences first; at equal distance, a title match before an alias match, then the stronger match by today's score, then title.
 - **FR-005**: The allowed difference MUST grow with word length; words under 4 letters MUST NOT be matched fuzzily (1 difference allowed from 4 letters, 2 from 8 letters).
 - **FR-006**: Two documents whose names differ by one letter MUST stay separate results and MUST NOT be merged, hidden or reordered above an exact match.
 - **FR-007**: Fuzzy matching MUST cover titles and aliases only. Body text keeps whole-word and prefix matching (author decision, 2026-12-12).
 - **FR-008**: The master screen and the assistant's document search MUST use the same matcher and give the same results, order and labels.
 - **FR-009**: Master-only documents MUST keep their visible marking in results (dashed border and lock icon, not colour) and MUST NOT appear in public views.
 - **FR-010**: Search MUST work without network. Text shown to the master MUST use the campaign language and the master's vocabulary; controls MUST use icons with tooltips.
-- **FR-011**: Existing behaviour (case and accent insensitive matching, title weight, snippet and highlight) MUST NOT change for exact and prefix matches.
+- **FR-011**: Existing behaviour (case and accent insensitive matching, title weight, snippet and highlight) MUST NOT change for exact and prefix matches, except the whole-word-first order of FR-013.
 
 ### Key Entities
 

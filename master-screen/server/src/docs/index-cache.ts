@@ -223,7 +223,8 @@ function closestTitleOrAlias(doc: SearchDoc, term: string, tolerance: number): F
 /**
  * Searches an index. Every term of the query must match a word (whole word or prefix),
  * case and accent insensitive. Title matches weigh more than body matches.
- * Documents that match every term exactly or by prefix come first (tier 0). Documents where
+ * Documents that match every term exactly or by prefix come first (tier 0), and among them those
+ * whose title has a whole word equal to every term come before the others. Documents where
  * some term only matches a title or alias through a typo follow (tier 1), with `similarTo`.
  */
 export function searchIndex(index: SearchIndex, query: string, fold: DocModules['fold'], limit = 30): SearchResult[] {
@@ -233,7 +234,7 @@ export function searchIndex(index: SearchIndex, query: string, fold: DocModules[
     .filter((term) => term !== '');
   if (terms.length === 0) return [];
 
-  const exact: Array<{ score: number; result: SearchResult }> = [];
+  const exact: Array<{ score: number; wholeTitle: boolean; result: SearchResult }> = [];
   const similar: Array<{ score: number; distance: number; aliasMatches: number; result: SearchResult }> = [];
   for (const doc of index.docs) {
     let score = 0;
@@ -242,6 +243,7 @@ export function searchIndex(index: SearchIndex, query: string, fold: DocModules[
     let distance = 0;
     let aliasMatches = 0;
     let similarTo: { distance: number; text: string } | undefined;
+    let wholeTitle = true;
     for (const term of terms) {
       const titleHit = doc.titleWords.some((word) => word.startsWith(term));
       let bodyCount = 0;
@@ -264,6 +266,7 @@ export function searchIndex(index: SearchIndex, query: string, fold: DocModules[
         }
         continue;
       }
+      if (!doc.titleWords.includes(term)) wholeTitle = false;
       if (titleHit) score += 5;
       score += Math.min(bodyCount, 20);
     }
@@ -275,14 +278,20 @@ export function searchIndex(index: SearchIndex, query: string, fold: DocModules[
         : snippetAt(doc.text, 0);
     const result: SearchResult = { path: doc.path, title: doc.title, snippet, masterOnly: doc.masterOnly };
     if (similarTo === undefined) {
-      exact.push({ score, result });
+      exact.push({ score, wholeTitle, result });
     } else {
       result.similarTo = similarTo.text;
       similar.push({ score, distance, aliasMatches, result });
     }
   }
 
-  exact.sort((a, b) => b.score - a.score || a.result.title.localeCompare(b.result.title) || (a.result.path < b.result.path ? -1 : 1));
+  exact.sort(
+    (a, b) =>
+      Number(b.wholeTitle) - Number(a.wholeTitle) ||
+      b.score - a.score ||
+      a.result.title.localeCompare(b.result.title) ||
+      (a.result.path < b.result.path ? -1 : 1),
+  );
   similar.sort(
     (a, b) =>
       a.distance - b.distance ||

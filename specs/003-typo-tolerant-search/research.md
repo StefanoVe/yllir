@@ -16,7 +16,7 @@
 - **Alternatives**: body fuzzing (rejected by the author: cost and false matches).
 
 ## Ranking
-- **Decision**: tier 0 = every query word matches exactly or by prefix (today's ranking, unchanged). Tier 1 = at least one word matched only by similarity; ordered by total distance (fewest differences first), then a title match before an alias match, then today's score, then title, then path. Tier 0 keeps today's order (FR-011). Tier 1 is only appended after tier 0 and shares the 30-hit limit, so it never displaces tier 0.
+- **Decision**: tier 0 = every query word matches exactly or by prefix (today's ranking, unchanged). Tier 1 = at least one word matched only by similarity; ordered by total distance (fewest differences first), then a title match before an alias match, then today's score, then title, then path. Tier 0 keeps today's order (FR-011), except that documents whose title has a whole word equal to every query term come before the rest (FR-013, author decision 2026-12-12). Tier 1 is only appended after tier 0 and shares the 30-hit limit, so it never displaces tier 0.
 - **Rationale**: FR-002, FR-006; "Merivale" and "Merivala" stay separate, exact first.
 
 ## "Did you mean"

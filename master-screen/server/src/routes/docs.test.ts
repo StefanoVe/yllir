@@ -755,3 +755,39 @@ describe('did you mean on the search route', () => {
     assert.equal(body.didYouMean, 'capitano Merivale');
   });
 });
+
+// Whole-title first: inside the exact tier, a document whose title has a word equal to every
+// query term comes before a document that only matches by prefix or in the body.
+describe('whole title word first', () => {
+  let fold: DocModules['fold'];
+
+  before(async () => {
+    fold = (await loadDocModules({ frameworkRoot: REAL_FRAMEWORK })).fold;
+  });
+
+  const find = (index: SearchIndex, q: string) => searchIndex(index, q, fold);
+
+  it('query Meri lists the title equal to it, then the title with a longer prefix match, then the body-only match', () => {
+    const index = handIndex([
+      handDoc(fold, 'places/merivale.md', 'Merivale', [], 'The port of Merivale stands on the bay.'),
+      handDoc(fold, 'places/meri.md', 'Meri', [], 'A quiet place by the water.'),
+      handDoc(fold, 'places/hollow.md', 'Hollow Vale', [], 'Travellers once spoke of meri at the inn.'),
+    ]);
+    assert.deepEqual(
+      find(index, 'Meri').map((hit) => hit.title),
+      ['Meri', 'Merivale', 'Hollow Vale'],
+    );
+  });
+
+  it('query Merivale lists the document titled Merivale first, with Merivale Keep also before a body-only match', () => {
+    const index = handIndex([
+      handDoc(fold, 'places/hollow.md', 'Hollow Vale', [], 'Travellers once spoke of merivale at the inn.'),
+      handDoc(fold, 'places/keep.md', 'Merivale Keep', [], 'A tower above the harbour.'),
+      handDoc(fold, 'places/merivale.md', 'Merivale', [], 'A tower above the harbour.'),
+    ]);
+    const hits = find(index, 'Merivale').map((hit) => hit.title);
+    assert.equal(hits[0], 'Merivale');
+    assert.deepEqual(hits.slice(0, 2).sort(), ['Merivale', 'Merivale Keep']);
+    assert.equal(hits[2], 'Hollow Vale');
+  });
+});
