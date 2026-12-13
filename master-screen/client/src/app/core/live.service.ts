@@ -2,13 +2,27 @@ import { DestroyRef, Injectable, effect, inject, signal, untracked } from '@angu
 import { Observable, Subject, filter, map } from 'rxjs';
 import type { LiveEvent } from '@shared/types';
 import { type BootIdentity, helloAction, isTyping } from './hello-check';
-import { WindowRoleService } from './window-role.service';
+import { ApiService } from './api.service';
+import { MAIN_FLAG, WindowRoleService } from './window-role.service';
 
 const EVENT_NAMES = [
   'hello', 'files', 'changes', 'conversations', 'message', 'delta', 'turn', 'open', 'status', 'live', 'music', 'musicstate', 'settings',
 ] as const satisfies readonly LiveEvent['event'][];
 
 export type LiveData<K extends LiveEvent['event']> = Extract<LiveEvent, { event: K }>['data'];
+
+/**
+ * Reloads the page as a window that is no longer main: the sessionStorage flag is removed first, so the
+ * window the launcher opens after an update keeps the main role. A manual reload (F5) does not go through here.
+ */
+export function reloadAsWaiting(doReload: () => void, storage: Storage | undefined = globalThis.sessionStorage): void {
+  try {
+    storage?.removeItem(MAIN_FLAG);
+  } catch {
+    // storage unavailable: nothing to give up
+  }
+  doReload();
+}
 
 function isHidden(): boolean {
   return document.visibilityState === 'hidden';
@@ -36,7 +50,7 @@ export class LiveService {
   /** True when the server now serves another campaign: the stream is closed and not reopened. */
   readonly otherCampaign = signal(false);
   /** Replaceable in tests. */
-  reload: () => void = () => location.reload();
+  reload: () => void = () => reloadAsWaiting(() => location.reload());
 
   private readonly events = new Subject<LiveEvent>();
   private readonly resyncs = new Subject<void>();
@@ -56,9 +70,17 @@ export class LiveService {
   /** True only in the main window: the other windows hold no live stream (browser connection limit). */
   private allowed = false;
   private readonly role = inject(WindowRoleService);
+  private readonly api = inject(ApiService);
 
   constructor() {
     const destroyRef = inject(DestroyRef);
+    // Baseline from the page itself: a window that waited through an update must not take the new server's first hello as its baseline.
+    this.api
+      .status()
+      .then((s) => {
+        if (this.boot === null) this.boot = { screenVersion: s.screenVersion, campaignSlug: s.campaign.slug };
+      })
+      .catch(() => {});
     document.addEventListener('visibilitychange', this.onVisibilityChange);
     destroyRef.onDestroy(() => {
       document.removeEventListener('visibilitychange', this.onVisibilityChange);
