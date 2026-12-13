@@ -50,6 +50,7 @@ export async function listMapAssets(
       area: areaOf(file.rel, folderOf(file.rel)),
       category: isSkillMap || BATTLE_ALT.test(alt) || BATTLE_NAME.test(name) ? 'Battlemap' : 'Mappa',
       format: path.posix.extname(file.rel).slice(1).toUpperCase(),
+      inPublicText: references.get(file.rel)?.inPublicText === true,
     };
     const previous = chosen.get(stem);
     if (previous === undefined || rank(file.rel) < rank(previous.path)) chosen.set(stem, asset);

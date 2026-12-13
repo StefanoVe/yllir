@@ -199,9 +199,15 @@ const SANITIZED_TAGS = [
   'th', 'td', 'sup', 'sub',
 ];
 
+const BLOCK_ATTRIBUTES = ['data-block-anchor', 'data-block'];
+
 const SANITIZED_ATTRIBUTES: Record<string, string[]> = {
   a: ['href', 'title'],
-  img: ['src', 'alt', 'title'],
+  img: ['src', 'alt', 'title', ...BLOCK_ATTRIBUTES],
+  p: [...BLOCK_ATTRIBUTES],
+  li: [...BLOCK_ATTRIBUTES],
+  tr: [...BLOCK_ATTRIBUTES],
+  blockquote: [...BLOCK_ATTRIBUTES],
   h1: ['id'],
   h2: ['id'],
   h3: ['id'],
@@ -258,29 +264,196 @@ export interface RenderResult {
   title: string | null;
 }
 
+export interface AddressableBlock {
+  anchor: string;
+  n: number;
+  text: string;
+  kind: 'paragraph' | 'item' | 'row' | 'quote' | 'image';
+  part: 'public' | 'master';
+}
+
+type BlockKind = AddressableBlock['kind'];
+
+interface BlockVisit {
+  anchor: string;
+  n: number;
+  text: string;
+  kind: BlockKind;
+  part: 'public' | 'master';
+  token: Token;
+  tokens: Token[];
+}
+
+/** Normalises block text for matching: lower case, no accents, single spaces, 120 characters. */
+export function blockFingerprint(text: string): string {
+  const folded = text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return Array.from(folded).slice(0, 120).join('');
+}
+
+/** Index of the close token that matches the open token at `open`. */
+function closeIndex(tokens: Token[], open: number, openType: string, closeType: string): number {
+  let depth = 0;
+  for (let j = open; j < tokens.length; j++) {
+    if (tokens[j].type === openType) depth++;
+    else if (tokens[j].type === closeType && --depth === 0) return j;
+  }
+  return tokens.length - 1;
+}
+
+/** Plain text of the inline tokens from `from` to `to`, pieces separated by spaces. */
+function blockText(tokens: Token[], from: number, to: number): string {
+  const pieces: string[] = [];
+  for (let j = from; j <= to; j++) {
+    if (tokens[j].type === 'inline') pieces.push(inlineText(tokens[j]));
+  }
+  return pieces.join(' ');
+}
+
+/** The image child of a paragraph whose only content is one image, or null. */
+function imageOnly(inline: Token | undefined): Token | null {
+  if (!inline || !inline.children) return null;
+  const kids = inline.children.filter((child) => !(child.type === 'text' && child.content.trim() === ''));
+  return kids.length === 1 && kids[0].type === 'image' ? kids[0] : null;
+}
+
+function imageSrc(image: Token): string {
+  return String(image.attrGet('src') ?? '');
+}
+
+/**
+ * The one place that parses parts, assigns heading ids and numbers the addressable
+ * blocks. For each part it visits its blocks, then calls onTokens with the same tokens.
+ */
+function walkBlocks(
+  parts: Part[],
+  visit: (info: BlockVisit) => void,
+  onTokens?: (part: Part, tokens: Token[]) => void,
+): void {
+  const used = new Set<string>();
+  const counts = new Map<string, number>();
+  let anchor = '';
+  for (const part of parts) {
+    const source = stripFramingComments(part.source);
+    if (source.trim() === '') continue;
+    const tokens = md.parse(source, {});
+    let listDepth = 0;
+    let quoteDepth = 0;
+    let inTbody = false;
+    let skipInline: Token | null = null;
+
+    const emit = (kind: BlockKind, token: Token, text: string): void => {
+      const n = counts.get(anchor) ?? 0;
+      counts.set(anchor, n + 1);
+      visit({ anchor, n, text, kind, part: part.kind, token, tokens });
+    };
+
+    for (let i = 0; i < tokens.length; i++) {
+      const token = tokens[i];
+      switch (token.type) {
+        case 'heading_open': {
+          const id = uniqueSlug(slugify(inlineText(tokens[i + 1])), used);
+          token.attrSet('id', id);
+          anchor = id;
+          break;
+        }
+        case 'paragraph_open': {
+          if (listDepth > 0 || quoteDepth > 0) break;
+          const inline = tokens[i + 1];
+          const image = imageOnly(inline);
+          if (image) {
+            skipInline = inline;
+            emit('image', image, imageSrc(image));
+          } else {
+            const end = closeIndex(tokens, i, 'paragraph_open', 'paragraph_close');
+            emit('paragraph', token, blockFingerprint(blockText(tokens, i, end)));
+          }
+          break;
+        }
+        case 'list_item_open': {
+          const end = closeIndex(tokens, i, 'list_item_open', 'list_item_close');
+          emit('item', token, blockFingerprint(blockText(tokens, i, end)));
+          listDepth++;
+          break;
+        }
+        case 'list_item_close':
+          listDepth--;
+          break;
+        case 'blockquote_open': {
+          if (quoteDepth === 0) {
+            const end = closeIndex(tokens, i, 'blockquote_open', 'blockquote_close');
+            emit('quote', token, blockFingerprint(blockText(tokens, i, end)));
+          }
+          quoteDepth++;
+          break;
+        }
+        case 'blockquote_close':
+          quoteDepth--;
+          break;
+        case 'tbody_open':
+          inTbody = true;
+          break;
+        case 'tbody_close':
+          inTbody = false;
+          break;
+        case 'tr_open': {
+          if (!inTbody) break;
+          const end = closeIndex(tokens, i, 'tr_open', 'tr_close');
+          emit('row', token, blockFingerprint(blockText(tokens, i, end)));
+          break;
+        }
+        case 'inline': {
+          if (token === skipInline) break;
+          for (const child of token.children ?? []) {
+            if (child.type === 'image') emit('image', child, imageSrc(child));
+          }
+          break;
+        }
+        default:
+          break;
+      }
+    }
+    onTokens?.(part, tokens);
+  }
+}
+
+/** Every addressable block of a document, in document order, with its anchor and number. */
+export function addressableBlocks(parts: Part[]): AddressableBlock[] {
+  const out: AddressableBlock[] = [];
+  walkBlocks(parts, ({ anchor, n, text, kind, part }) => {
+    out.push({ anchor, n, text, kind, part });
+  });
+  return out;
+}
+
 /**
  * Renders the parts of one document. Heading ids are unique across all parts, so the
  * ids in `headings` match the ids in `blocks`.
  */
 export function renderParts(parts: Part[], opts: RenderOptions): RenderResult {
-  const used = new Set<string>();
   const headings: Heading[] = [];
   const blocks: RenderedBlock[] = [];
-  for (const part of parts) {
-    const source = stripFramingComments(part.source);
-    if (source.trim() === '') continue;
-    const tokens = md.parse(source, {});
-    for (let i = 0; i < tokens.length; i++) {
-      const token = tokens[i];
-      if (token.type !== 'heading_open') continue;
-      const text = inlineText(tokens[i + 1]);
-      const id = uniqueSlug(slugify(text), used);
-      token.attrSet('id', id);
-      headings.push({ level: Number(token.tag.slice(1)), text, id });
-    }
-    const html = md.renderer.render(tokens, md.options, {});
-    blocks.push({ kind: part.kind, html: sanitizeFragment(html, opts) });
-  }
+  walkBlocks(
+    parts,
+    ({ anchor, n, token }) => {
+      token.attrSet('data-block-anchor', anchor);
+      token.attrSet('data-block', String(n));
+    },
+    (part, tokens) => {
+      for (let i = 0; i < tokens.length; i++) {
+        const token = tokens[i];
+        if (token.type !== 'heading_open') continue;
+        const text = inlineText(tokens[i + 1]);
+        headings.push({ level: Number(token.tag.slice(1)), text, id: String(token.attrGet('id')) });
+      }
+      const html = md.renderer.render(tokens, md.options, {});
+      blocks.push({ kind: part.kind, html: sanitizeFragment(html, opts) });
+    },
+  );
   const first = headings.find((heading) => heading.level === 1);
   return { blocks, headings, title: first ? first.text : null };
 }

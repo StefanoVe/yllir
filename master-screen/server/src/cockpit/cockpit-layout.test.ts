@@ -523,6 +523,59 @@ describe("arrangeFrame", () => {
   });
 });
 
+describe("arrange reads a frame's cards by their current position", () => {
+  /** Frame F with cards a, b, c dragged by hand; c is at the top-left but a few px lower. */
+  function draggedBoard(): Board {
+    return board(
+      [
+        card("a", 308, FRAME_HEADER, 260, 180, "F"),
+        card("b", 592, FRAME_HEADER, 260, 180, "F"),
+        card("c", FRAME_PAD, FRAME_HEADER + 10, 260, 180, "F"),
+      ],
+      [frame("F", 0, 0, 900, 400)],
+    );
+  }
+  const ids = (b: Board) =>
+    b.modules
+      .filter((m) => m.frameId === "F")
+      .sort((p, q) => p.x - q.x || p.y - q.y)
+      .map((m) => m.id);
+
+  test("arrangeFrame puts the hand-dragged top-left card first", () => {
+    const out = arrangeFrame(draggedBoard(), "F");
+    expect(ids(out)).toEqual(["c", "a", "b"]);
+  });
+
+  test("a full arrange puts the hand-dragged top-left card first", () => {
+    const out = arrange(draggedBoard());
+    expect(ids(out)).toEqual(["c", "a", "b"]);
+  });
+
+  test("cards whose y differs by at most 24px are one row, ordered by x", () => {
+    const b = board(
+      [
+        card("right", 600, FRAME_HEADER, 260, 180, "F"),
+        card("left", 20, FRAME_HEADER + 24, 260, 180, "F"),
+      ],
+      [frame("F", 0, 0, 900, 400)],
+    );
+    const out = arrangeFrame(b, "F");
+    expect(ids(out)).toEqual(["left", "right"]);
+  });
+
+  test("a card 32px lower than another is a new row, so it comes after it", () => {
+    const b = board(
+      [
+        card("top", 600, FRAME_HEADER, 260, 180, "F"),
+        card("low", 20, FRAME_HEADER + 32, 260, 180, "F"),
+      ],
+      [frame("F", 0, 0, 900, 400)],
+    );
+    const out = arrangeFrame(b, "F");
+    expect(ids(out)).toEqual(["top", "low"]);
+  });
+});
+
 describe("placeCard and placeFrame with side", () => {
   const size = { w: 260, h: 180 };
   const target = card("t", 500, 400, 260, 180);

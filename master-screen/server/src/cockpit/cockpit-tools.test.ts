@@ -1484,3 +1484,43 @@ test("combat_turn: activeId null sends combat.turn with activeId null and no rou
   expect(sent).toHaveLength(1);
   await h.close();
 });
+
+test("board_place con anchor e quote salva il blocco con la sua impronta; get_board la mostra", async () => {
+  const parse = (result: { content: { text: string }[] }) => JSON.parse(result.content[0]!.text);
+  const raw = "# Atto\n\n## Scena\n\nIl cancello è chiuso a chiave.\n\nUn corvo osserva.\n";
+  const doc: Detail = {
+    ...detail("Plot/Atto.md", raw),
+    blocks: [
+      { anchor: "scena", n: 0, text: "il cancello e chiuso a chiave.", kind: "paragraph", part: "public" },
+      { anchor: "scena", n: 1, text: "un corvo osserva.", kind: "paragraph", part: "public" },
+    ],
+  };
+  const h = await setup(new Map([["Plot/Atto.md", doc]]));
+  parse(
+    await h.call("board_place", {
+      cards: [
+        { kind: "plot", path: "Plot/Atto.md", anchor: "scena", quote: "Un corvo osserva", reason: "serve ora" },
+      ],
+    }),
+  );
+  const placed = (await h.store.get(h.session.id)).state.board.modules[0]!;
+  expect(placed.ref).toEqual({
+    type: "doc",
+    path: "Plot/Atto.md",
+    anchor: "scena",
+    block: { n: 1, text: "un corvo osserva." },
+  });
+  const board = parse(await h.call("get_board", {}));
+  expect(board.cards[0].source).toBe("Plot/Atto.md#scena ¶1 «un corvo osserva.»");
+
+  // A quote that matches no block fails, and the error lists the blocks of that heading.
+  const failed = parse(
+    await h.call("board_place", {
+      cards: [
+        { kind: "plot", path: "Plot/Atto.md", anchor: "scena", quote: "Nessun riscontro", reason: "x" },
+      ],
+    }),
+  );
+  expect(failed[0].error).toContain("¶0 «il cancello e chiuso a chiave.»");
+  expect(failed[0].error).toContain("¶1 «un corvo osserva.»");
+});

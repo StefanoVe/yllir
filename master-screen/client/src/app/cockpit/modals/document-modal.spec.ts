@@ -4,9 +4,29 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocResponse } from '@shared/types';
 import type { SourceRef } from '@shared/cockpit-types';
 import { DocumentsService } from '../support/documents.service';
+import { signal } from '@angular/core';
 import { DocumentModal } from './document-modal';
+import { CockpitService } from '../cockpit.service';
+import { BoardViewService } from '../board-view.service';
+import { ToastService } from '../../core/toast.service';
 
 const flush = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Stubs for the board services the modal uses; `modules` is the open session's board. */
+function boardProviders(modules: unknown[] = [], open = true) {
+  const cockpit = {
+    session: signal(open ? { state: { board: { modules } } } : null),
+    action: vi.fn(async () => undefined),
+  };
+  const toast = { show: vi.fn() };
+  const boardView = { center: signal({ x: 120, y: 340 }), focusLater: vi.fn() };
+  const providers = [
+    { provide: CockpitService, useValue: cockpit },
+    { provide: ToastService, useValue: toast },
+    { provide: BoardViewService, useValue: boardView },
+  ];
+  return { cockpit, toast, boardView, providers };
+}
 
 const sheets: SourceRef[] = [{ path: 'a.md' }, { path: 'b.md' }, { path: 'c.md' }];
 
@@ -21,7 +41,7 @@ describe('DocumentModal navigator', () => {
     };
     TestBed.configureTestingModule({
       imports: [DocumentModal],
-      providers: [provideZonelessChangeDetection(), { provide: DocumentsService, useValue: documents }],
+      providers: [provideZonelessChangeDetection(), { provide: DocumentsService, useValue: documents }, ...boardProviders().providers],
     });
     fixture = TestBed.createComponent(DocumentModal);
     el = fixture.nativeElement as HTMLElement;
@@ -90,7 +110,7 @@ describe('DocumentModal reader', () => {
     documents = { detail: vi.fn(detail) };
     TestBed.configureTestingModule({
       imports: [DocumentModal],
-      providers: [provideZonelessChangeDetection(), { provide: DocumentsService, useValue: documents }],
+      providers: [provideZonelessChangeDetection(), { provide: DocumentsService, useValue: documents }, ...boardProviders().providers],
     });
     fixture = TestBed.createComponent(DocumentModal);
     el = fixture.nativeElement as HTMLElement;
@@ -180,5 +200,119 @@ describe('DocumentModal reader', () => {
     fixture.detectChanges();
     expect(el.querySelector('.doc-skeleton')).toBeNull();
     expect(el.querySelector('.modal-body')?.getAttribute('aria-busy')).toBeNull();
+  });
+});
+
+describe('DocumentModal board adds', () => {
+  const PATH = 'Places/Ravenmoor.md';
+  const doc = {
+    path: PATH,
+    title: 'Ravenmoor',
+    masterOnly: false,
+    headings: [],
+    backlinks: [],
+    blocks: [
+      {
+        kind: 'public',
+        html:
+          '<h2 id="the-gate">The gate</h2>' +
+          '<p data-block="4" data-block-anchor="the-gate">The gate is shut.</p>' +
+          '<p><img data-block="5" data-block-anchor="the-gate" src="/api/file?path=img%2Fmap.png"></p>',
+      },
+    ],
+  } as unknown as DocResponse;
+
+  /** Opens the document with the given board modules already on the open session. */
+  async function setup(modules: unknown[] = [], open = true) {
+    const board = boardProviders(modules, open);
+    TestBed.configureTestingModule({
+      imports: [DocumentModal],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: DocumentsService, useValue: { detail: vi.fn(async () => doc) } },
+        ...board.providers,
+      ],
+    });
+    const fixture = TestBed.createComponent(DocumentModal);
+    const el = fixture.nativeElement as HTMLElement;
+    fixture.componentRef.setInput('source', { path: PATH });
+    fixture.componentRef.setInput('siblings', []);
+    fixture.detectChanges();
+    await flush();
+    fixture.detectChanges();
+    await flush();
+    fixture.detectChanges();
+    return { ...board, el };
+  }
+
+  const blockButton = (el: HTMLElement) =>
+    el.querySelector<HTMLButtonElement>('p[data-block="4"] > button.board-add');
+  const headingButton = (el: HTMLElement) => el.querySelector<HTMLButtonElement>('h2 > button.board-add');
+  const imageButton = (el: HTMLElement) =>
+    el.querySelector<HTMLImageElement>('img')!.previousElementSibling as HTMLButtonElement;
+
+  it('adds a passage with its anchor and block number at the board view centre, then toasts added', async () => {
+    const { el, cockpit, toast } = await setup();
+    blockButton(el)!.click();
+    await flush();
+    expect(cockpit.action).toHaveBeenCalledTimes(1);
+    expect(cockpit.action).toHaveBeenCalledWith({
+      type: 'module.show',
+      module: {
+        kind: 'plot',
+        ref: { type: 'doc', path: PATH, anchor: 'the-gate', block: { n: 4, text: '' } },
+        reason: 'Added by the master',
+        x: 120,
+        y: 340,
+      },
+    });
+    expect(toast.show).toHaveBeenCalledWith('Added to the board');
+  });
+
+  it('adds a section with its anchor only', async () => {
+    const { el, cockpit } = await setup();
+    headingButton(el)!.click();
+    expect(cockpit.action).toHaveBeenCalledTimes(1);
+    const [action] = cockpit.action.mock.calls[0] as unknown as [{ module: { ref: unknown } }];
+    expect(action.module.ref).toEqual({ type: 'doc', path: PATH, anchor: 'the-gate' });
+  });
+
+  it('adds an image as an asset with the decoded path of its source', async () => {
+    const { el, cockpit } = await setup();
+    imageButton(el).click();
+    expect(cockpit.action).toHaveBeenCalledTimes(1);
+    const [action] = cockpit.action.mock.calls[0] as unknown as [{ module: { kind: string; ref: unknown } }];
+    expect(action.module.kind).toBe('map');
+    expect(action.module.ref).toEqual({ type: 'asset', path: 'img/map.png' });
+  });
+
+  it('sends nothing and toasts nothing when no cockpit session is open', async () => {
+    const { el, cockpit, toast } = await setup([], false);
+    blockButton(el)!.click();
+    await flush();
+    expect(cockpit.action).not.toHaveBeenCalled();
+    expect(toast.show).not.toHaveBeenCalled();
+  });
+
+  it('toasts nothing as added when the action fails', async () => {
+    const { el, cockpit, toast } = await setup();
+    cockpit.action.mockRejectedValueOnce(new Error('offline'));
+    blockButton(el)!.click();
+    await flush();
+    expect(cockpit.action).toHaveBeenCalledTimes(1);
+    expect(toast.show).not.toHaveBeenCalledWith('Added to the board');
+  });
+
+  it('sends nothing for a passage already on the board, focuses that card and toasts already', async () => {
+    const existing = {
+      id: 'card-1',
+      kind: 'npc',
+      ref: { type: 'doc', path: PATH, anchor: 'the-gate', block: { n: 4, text: 'The gate is shut.' } },
+    };
+    const { el, cockpit, boardView, toast } = await setup([existing]);
+    blockButton(el)!.click();
+    expect(cockpit.action).not.toHaveBeenCalled();
+    expect(boardView.focusLater).toHaveBeenCalledWith('card-1');
+    expect(toast.show).toHaveBeenCalledWith('Already on the board');
   });
 });

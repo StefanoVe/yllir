@@ -121,3 +121,49 @@ test("listMaps che rifiuta: nessuna eccezione, mappe vuote, nessun onChange", as
   assert.deepEqual(index.maps(), []);
   assert.equal(onChange, 0);
 });
+
+const imageInPublic = (path: string, inPublicText: boolean): ImageAsset => ({
+  ...image(path),
+  inPublicText,
+});
+
+test("cambia solo inPublicText di un'immagine: onChange riparte", async () => {
+  let version = "1";
+  let imagesRound: ImageAsset[] = [imageInPublic("a.png", true)];
+  let onChange = 0;
+  const index = createAssetIndex({
+    version: () => version,
+    docs,
+    listMaps: async () => [],
+    listImages: async () => imagesRound,
+    onChange: () => onChange++,
+  });
+  await index.ready();
+  assert.equal(onChange, 1);
+
+  version = "2";
+  imagesRound = [imageInPublic("a.png", false)];
+  index.images();
+  await index.ready();
+  assert.equal(onChange, 2);
+  assert.equal(index.images()[0].inPublicText, false);
+});
+
+test("stessa lista con versione nuova: onChange non riparte", async () => {
+  let version = "1";
+  let onChange = 0;
+  const index = createAssetIndex({
+    version: () => version,
+    docs,
+    listMaps: async () => [],
+    listImages: async () => [imageInPublic("a.png", true)],
+    onChange: () => onChange++,
+  });
+  await index.ready();
+  assert.equal(onChange, 1);
+
+  version = "2";
+  index.images();
+  await index.ready();
+  assert.equal(onChange, 1);
+});

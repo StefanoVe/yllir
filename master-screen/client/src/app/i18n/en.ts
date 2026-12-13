@@ -1,5 +1,6 @@
 import { liveAgentEn } from './parts/live-agent.en';
 import { liveBoardEn } from './parts/live-board.en';
+import { boardManualEn } from './parts/board-manual.en';
 import { combatEn } from './parts/combat.en';
 import { chatRichEn } from './parts/chat-rich.en';
 import { chatStepsEn } from './parts/chat-steps.en';
@@ -18,6 +19,7 @@ import { windowEn } from './parts/window.en';
 export const en = {
   ...liveAgentEn,
   ...liveBoardEn,
+  ...boardManualEn,
   ...combatEn,
   ...chatRichEn,
   ...chatStepsEn,

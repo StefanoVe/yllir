@@ -368,7 +368,8 @@
 }
 
 .card-head .pin ::ng-deep svg,
-.card-head .warn ::ng-deep svg {
+.card-head .warn ::ng-deep svg,
+.card-head .master ::ng-deep svg {
   width: calc(14px * var(--k));
   height: calc(14px * var(--k));
 }
@@ -381,61 +382,100 @@
   color: var(--color-danger);
 }
 
-.play {
-  flex-shrink: 0;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: var(--border-width) solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-text);
+/* Quiet note under the title when the card shows a whole section, not the block it asked for. */
+.fallback-note {
+  margin: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: calc(11px * var(--k));
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
+/* Whole items only: a column that wraps. An item (subtitle, summary, stats) that does not fit
+   moves to a second column, which is clipped away, so no text line is ever cut in half. */
 .card-body {
   flex: 1;
   min-height: 0;
   display: flex;
-  flex-direction: column;
+  flex-flow: column wrap;
+  align-content: flex-start;
   gap: 6px;
   margin-top: 6px;
-  overflow: auto;
-  overscroll-behavior: contain;
+  overflow: hidden;
 }
 
-/* Footer of a fighting card: the fight button, right-aligned, its own row. */
-.card-foot {
+.card-body > * {
+  flex-shrink: 0;
+  width: 100%;
+}
+
+/* Zero-size first item: a flex line always keeps its first item, so every real item
+   (subtitle, summary, stats) is at least the second and wraps away when it does not fit. */
+.card-body::before {
+  content: "";
+  display: block;
+  width: 100%;
+  height: 0;
   flex: none;
+}
+
+/* Card actions: one layer at the bottom-right corner, outside the text. Buttons are 28px on
+   screen at every zoom: --inv-zoom is 1 / zoom, and the world is scaled by the zoom. */
+.card-actions {
+  position: absolute;
+  right: calc(8px * var(--inv-zoom));
+  bottom: calc(8px * var(--inv-zoom));
+  z-index: 1;
   display: flex;
-  justify-content: flex-end;
-  margin-top: 6px;
+  gap: calc(8px * var(--inv-zoom));
 }
 
-/* The fight button: the secondary button look, swords only. A quiet band when hovered. */
-.card-foot .fight {
+.card-actions .action {
   flex: none;
-  width: 100px;
-  height: 32px;
+  width: calc(28px * var(--inv-zoom));
+  height: calc(28px * var(--inv-zoom));
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: var(--border-width) solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  background: transparent;
+  border: calc(var(--border-width) * var(--inv-zoom)) solid var(--color-border-strong);
+  border-radius: calc(var(--radius-sm) * var(--inv-zoom));
+  background: var(--color-surface);
   color: var(--color-text);
 }
 
-.card-foot .fight:hover {
+.card-actions .action ::ng-deep svg {
+  width: calc(16px * var(--inv-zoom));
+  height: calc(16px * var(--inv-zoom));
+}
+
+.card-actions .action:hover {
   background: var(--color-surface-2);
 }
 
+/* Text stops above the action layer: the body keeps the layer's height free at the bottom. */
+.paper-body.reserve-actions {
+  padding-bottom: calc((28px + 8px) * var(--inv-zoom));
+}
+
+/* Icon level: the layer sits in the icon row (top is set by the component, on the body's top
+   padding). The kind row is as tall as the layer, so the title always starts below the buttons. */
+.card-actions.at-top {
+  bottom: auto;
+}
+
+.card[data-detail="icon"].has-actions:not(.image-card) .card-head .kind {
+  min-height: calc(28px * var(--inv-zoom));
+}
+
 /* Square thumbnail, the portrait in colour, with a 1px line inside the card. */
+/* The thumbnail takes the height the text leaves free, so it never pushes a line out of the card. */
 .thumb {
-  flex: none;
+  flex: 1 1 0;
   width: 100%;
   height: auto;
-  aspect-ratio: 1 / 1;
   min-height: 0;
   object-fit: cover;
   border: var(--border-width) solid var(--color-border);
@@ -922,12 +962,18 @@
   width: 100%;
 }
 
+/* Whole lines only: --title-lines is the count that fits above the action layer (set by the
+   component); 0 hides the title and keeps the icon. */
 .card[data-detail="icon"] .card-title {
   white-space: normal;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: var(--title-lines, 2);
   line-height: 1.15;
+}
+
+.card[data-detail="icon"] .card-title.no-title {
+  display: none;
 }
 
 /* Item cards: the printed card, whole, no overlay. */

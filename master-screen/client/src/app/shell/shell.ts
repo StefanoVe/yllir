@@ -18,6 +18,7 @@ import { CockpitViewer } from '../cockpit/support/cockpit-viewer';
 import { UpdateAlign } from '../update-align/update-align';
 import { UpdateNotice } from '../update-notice/update-notice';
 import { ViewModeService } from '../core/view-mode.service';
+import { Toast } from '../core/toast';
 import { ProjectorService } from '../projector/projector.service';
 import { TooltipDirective } from '../core/tooltip.directive';
 import { type TooltipPosition } from '../core/tooltip.service';
@@ -27,7 +28,7 @@ import { applyTextScale, readTextScale } from './text-scale';
 
 @Component({
   selector: 'ms-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideAngularModule, Palette, MusicDock, CockpitViewer, UpdateAlign, UpdateNotice, TooltipDirective],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, LucideAngularModule, Palette, MusicDock, CockpitViewer, UpdateAlign, UpdateNotice, TooltipDirective, Toast],
   templateUrl: './shell.html',
   styleUrl: './shell.css',
 })

@@ -12,7 +12,11 @@ export type ProviderId = "claude";
 export interface SourceRef {
   path: string;
   anchor?: string;
+  block?: BlockAddress;
 }
+
+/** One block (paragraph, list item, table row, quote, image) under a heading: its position among the blocks directly under that heading (from 0) and a normalized text fingerprint (max 120 chars; for an image, the image path). */
+export interface BlockAddress { n: number; text: string }
 
 // ───────────────────────────── Board ─────────────────────────────
 //
@@ -38,7 +42,7 @@ export type ModuleKind =
 
 /** What a card points at. Only `note` may carry free text. */
 export type ModuleRef =
-  | { type: "doc"; path: string; anchor?: string }
+  | { type: "doc"; path: string; anchor?: string; block?: BlockAddress }
   | { type: "asset"; path: string }
   /** `title` is saved when the card is placed: the track cache is lost on restart. */
   | { type: "track"; trackId: string; title?: string }
@@ -102,6 +106,10 @@ export interface ResolvedContent {
   source?: SourceRef;
   /** True when the referenced document/asset/track no longer exists. */
   missing?: boolean;
+  /** True when the card's block or section comes from the master-only part, or an image no public text embeds. */
+  master?: boolean;
+  /** True when the block was not found under its (existing) heading: the card shows the heading's whole section. */
+  fallback?: boolean;
 }
 
 export interface BoardModuleView extends BoardModule {

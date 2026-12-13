@@ -47,8 +47,56 @@
     </button>
   </div>
 </header>
-@if(hasScene(s)){
-<div class="scene">
+@let sceneEmpty = !hasScene(s) && !editing();
+<div class="scene" [class.scene-empty]="sceneEmpty">
+  @if(editing()){
+  <form
+    class="scene-form"
+    (submit)="$event.preventDefault(); saveScene()"
+    (keydown.escape)="$event.stopPropagation(); closeSceneEdit()"
+  >
+    <label class="scene-field">
+      <span>{{ i18n.t("boardManual.scenePlace") }}</span>
+      <input
+        #sceneInput
+        type="text"
+        [attr.aria-label]="i18n.t('boardManual.scenePlace')"
+        [value]="sceneDraft().location"
+        (input)="setDraft('location', $event)"
+        (keydown.enter)="$event.preventDefault(); saveScene()"
+      />
+    </label>
+    <label class="scene-field">
+      <span>{{ i18n.t("boardManual.sceneMoment") }}</span>
+      <input
+        type="text"
+        [attr.aria-label]="i18n.t('boardManual.sceneMoment')"
+        [value]="sceneDraft().moment"
+        (input)="setDraft('moment', $event)"
+        (keydown.enter)="$event.preventDefault(); saveScene()"
+      />
+    </label>
+    <label class="scene-field scene-field-wide">
+      <span>{{ i18n.t("boardManual.sceneSummary") }}</span>
+      <textarea
+        rows="2"
+        [attr.aria-label]="i18n.t('boardManual.sceneSummary')"
+        [value]="sceneDraft().summary"
+        (input)="setDraft('summary', $event)"
+      ></textarea>
+    </label>
+    <div class="scene-form-actions">
+      <button type="button" class="btn btn-secondary" (click)="closeSceneEdit()">
+        {{ i18n.t("boardManual.cancel") }}
+      </button>
+      <button type="button" class="btn btn-primary" (click)="saveScene()">
+        {{ i18n.t("boardManual.save") }}
+      </button>
+    </div>
+  </form>
+  } @else {
+  @if(sceneEmpty){<span class="scene-hint">{{ i18n.t("boardManual.sceneEmpty") }}</span>
+  } @else {
   @if(s.state.position.location){<span class="scene-place"
     ><ui-icon name="place" [size]="15" /><strong
       >{{s.state.position.location}}</strong
@@ -70,8 +118,21 @@
     <ui-icon name="route" [size]="14" />{{sourceLabel(source)}}
   </button>
   }
+  }
+  <button
+    type="button"
+    class="scene-edit"
+    [msTooltip]="i18n.t('boardManual.editScene')"
+    [attr.aria-label]="i18n.t('boardManual.editScene')"
+    (click)="openSceneEdit()"
+  >
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  </button>
+  }
 </div>
-}
 <div class="canvas-area">
   <cockpit-canvas
     class="canvas"
@@ -135,11 +196,10 @@
       <li role="option" [attr.aria-selected]="i === addIndex()">
         <button
           [class.active]="i === addIndex()"
-          [msTooltip]="kindLabel(docKind(doc.path))"
           (mouseenter)="addIndex.set(i)"
           (click)="chooseDoc(doc)"
         >
-          <ui-icon [name]="kindIcon(docKind(doc.path))" [size]="15" />
+          <ui-icon name="file" [size]="15" />
           <span class="add-title">{{doc.title}}</span>
           <small>{{doc.path}}</small>
         </button>

@@ -507,11 +507,32 @@ function sortByPosition<T extends Pos>(items: T[]): T[] {
   return [...items].sort((a, b) => a.y - b.y || a.x - b.x);
 }
 
+/** Cards whose y differs by at most this many px count as one row when reading a frame. */
+const ROW_TOLERANCE = 24;
+
+/**
+ * Reading order by current position: rows top to bottom (a card starts a new row when it is
+ * more than ROW_TOLERANCE below the row's first card), then left to right inside a row.
+ */
+function sortByReadingOrder<T extends Pos>(items: T[]): T[] {
+  const byY = sortByPosition(items);
+  const rows: T[][] = [];
+  let rowTop = 0;
+  for (const item of byY) {
+    if (rows.length === 0 || item.y - rowTop > ROW_TOLERANCE) {
+      rows.push([]);
+      rowTop = item.y;
+    }
+    rows[rows.length - 1]!.push(item);
+  }
+  return rows.flatMap((row) => row.sort((a, b) => a.x - b.x || a.y - b.y));
+}
+
 // ─────────────────────────── frame content ───────────────────────────
 
 /** Lays out one frame's cards relative to the frame origin and sizes the frame to fit them. */
 function layoutFrame(board: Board, frame: Frame): FrameLayout {
-  const cards = sortByPosition(cardsIn(board, frame.id));
+  const cards = sortByReadingOrder(cardsIn(board, frame.id));
   if (cards.length === 0) {
     return {
       frame: { ...frame, ...MIN_FRAME, w: minFrameWidth(frame.title) },

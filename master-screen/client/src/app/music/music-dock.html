@@ -126,6 +126,12 @@
           </button>
         </div>
 
+        @if (player.current() && boardAdd.canAdd()) {
+          <button type="button" class="icon-btn add-board" [attr.aria-label]="label('boardManual.addTrack')"
+                  [msTooltip]="label('boardManual.addTrack')" msTooltipPosition="top" (click)="addCurrentToBoard()">
+            <lucide-angular [strokeWidth]="1.5" [img]="icons.Plus" [size]="20" aria-hidden="true" />
+          </button>
+        }
         <button type="button" class="icon-btn" [disabled]="!player.current()" [attr.aria-label]="label('music.stop')"
                 [msTooltip]="label('music.stop')" msTooltipPosition="top" (click)="player.stop()">
           <lucide-angular [strokeWidth]="1.5" [img]="icons.Square" [size]="20" aria-hidden="true" />

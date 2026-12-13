@@ -67,6 +67,19 @@ const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 const MAP = '/api/file?path=img%2Fmap.png';
 
+/** Every property name of a JSON value, at any depth. */
+function keysDeep(value: unknown, into: Set<string> = new Set<string>()): Set<string> {
+  if (Array.isArray(value)) {
+    for (const item of value) keysDeep(item, into);
+  } else if (typeof value === 'object' && value !== null) {
+    for (const [key, child] of Object.entries(value)) {
+      into.add(key);
+      keysDeep(child, into);
+    }
+  }
+  return into;
+}
+
 describe('projector routes', () => {
   let tmp: string;
   let h: Harness;
@@ -329,6 +342,51 @@ describe('projector routes', () => {
     assert.equal(extra.status, 400);
     assert.deepEqual(extra.json, { error: 'The request could not be read.' });
 
+    await send(h, 'POST', '/projector', { kind: 'blank' });
+  });
+
+  it('no projection, posted, stored or streamed, has a modules, board, summary or master key at any depth', async () => {
+    const forbidden = ['modules', 'board', 'summary', 'master'];
+    const kinds: unknown[] = [{ kind: 'blank' }, { kind: 'combat' }, { kind: 'image', src: MAP }];
+    for (const body of kinds) {
+      const posted = await send(h, 'POST', '/projector', body);
+      assert.equal(posted.status, 200, JSON.stringify(body));
+      const stored = await projection();
+      const frame = await firstFrame(h.port, '/api/projector/events');
+      const streamed: unknown = JSON.parse(/event: projection\ndata: (.*)\n\n/.exec(frame.text)?.[1] ?? 'null');
+      for (const [where, value] of [
+        ['posted', posted.json],
+        ['stored', stored],
+        ['streamed', streamed],
+      ] as const) {
+        const keys = keysDeep(value);
+        for (const key of forbidden) {
+          assert.equal(keys.has(key), false, `${key} in the ${where} ${JSON.stringify(body)}`);
+        }
+      }
+    }
+    await send(h, 'POST', '/projector', { kind: 'blank' });
+  });
+
+  it('a projection body that smuggles text is refused or projected without that text', async () => {
+    const smuggled: unknown[] = [
+      { kind: 'image', src: MAP, summary: 'secret' },
+      { kind: 'image', src: MAP, text: 'secret' },
+      { kind: 'image', src: MAP, master: { text: 'secret' } },
+      { kind: 'card', src: MAP, summary: 'secret' },
+      { kind: 'card', text: 'secret' },
+      { kind: 'blank', text: 'secret' },
+      { kind: 'combat', summary: 'secret' },
+      { kind: 'image', src: { text: 'secret' } },
+      { kind: 'image', src: '/api/file?path=img%2Fmap.png#secret' },
+    ];
+    for (const body of smuggled) {
+      const res = await send(h, 'POST', '/projector', body);
+      assert.ok([200, 400, 403].includes(res.status), JSON.stringify(body));
+      assert.equal(JSON.stringify(res.json).includes('secret'), false, JSON.stringify(body));
+      const served = JSON.stringify(await projection());
+      assert.equal(served.includes('secret'), false, JSON.stringify(body));
+    }
     await send(h, 'POST', '/projector', { kind: 'blank' });
   });
 });

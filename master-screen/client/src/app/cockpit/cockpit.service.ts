@@ -113,6 +113,16 @@ export class CockpitService implements ChatSource {
       );
     return v as T;
   }
+  /** The attached session's id, else the one remembered from the last visit (null when none). */
+  lastSessionId(): string | null {
+    const attached = this.session()?.id;
+    if (attached) return attached;
+    try {
+      return localStorage.getItem(STORAGE_KEY) || null;
+    } catch {
+      return null;
+    }
+  }
   async listSessions() {
     this.sessions.set(
       await this.request<CockpitSessionSummary[]>("/api/cockpit/sessions"),

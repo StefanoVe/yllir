@@ -927,3 +927,74 @@ describe("cockpit slots, sides and frame reorder", () => {
     ).toThrow(ActionError);
   });
 });
+
+describe("cockpit doc block addresses", () => {
+  const docRef = (block?: { n: number; text: string }, anchor?: string) =>
+    ({
+      type: "doc",
+      path: "NPCs/Ada.md",
+      ...(anchor === undefined ? {} : { anchor }),
+      ...(block === undefined ? {} : { block }),
+    }) as const;
+  const showDoc = (ref: ReturnType<typeof docRef>) =>
+    moduleAction("npc", "Ada", { ref: ref as never });
+
+  test("parseAction accepts a doc block address and rejects bad ones", () => {
+    expect(
+      parseAction({
+        type: "module.show",
+        module: {
+          kind: "npc",
+          ref: { type: "doc", path: "NPCs/Ada.md", block: { n: 2, text: "abc" } },
+          reason: "",
+        },
+      }),
+    ).toMatchObject({
+      type: "module.show",
+      module: { ref: { block: { n: 2, text: "abc" } } },
+    });
+    expect(() =>
+      parseAction({
+        type: "module.show",
+        module: {
+          kind: "npc",
+          ref: { type: "doc", path: "NPCs/Ada.md", block: { n: -1, text: "x" } },
+          reason: "",
+        },
+      }),
+    ).toThrow(ActionError);
+    expect(() =>
+      parseAction({
+        type: "module.show",
+        module: {
+          kind: "npc",
+          ref: {
+            type: "doc",
+            path: "NPCs/Ada.md",
+            block: { n: 1, text: "x", extra: 1 },
+          },
+          reason: "",
+        },
+      }),
+    ).toThrow(ActionError);
+  });
+
+  test("the same doc, anchor and block give one card", () => {
+    const ref = docRef({ n: 0, text: "same" }, "Intro");
+    let state = apply(emptyState(), showDoc(ref)).state;
+    state = apply(state, showDoc(ref)).state;
+    expect(state.board.modules).toHaveLength(1);
+  });
+
+  test("different block numbers give two cards", () => {
+    let state = apply(emptyState(), showDoc(docRef({ n: 0, text: "x" }))).state;
+    state = apply(state, showDoc(docRef({ n: 1, text: "x" }))).state;
+    expect(state.board.modules).toHaveLength(2);
+  });
+
+  test("a doc with a block and the same doc without one give two cards", () => {
+    let state = apply(emptyState(), showDoc(docRef())).state;
+    state = apply(state, showDoc(docRef({ n: 0, text: "x" }))).state;
+    expect(state.board.modules).toHaveLength(2);
+  });
+});

@@ -55,6 +55,7 @@ export async function listImageAssets(
           .slice(0, MAX_DOCS)
           .map(([docPath, docTitle]) => ({ path: docPath, title: docTitle })),
         alt: (reference?.alts ?? []).slice(0, MAX_ALTS),
+        inPublicText: reference?.inPublicText === true,
       };
     })
     .sort((a, b) => comparePaths(a.path, b.path));

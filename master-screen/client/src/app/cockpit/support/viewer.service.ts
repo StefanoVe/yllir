@@ -5,6 +5,8 @@ import { OverlayService } from "./overlay.service";
 export class ViewerService {
   private overlay = inject(OverlayService);
   readonly image = signal("");
+  /** True when the open image comes from a master-only card: it never goes to the projector. */
+  readonly imageMaster = signal(false);
   readonly pdfLink = signal("");
   readonly zoom = signal(1);
   readonly imageFit = signal(true);
@@ -23,9 +25,10 @@ export class ViewerService {
   openImage(
     src: string,
     from: HTMLElement | null = document.activeElement as HTMLElement | null,
-    options: { fullscreen?: boolean } = {},
+    options: { fullscreen?: boolean; master?: boolean } = {},
   ) {
     this.imageReturn = from;
+    this.imageMaster.set(options.master === true);
     this.image.set(src);
     this.overlay.push("image");
     this.zoom.set(1);
@@ -60,6 +63,7 @@ export class ViewerService {
     void this.exitFullscreen();
     this.overlay.remove("image");
     this.image.set("");
+    this.imageMaster.set(false);
     this.imageReturn?.focus();
     this.imageReturn = null;
   }

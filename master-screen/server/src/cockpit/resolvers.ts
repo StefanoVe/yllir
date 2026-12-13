@@ -1,5 +1,10 @@
 import path from "node:path";
 import { resolveReference } from "./vendor/markdown-reference.js";
+import {
+  blockFingerprint,
+  resolveRef,
+  type AddressableBlock,
+} from "../docs/markdown.js";
 import type {
   CockpitArchive,
   Detail,
@@ -123,19 +128,110 @@ function statsFor(body: string) {
   return stats.length ? stats : undefined;
 }
 
+type DocRef = Extract<BoardModule["ref"], { type: "doc" }>;
+
+/** Below this similarity a block is not the same block any more. */
+const SIMILAR = 0.6;
+
+/** Share of the words two fingerprints have in common, over the larger word count. */
+function wordSimilarity(a: string, b: string): number {
+  const left = new Set(a.split(" ").filter(Boolean));
+  const right = new Set(b.split(" ").filter(Boolean));
+  if (left.size === 0 && right.size === 0) return 1;
+  let shared = 0;
+  for (const word of left) if (right.has(word)) shared++;
+  return shared / Math.max(left.size, right.size);
+}
+
+function blockSimilarity(candidate: AddressableBlock, text: string): number {
+  if (candidate.kind === "image")
+    // An image block keeps its raw src as its text: compare it as it is.
+    return candidate.text === text ? 1 : 0;
+  return wordSimilarity(candidate.text, text);
+}
+
+/**
+ * The block a card points to: the one with the same number when it still reads the same,
+ * otherwise the most similar block under the same heading (the first one on a tie).
+ */
+function findBlock(
+  blocks: AddressableBlock[],
+  anchor: string,
+  wanted: { n: number; text: string },
+): AddressableBlock | undefined {
+  const candidates = blocks.filter((block) => block.anchor === anchor);
+  const same = candidates.find(
+    (block) =>
+      block.n === wanted.n && blockSimilarity(block, wanted.text) >= SIMILAR,
+  );
+  if (same) return same;
+  let best: AddressableBlock | undefined;
+  let bestScore = 0;
+  for (const block of candidates) {
+    const score = blockSimilarity(block, wanted.text);
+    if (score >= SIMILAR && score > bestScore) {
+      best = block;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+/** Lines of the section that holds the block: the text before the first heading when there is no anchor. */
+function sectionLines(doc: Detail, anchor: string): string[] {
+  if (anchor !== "") return (section(doc, anchor)?.body ?? "").split("\n");
+  const lines = doc.raw.split("\n");
+  const first = doc.headings[0];
+  return lines.slice(0, first ? first.line - 1 : lines.length);
+}
+
+function cellsOf(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split("|")
+    .map((cell) => cell.trim())
+    .filter(Boolean);
+}
+
+/**
+ * The original text of a block. Fingerprints are lower case, so the text comes from the
+ * source line whose fingerprint holds the start of the block's fingerprint.
+ */
+function blockSummary(
+  doc: Detail,
+  anchor: string,
+  block: AddressableBlock,
+): string | undefined {
+  const key = Array.from(block.text).slice(0, 40).join("");
+  for (const raw of sectionLines(doc, anchor)) {
+    const trimmed = raw.trim();
+    const isRow = trimmed.startsWith("|");
+    const match = isRow
+      ? cellsOf(trimmed).join(" ")
+      : trimmed.replace(/^(?:[-*+]|\d+\.|>)\s*/, "");
+    if (!blockFingerprint(match.replace(/[*_`~]/g, "")).includes(key))
+      continue;
+    if (block.kind === "image")
+      return /!\[([^\]]*)\]/.exec(raw)?.[1]?.trim() || undefined;
+    const summary = isRow ? cellsOf(trimmed).join(" · ") : plainSummary(trimmed);
+    return summary || undefined;
+  }
+  return block.kind === "image" ? undefined : block.text;
+}
+
 function docContent(
   module: BoardModule,
+  ref: DocRef,
   doc: Detail | undefined,
 ): ResolvedContent {
   if (!doc)
     return {
-      title:
-        module.ref.type === "doc"
-          ? path.basename(module.ref.path, ".md")
-          : module.kind,
+      title: path.basename(ref.path, ".md"),
       missing: true,
     };
-  const anchor = module.ref.type === "doc" ? module.ref.anchor : undefined;
+  const anchor = ref.anchor ?? "";
   const selected = anchor ? section(doc, anchor) : undefined;
   if (anchor && !selected)
     return {
@@ -145,14 +241,41 @@ function docContent(
       missing: true,
     };
   const body = selected?.body || doc.raw;
-  const content: ResolvedContent = {
-    title: selected?.heading.title || doc.title,
-    subtitle: [doc.area, doc.category].filter(Boolean).join(" · "),
-    summary: anchor ? plainSummary(body) : openingSummary(body),
-    source: { path: doc.path, ...(anchor ? { anchor } : {}) },
-  };
-  const image = imageFor(doc, body);
-  if (image) content.image = image;
+  const subtitle = [doc.area, doc.category].filter(Boolean).join(" · ");
+  const block = ref.block
+    ? findBlock(doc.blocks ?? [], anchor, ref.block)
+    : undefined;
+  let content: ResolvedContent;
+  if (block) {
+    const summary = blockSummary(doc, anchor, block);
+    content = {
+      title: doc.headings.find((heading) => heading.id === anchor)?.title || doc.title,
+      subtitle,
+      ...(summary ? { summary } : {}),
+      source: {
+        path: doc.path,
+        ...(anchor ? { anchor } : {}),
+        block: { n: block.n, text: block.text },
+      },
+    };
+    if (block.part === "master" || doc.master) content.master = true;
+    if (block.kind === "image") {
+      const file = resolveRef(block.text, doc.path);
+      if (file?.kind === "file")
+        content.image = "/api/file?path=" + encodeURIComponent(file.rel);
+    }
+  } else {
+    content = {
+      title: selected?.heading.title || doc.title,
+      subtitle,
+      summary: anchor ? plainSummary(body) : openingSummary(body),
+      source: { path: doc.path, ...(anchor ? { anchor } : {}) },
+    };
+    if (ref.block) content.fallback = true;
+    if (doc.master) content.master = true;
+    const image = imageFor(doc, body);
+    if (image) content.image = image;
+  }
   if (module.kind === "enemy") {
     const stats = statsFor(body);
     if (stats) content.stats = stats;
@@ -169,18 +292,24 @@ export function createResolver(deps: {
 }): Resolver {
   return (module) => {
     if (module.ref.type === "doc")
-      return docContent(module, deps.archive.docs.get(module.ref.path));
+      return docContent(module, module.ref, deps.archive.docs.get(module.ref.path));
     if (module.ref.type === "asset") {
       const ref = module.ref;
       const asset = deps.maps().find((item) => item.path === ref.path);
       if (asset)
-        return { title: asset.title, subtitle: asset.area, image: asset.src };
+        return {
+          title: asset.title,
+          subtitle: asset.area,
+          image: asset.src,
+          ...(asset.inPublicText !== true ? { master: true } : {}),
+        };
       const image = deps.images?.().find((item) => item.path === ref.path);
       if (image)
         return {
           title: image.title,
           subtitle: [image.area, image.variant].filter(Boolean).join(" · "),
           image: "/api/file?path=" + encodeURIComponent(image.path),
+          ...(image.inPublicText !== true ? { master: true } : {}),
         };
       return { title: path.basename(ref.path), missing: true };
     }

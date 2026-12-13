@@ -1,0 +1,21 @@
+// Chiavi italiane della scheda di aggiunta manuale alla scrivania. Spread in it.ts.
+export const boardManualIt = {
+  'boardManual.addToBoard': 'Aggiungi alla scrivania',
+  'boardManual.added': 'Aggiunto alla scrivania',
+  'boardManual.already': 'Già sulla scrivania',
+  'boardManual.addBlock': 'Aggiungi questo passaggio alla scrivania',
+  'boardManual.addSection': 'Aggiungi questa sezione alla scrivania',
+  'boardManual.addImage': 'Aggiungi questa immagine alla scrivania',
+  'boardManual.addTrack': 'Aggiungi questa traccia alla scrivania',
+  'boardManual.newFrame': 'Nuovo riquadro',
+  'boardManual.newFrameTitle': 'Nuovo riquadro',
+  'boardManual.editScene': 'Modifica la scena',
+  'boardManual.sceneEmpty': 'Nessuna scena: aggiungi luogo e momento',
+  'boardManual.scenePlace': 'Luogo',
+  'boardManual.sceneMoment': 'Momento',
+  'boardManual.sceneSummary': 'Riassunto',
+  'boardManual.save': 'Salva',
+  'boardManual.cancel': 'Annulla',
+  'boardManual.masterOnly': 'Riservato al master',
+  'boardManual.sectionShown': 'Passaggio non trovato: mostro la sezione',
+} as const;

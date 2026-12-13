@@ -10,6 +10,8 @@ import { LIVE_MODELS, type LiveModelChoice } from "./providers/claude.js";
 import { sessionView } from "./view.js";
 import type { CockpitBus } from "./bus.js";
 import type { CockpitLive } from "./live.js";
+import { cardKindFor, type CardKindDeps } from "./doc-kind.js";
+import type { CockpitArchive } from "./ports.js";
 
 const sessionsRoute = "/api/cockpit/" + "sess" + "ions";
 
@@ -78,6 +80,44 @@ const errorResponse = (error: unknown) => {
   );
 };
 
+/** What the master's cards need to get the same kind and reference as the agent's. */
+export interface ManualCardDeps extends CardKindDeps {
+  archive: Pick<CockpitArchive, "docs">;
+}
+
+/**
+ * Makes a master's module.show card identical to the agent's: the kind follows the
+ * reference, and a block reference carries the stored fingerprint of its block.
+ * A reference that does not resolve is left as it is: the card shows as missing.
+ */
+export function normalizeManualAction(
+  action: CockpitAction,
+  deps: ManualCardDeps,
+): CockpitAction {
+  if (action.type !== "module.show") return action;
+  const { module } = action;
+  const ref = module.ref;
+  if (ref.type !== "doc" && ref.type !== "asset") return action;
+  const kind = cardKindFor(module.kind, ref, deps);
+  if (ref.type === "asset" || !ref.block)
+    return { ...action, module: { ...module, kind } };
+  const block = deps.archive.docs
+    .get(ref.path)
+    ?.blocks?.find(
+      (item) => item.anchor === (ref.anchor ?? "") && item.n === ref.block!.n,
+    );
+  return {
+    ...action,
+    module: {
+      ...module,
+      kind,
+      ref: block
+        ? { ...ref, block: { n: ref.block.n, text: block.text } }
+        : ref,
+    },
+  };
+}
+
 export interface CockpitApiDeps {
   store: CockpitStore;
   turns: TurnManager;
@@ -89,6 +129,10 @@ export interface CockpitApiDeps {
   provider: "claude";
   /** Default models of the live table and of combat, read when a session or a thread is created. */
   defaultModels?: () => Promise<{ live: LiveModelChoice; combat: LiveModelChoice }>;
+  /** Categories, maps and archive of the campaign: a master's cards get the agent's kind and reference. Skipped when absent. */
+  categories?: CardKindDeps["categories"];
+  maps?: CardKindDeps["maps"];
+  archive?: Pick<CockpitArchive, "docs">;
 }
 export function cockpitApi(deps: CockpitApiDeps) {
   return async (request: Request): Promise<Response | null> => {
@@ -238,6 +282,14 @@ export function cockpitApi(deps: CockpitApiDeps) {
           } catch (error) {
             if (error instanceof ActionError) throw error;
             throw new StoreError("Azioni non valide");
+          }
+          if (deps.categories && deps.maps && deps.archive) {
+            const manual: ManualCardDeps = {
+              categories: deps.categories,
+              maps: deps.maps,
+              archive: deps.archive,
+            };
+            actions = actions.map((action) => normalizeManualAction(action, manual));
           }
           // One group for the whole request: each action joins the group of the one before.
           let last: Awaited<ReturnType<CockpitLive["apply"]>> | undefined;

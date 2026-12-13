@@ -23,6 +23,8 @@ export interface ImageReference {
   alts: string[];
   /** A document that is not master-only embeds or links it. */
   shownToPlayers: boolean;
+  /** A public part of a document that is not master-only embeds this image. */
+  inPublicText: boolean;
 }
 
 /** The raster images a document embeds (image) or links (link), resolved to campaign paths. */
@@ -54,13 +56,25 @@ export function imageRefsOf(docRel: string, source: string): ImageRef[] {
 /** The references of every document, grouped by image path. */
 export function referencesOf(documents: Iterable<Detail>): Map<string, ImageReference> {
   const out = new Map<string, ImageReference>();
-  for (const doc of documents) {
+  const all = [...documents];
+  for (const doc of all) {
     for (const ref of imageRefsOf(doc.path, doc.raw)) {
-      const entry = out.get(ref.path) ?? { docs: new Map<string, string>(), alts: [], shownToPlayers: false };
+      const entry = out.get(ref.path) ?? { docs: new Map<string, string>(), alts: [], shownToPlayers: false, inPublicText: false };
       entry.docs.set(doc.path, doc.title);
       if (ref.alt !== '' && !entry.alts.includes(ref.alt)) entry.alts.push(ref.alt);
       if (!doc.master) entry.shownToPlayers = true;
       out.set(ref.path, entry);
+    }
+  }
+  // Images embedded in the public part of a public document. Only images already referenced above count.
+  for (const doc of all) {
+    if (doc.master) continue;
+    for (const block of doc.blocks ?? []) {
+      if (block.kind !== 'image' || block.part !== 'public') continue;
+      const ref = resolveRef(block.text, doc.path);
+      if (ref?.kind !== 'file') continue;
+      const entry = out.get(ref.rel);
+      if (entry) entry.inPublicText = true;
     }
   }
   return out;

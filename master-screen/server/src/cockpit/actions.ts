@@ -65,10 +65,12 @@ const colorSchema = z.enum(CARD_COLORS);
 const sideSchema = z.enum(["left", "right", "above", "below"]);
 const indexSchema = z.number().int().min(0).max(MAX_CARDS);
 
+const blockAddressSchema = z.object({ n: z.number().int().min(0).max(499), text: z.string().max(120) }).strict();
 export const sourceRefSchema = z
   .object({
     path: z.string().min(1).max(500),
     anchor: z.string().max(300).optional(),
+    block: blockAddressSchema.optional(),
   })
   .strict();
 export const moduleRefSchema = z.discriminatedUnion("type", [
@@ -77,6 +79,7 @@ export const moduleRefSchema = z.discriminatedUnion("type", [
       type: z.literal("doc"),
       path: z.string().min(1).max(500),
       anchor: z.string().max(300).optional(),
+      block: blockAddressSchema.optional(),
     })
     .strict(),
   z
@@ -366,7 +369,12 @@ const refsEqual = (a: BoardModule["ref"], b: BoardModule["ref"]) => {
   if (a.type === "asset" && b.type === "asset") return a.path === b.path;
   if (a.type === "image" && b.type === "image") return a.path === b.path;
   if (a.type === "doc" && b.type === "doc")
-    return a.path === b.path && a.anchor === b.anchor;
+    return (
+      a.path === b.path &&
+      a.anchor === b.anchor &&
+      a.block?.n === b.block?.n &&
+      a.block?.text === b.block?.text
+    );
   return false;
 };
 const need = <T>(value: T | undefined, what: string): T => {

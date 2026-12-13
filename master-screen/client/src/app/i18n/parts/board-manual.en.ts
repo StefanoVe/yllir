@@ -1,0 +1,21 @@
+// English keys of the manual add-to-board panel. Spread into en.ts.
+export const boardManualEn = {
+  'boardManual.addToBoard': 'Add to the board',
+  'boardManual.added': 'Added to the board',
+  'boardManual.already': 'Already on the board',
+  'boardManual.addBlock': 'Add this passage to the board',
+  'boardManual.addSection': 'Add this section to the board',
+  'boardManual.addImage': 'Add this image to the board',
+  'boardManual.addTrack': 'Add this track to the board',
+  'boardManual.newFrame': 'New frame',
+  'boardManual.newFrameTitle': 'New frame',
+  'boardManual.editScene': 'Edit the scene',
+  'boardManual.sceneEmpty': 'No scene: add a place and a moment',
+  'boardManual.scenePlace': 'Place',
+  'boardManual.sceneMoment': 'Moment',
+  'boardManual.sceneSummary': 'Summary',
+  'boardManual.save': 'Save',
+  'boardManual.cancel': 'Cancel',
+  'boardManual.masterOnly': 'Master only',
+  'boardManual.sectionShown': 'Passage not found: showing the section',
+} as const;

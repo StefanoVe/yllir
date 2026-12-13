@@ -118,6 +118,17 @@
   font-weight: 400;
   color: var(--color-text);
 }
+/* No scene yet: the same strip, quieter and shorter, with a muted hint instead of the values. */
+.scene.scene-empty {
+  padding-block: 2px;
+  border-style: dashed;
+  color: var(--color-text-muted);
+}
+.scene-hint {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-text-muted);
+}
 .scene-place {
   display: inline-flex;
   align-items: center;
@@ -138,6 +149,64 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.scene-edit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  margin-left: auto;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+.scene-edit:hover {
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+}
+/* Inline scene editor: three labelled fields in one wrapping row, actions at the end. */
+.scene-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 14px;
+  flex: 1;
+  min-width: 0;
+}
+.scene-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+.scene-field input,
+.scene-field textarea {
+  min-width: 0;
+  font: inherit;
+  color: var(--color-text);
+  background: transparent;
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  padding: 4px 8px;
+}
+.scene-field-wide {
+  flex: 1 1 260px;
+}
+.scene-field-wide textarea {
+  width: 100%;
+  resize: vertical;
+}
+.scene-form-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
 }
 .party,
 .plot-link {

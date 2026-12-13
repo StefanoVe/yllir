@@ -10,7 +10,7 @@ import MarkdownIt from 'markdown-it';
 import type { CockpitArchive, Detail, Heading, Hit } from '../cockpit/ports.js';
 import type { Ctx } from '../context.js';
 import { getSearchIndex, invalidateDocsIndex, searchIndex, suggestFor, type SearchIndex } from '../docs/index-cache.js';
-import { partsForView, renderParts } from '../docs/markdown.js';
+import { addressableBlocks, partsForView, renderParts } from '../docs/markdown.js';
 import {
   listCampaignDocuments,
   loadDocModules,
@@ -79,7 +79,8 @@ function buildDetail(
   const body = mods.frontmatter.parseFrontmatter(text).body;
   const marker = mods.publicText.MASTER_MARKER;
   const master = !config.isPublic(rel);
-  const rendered = renderParts(partsForView(body, master, 'master', marker), { docRel: rel, canLink: () => true });
+  const parts = partsForView(body, master, 'master', marker);
+  const rendered = renderParts(parts, { docRel: rel, canLink: () => true });
   const lines = headingLines(body, rendered.headings);
   const headings: Heading[] = rendered.headings.map((heading, index) => ({
     id: heading.id,
@@ -100,6 +101,7 @@ function buildDetail(
     html: rendered.blocks.map((block) => block.html).join('\n'),
     headings,
     hasMaster: text.includes(marker),
+    blocks: addressableBlocks(parts),
     ...(card !== undefined ? { card } : {}),
     ...(printed !== undefined ? { printed } : {}),
   };

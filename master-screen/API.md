@@ -137,6 +137,8 @@ All under `/api`, JSON, UTF-8. Errors: `{ "error": "<plain-language message>" }`
 | POST `/presence/bye` | same body, JSON or `text/plain` (for `navigator.sendBeacon`) | 204 always, unknown id included. Sent on `pagehide` |
 | POST `/shutdown` | | `{ ok: true }`, then the process exits |
 
+Rendered document HTML (`DocBlock.html`): each addressable block carries `data-block-anchor` (the heading id, empty before the first heading) and `data-block` (its position `n`). The addressable blocks are a `p` not inside a list item or quote, each `li`, each body row of a table, each `blockquote`, and an image-only paragraph as an image block; images inside text are blocks too.
+
 ## Conversations
 
 - The master can have many conversations. Each one is its own agent session, so it has its own fresh context; the `resume` id of its session is stored per conversation (`resumeId` in `chats/<id>.json`). At most 500 messages are kept per conversation.
@@ -217,6 +219,13 @@ The combat of a session view (`state.combat`, `Combat`) carries `actors`: the id
 
 Error messages are plain language, in the campaign language, with no stack trace or file path.
 
+### Board cards from documents
+
+- A `doc` reference may carry `block: { n, text }`. `n` (0 to 499) is the block's position among the addressable blocks directly under `anchor` (from 0); `text` is its normalized fingerprint (at most 120 characters; for an image, its path). When the block is found under `anchor` with that `n`, the server replaces `text` with the document's text, so a client may send it empty. When it is not found, the reference is stored as sent and the card falls back (see below).
+- `module.show` with a `doc` or `asset` ref sent through the actions endpoint has its `kind` replaced by the server (the same helper `board_place` uses). Doc: the kind of the document's campaign category. Asset: `battlemap` when the image's category is Battlemap, otherwise `map`.
+- Card content (`ResolvedContent`): `summary` is the block's current text. `master: true` when the block, section or document is master-only, and for an asset or image card that no public text embeds (`inPublicText`, set by the image index in `cockpit-host/refs.ts` when the public part of a non-master-only document embeds it). `fallback: true` when the block is not found under its existing heading: the card shows the heading's section. `missing: true` when the document is gone or its `anchor` heading is gone: the card shows only the title.
+- Arrange on a frame first orders its cards by position (top to bottom, then left to right), then re-flows them into the grid.
+
 ### SSE
 
 `GET /api/cockpit/sessions/:id/events` is one stream per open session. The first frame is `snapshot` (the whole session view). Then `state` (new revision, board and scene view, and the undo group when the change was one), `message`, `delta` (streamed text of the assistant), `turn` and `deleted`. Each frame has an `id`; the server keeps the last 500 events per session and replays the missing ones from `Last-Event-ID`. A heartbeat goes out every 15 s. `state` frames are published in order, after the framework state of the session is read.
@@ -239,11 +248,11 @@ Reading the campaign:
 - `list_maps`: the map assets of the campaign, filtered by a name or an area.
 - `find_images`: images by subject, split into the player version and the master version, plus object cards.
 - `search_music`: up to eight tracks; searching never plays anything.
-- `get_board`: the board with ids and sources, for a check after many changes in one turn. Frames and cards carry their `color`; each frame lists `cardIds` in slot order and `free` (where its next card would land); the top level lists `overlaps`.
+- `get_board`: the board with ids and sources, for a check after many changes in one turn. Frames and cards carry their `color`; each frame lists `cardIds` in slot order and `free` (where its next card would land); the top level lists `overlaps`. A block card is shown as `path#anchor ¶n "first 60 characters"`, so it can be moved, framed, linked or removed by its id.
 
 Board and scene:
 - `board_stage`: lays out the whole session on the board, one frame per scene; `replace` clears the board first (pinned cards stay).
-- `board_place`: puts on the board NPCs, enemies, maps, battle maps, objects, music, plot sections and notes; an existing source is updated and moved if its frame changes. Placement is automatic by default. `frame` picks the frame, `index` the slot inside it (0 = first, the others shift), `near` + `side` (`left`, `right`, `above`, `below`) the neighbour, `x`/`y` (with optional `w`/`h`) the exact spot. `newFrame` (`title`, optional `color`) creates a frame and puts the card in it; inside the same call the new frame is referred to as `@f1`, `@f2`… in `frame` or `near` of the following items, and `@1`, `@2`… still points at an earlier card. `@fN` is valid only inside one `board_place` call. The result gives `id`, `title` and `frameId` when a frame was created.
+- `board_place`: puts on the board NPCs, enemies, maps, battle maps, objects, music, plot sections and notes; an existing source is updated and moved if its frame changes. Placement is automatic by default. A document item may carry `quote` (at most 200 characters) with `anchor`: the server uses the first block under that heading whose text contains the quote (normalized), and fails with the list of the heading's blocks when none does. `frame` picks the frame, `index` the slot inside it (0 = first, the others shift), `near` + `side` (`left`, `right`, `above`, `below`) the neighbour, `x`/`y` (with optional `w`/`h`) the exact spot. `newFrame` (`title`, optional `color`) creates a frame and puts the card in it; inside the same call the new frame is referred to as `@f1`, `@f2`… in `frame` or `near` of the following items, and `@1`, `@2`… still points at an earlier card. `@fN` is valid only inside one `board_place` call. The result gives `id`, `title` and `frameId` when a frame was created.
 - `board_move`: moves cards already on the board into a frame (`frame`), or out of every frame (`frame: null`). Give one of `index` (slot in the frame, with `frame`), `near` + optional `side`, or `x`/`y`, one per call.
 - `board_position`: sets exact `x`, `y`, `w`, `h` of cards or frames (`items`, 1–30). Moving a frame moves its cards too.
 - `board_reorder`: `frame` and `ids` in the wanted order, for the cards of that frame only. The listed cards take the first slots in that order; the others follow in their current order. The frame fits its cards again. Use it when only the order changes.
@@ -252,7 +261,7 @@ Board and scene:
 - `board_pin`: protects a card or frame from automatic clean-up, or makes it removable.
 - `board_frame`: creates a frame that groups cards, and can link frames in sequence (`after` and `before`). On creation it takes `near` + `side`, or `x`/`y`/`w`/`h`, and `cards`. With `id` it renames or recolours the frame; `color: null` clears its colour. Position fields are rejected on an existing frame: use `board_position`.
 - `board_link`: draws arrows between cards or frames, one or many in one call.
-- `board_arrange`: reorders the whole board (without `frame`) only when the master explicitly asks, or a single frame (with `frame`). The board is never reordered at the end of a turn: the desk is re-flowed only by `board_stage` or an explicit `board_arrange`.
+- `board_arrange`: reorders the whole board (without `frame`) only when the master explicitly asks, or a single frame (with `frame`). On a frame, the cards are first ordered by position (top to bottom, then left to right) before the re-flow. The board is never reordered at the end of a turn: the desk is re-flowed only by `board_stage` or an explicit `board_arrange`.
 - `scene_set`: updates the place, the time, the plot section and the group of characters.
 - `open_source`: opens a source in the reader, only on an explicit request.
 

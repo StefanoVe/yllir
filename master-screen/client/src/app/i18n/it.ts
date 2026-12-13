@@ -1,6 +1,7 @@
 import type { TranslationKey } from '../i18n';
 import { liveAgentIt } from './parts/live-agent.it';
 import { liveBoardIt } from './parts/live-board.it';
+import { boardManualIt } from './parts/board-manual.it';
 import { combatIt } from './parts/combat.it';
 import { chatRichIt } from './parts/chat-rich.it';
 import { chatStepsIt } from './parts/chat-steps.it';
@@ -19,6 +20,7 @@ import { windowIt } from './parts/window.it';
 export const it: Record<TranslationKey, string> = {
   ...liveAgentIt,
   ...liveBoardIt,
+  ...boardManualIt,
   ...combatIt,
   ...chatRichIt,
   ...chatStepsIt,

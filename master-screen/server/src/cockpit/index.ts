@@ -179,6 +179,9 @@ export function createCockpit(options: CreateCockpitOptions) {
     live,
     provider: providerId,
     defaultModels: options.defaultModels,
+    categories: ports.categories,
+    maps,
+    archive: ports.archive,
   });
   // Republishes every session's state (a change from the terminal, or a card that arrived).
   const republishAll = () => {

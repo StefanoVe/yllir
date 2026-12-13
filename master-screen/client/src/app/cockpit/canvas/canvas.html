@@ -22,6 +22,7 @@
     [class.animating]="animating()"
     [style.transform]="worldTransform()"
     [style.--k]="textScale()"
+    [style.--inv-zoom]="invZoom()"
     [style.--zoom]="zoom()"
   >
     <div class="frames-layer">
@@ -148,6 +149,8 @@
         [class.highlighted]="board().highlightId === card.id"
         [class.linking]="pointer.connectFrom() === card.id"
         [class.pulse]="latestIds().has(card.id)"
+        [class.has-actions]="actionsShown(card)"
+        [style.--title-lines]="iconTitleLines(card)"
         [style.left.px]="card.x"
         [style.top.px]="card.y"
         [style.width.px]="card.w"
@@ -173,7 +176,11 @@
             draggable="false"
           />
           }
-          <div class="paper-body" [class.over-image]="isImageCard(card)">
+          <div
+            class="paper-body"
+            [class.over-image]="isImageCard(card)"
+            [class.reserve-actions]="actionsShown(card) && !iconActionsTop(card)"
+          >
           @if (card.kind !== "note") {
           <header class="card-head">
             <ui-icon
@@ -182,7 +189,10 @@
               [size]="16"
               [attr.title]="kindLabel(card)"
             />
-            <span class="card-title" [title]="card.content.title"
+            <span
+              class="card-title"
+              [class.no-title]="iconTitleLines(card) === 0"
+              [title]="card.content.title"
               >{{ card.content.title }}</span
             >
             @if (card.pinned) {
@@ -194,18 +204,19 @@
               [size]="14"
               [attr.title]="i18n.t('liveAgent.canvas.sourceMissing')"
             />
-            } @if (musicOn() && card.kind === "music") {
-            <button
-              type="button"
-              class="play"
-              [msTooltip]="i18n.t('liveAgent.canvas.play')"
-              [attr.aria-label]="i18n.t('liveAgent.canvas.play')"
-              (click)="playCard(card, $event)"
-            >
-              <ui-icon name="play" [size]="12" />
-            </button>
+            } @if (card.content.master) {
+            <ui-icon
+              class="master"
+              name="hide"
+              role="img"
+              [size]="14"
+              [attr.title]="i18n.t('boardManual.masterOnly')"
+              [attr.aria-label]="i18n.t('boardManual.masterOnly')"
+            />
             }
           </header>
+          } @if (card.content.fallback) {
+          <p class="fallback-note">{{ i18n.t('boardManual.sectionShown') }}</p>
           } @if (card.kind === "note") { @if (isEditingNote(card)) {
           <textarea
             #editor
@@ -217,9 +228,9 @@
           ></textarea>
           } @else {
           <div class="note-text">{{ card.content.summary || card.content.title }}</div>
-          } } @else if (!isImageCard(card) && detail() !== "icon") {
+          } } @else if (!isImageCard(card)) {
           <div class="card-body">
-            @if (card.content.image) {
+            @if (card.content.image && contentLevel().thumb) {
             <img
               class="thumb"
               [src]="card.content.image"
@@ -227,11 +238,11 @@
               loading="lazy"
               draggable="false"
             />
-            } @if (card.content.subtitle) {
+            } @if (card.content.subtitle && contentLevel().subtitle) {
             <p class="subtitle">{{ capitalizeParts(card.content.subtitle) }}</p>
-            } @if (card.content.summary) {
+            } @if (card.content.summary && contentLevel().summary) {
             <p class="summary" [style.--lines]="cardSummaryLines(card)">{{ card.content.summary }}</p>
-            } @if (detail() === "full" && card.content.stats?.length) {
+            } @if (contentLevel().stats && card.content.stats?.length) {
             <ul class="stats">
               @for (stat of card.content.stats; track $index) {
               <li>{{ stat.label }}<b>{{ stat.value }}</b></li>
@@ -239,23 +250,40 @@
             </ul>
             }
           </div>
-          } @if (card.kind !== "note" && canFight(card)) {
-          <footer class="card-foot">
-            <button
-              type="button"
-              class="fight"
-              [msTooltip]="i18n.t('combat.fight')"
-              [attr.aria-label]="i18n.t('combat.fight')"
-              (click)="fight(card, $event)"
-              (dblclick)="$event.stopPropagation()"
-            >
-              <ui-icon name="swords" [size]="20" />
-            </button>
-          </footer>
           }
           </div>
           </div>
         </div>
+        @if (actionsShown(card)) {
+        <div
+          class="card-actions"
+          [class.at-top]="iconActionsTop(card)"
+          [style.top.px]="iconActionsTop(card) ? iconActionsTopPx(card) : null"
+        >
+          @if (musicOn() && card.kind === "music") {
+          <button
+            type="button"
+            class="action play"
+            [msTooltip]="i18n.t('liveAgent.canvas.play')"
+            [attr.aria-label]="i18n.t('liveAgent.canvas.play')"
+            (click)="playCard(card, $event)"
+          >
+            <ui-icon name="play" [size]="16" />
+          </button>
+          } @if (canFight(card)) {
+          <button
+            type="button"
+            class="action fight"
+            [msTooltip]="i18n.t('combat.fight')"
+            [attr.aria-label]="i18n.t('combat.fight')"
+            (click)="fight(card, $event)"
+            (dblclick)="$event.stopPropagation()"
+          >
+            <ui-icon name="swords" [size]="16" />
+          </button>
+          }
+        </div>
+        }
         @if (board().highlightId === card.id) {
         <span class="in-view-tag">{{ i18n.t('liveAgent.canvas.inView') }}</span>
         }
@@ -378,6 +406,16 @@
     <ui-icon name="branch" [size]="16" />
   </button>
   }
+  @if (hasSelectedCards()) {
+  <button
+    type="button"
+    [msTooltip]="i18n.t('boardManual.newFrame')"
+    [attr.aria-label]="i18n.t('boardManual.newFrame')"
+    (click)="addFrame()"
+  >
+    <ui-icon name="frame" [size]="16" />
+  </button>
+  }
   <button
     type="button"
     [msTooltip]="i18n.t('liveAgent.canvas.delete')"
@@ -449,6 +487,15 @@
   >
     <ui-icon name="message" [size]="16" />
   </button>
+  <button
+    type="button"
+    [msTooltip]="i18n.t('boardManual.newFrame')"
+    [attr.aria-label]="i18n.t('boardManual.newFrame')"
+    (click)="addFrame()"
+  >
+    <ui-icon name="frame" [size]="16" />
+  </button>
+  <span class="sep" aria-hidden="true"></span>
   <button
     type="button"
     [msTooltip]="i18n.t('liveAgent.canvas.arrange')"

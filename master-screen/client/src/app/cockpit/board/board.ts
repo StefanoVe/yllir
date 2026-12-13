@@ -17,7 +17,6 @@ import type {
   CockpitAction,
   CockpitSessionView,
   LayoutItem,
-  ModuleKind,
   SourceRef,
 } from "@shared/cockpit-types";
 import type { DocSummary } from "@shared/types";
@@ -32,16 +31,6 @@ import { I18n, type TranslationKey } from "../../i18n";
 import { TooltipDirective } from "../../core/tooltip.directive";
 
 type Panel = "ledger" | null;
-
-const DOC_KINDS: Record<string, ModuleKind> = {
-  NPCs: "npc",
-  Players: "pc",
-  Enemies: "enemy",
-  Items: "item",
-  World: "location",
-  Lore: "lore",
-  Plot: "plot",
-};
 
 function normalizeText(text: string) {
   return text
@@ -144,7 +133,10 @@ export class Board {
   }
   openFullscreen(module: BoardModuleView) {
     if (module.content.image)
-      this.viewer.openImage(module.content.image, null, { fullscreen: true });
+      this.viewer.openImage(module.content.image, null, {
+        fullscreen: true,
+        master: module.content.master === true,
+      });
   }
   /**
    * Plays a track of the music library, or stops it when it is the one playing.
@@ -197,6 +189,44 @@ export class Board {
   closeAddDoc() {
     this.addAt.set(null);
   }
+
+  /** Inline scene editor next to the scene strip; closed, nothing is sent. */
+  editing = signal(false);
+  sceneDraft = signal({ location: "", moment: "", summary: "" });
+  private sceneInput = viewChild<ElementRef<HTMLInputElement>>("sceneInput");
+  openSceneEdit() {
+    const p = this.session()?.state.position;
+    this.sceneDraft.set({
+      location: p?.location || "",
+      moment: p?.moment || "",
+      summary: p?.summary || "",
+    });
+    this.editing.set(true);
+    setTimeout(() => this.sceneInput()?.nativeElement.focus(), 0);
+  }
+  closeSceneEdit() {
+    this.editing.set(false);
+  }
+  setDraft(
+    field: "location" | "moment" | "summary",
+    event: Event,
+  ) {
+    const value = (event.target as HTMLInputElement | HTMLTextAreaElement).value;
+    this.sceneDraft.update((d) => ({ ...d, [field]: value }));
+  }
+  /** One position.set action with the three values, then the editor closes. */
+  async saveScene() {
+    const d = this.sceneDraft();
+    await this.apply({
+      type: "position.set",
+      patch: {
+        location: d.location.trim(),
+        moment: d.moment.trim(),
+        summary: d.summary.trim(),
+      },
+    });
+    this.closeSceneEdit();
+  }
   onAddKey(event: KeyboardEvent) {
     const results = this.addResults();
     if (event.key === "Escape") {
@@ -223,16 +253,14 @@ export class Board {
     await this.apply({
       type: "module.show",
       module: {
-        kind: this.docKind(doc.path),
+        // The server replaces the kind with the right one for the sheet.
+        kind: "plot",
         ref: { type: "doc", path: doc.path },
         reason: this.i18n.t("liveAgent.reasonAddedByMaster"),
         x: at.x,
         y: at.y,
       },
     });
-  }
-  docKind(path: string): ModuleKind {
-    return DOC_KINDS[path.split("/")[0] || ""] || "plot";
   }
   sourceLabel(source: SourceRef) {
     const file = source.path.split("/").pop()?.replace(/\.md$/, "") || "";

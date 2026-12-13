@@ -39,6 +39,46 @@ export function detailLevel(zoom: number): Detail {
   return zoom < 0.55 ? "compact" : "full";
 }
 
+/** Card action buttons: 28 px on screen at every zoom, 8 px between and around them. */
+export const ACTION_SIZE_PX = 28;
+export const ACTION_PAD_PX = 8;
+
+/**
+ * Whether the action layer of a card is shown: the card must hold `count` buttons
+ * with their padding on screen, so the layer never overhangs the card.
+ */
+export function actionsVisible(
+  card: { w: number; h: number },
+  zoom: number,
+  count: number,
+): boolean {
+  if (count <= 0) return false;
+  return (
+    card.w * zoom >= count * ACTION_SIZE_PX + (count + 1) * ACTION_PAD_PX &&
+    card.h * zoom >= ACTION_SIZE_PX + 2 * ACTION_PAD_PX
+  );
+}
+
+/** What a card shows at each detail level. */
+export interface ContentLevel {
+  subtitle: boolean;
+  summary: boolean;
+  /** Line limit of the summary, null for no limit (the card size decides). */
+  summaryLines: number | null;
+  stats: boolean;
+  thumb: boolean;
+}
+
+export function contentFor(level: Detail): ContentLevel {
+  if (level === "icon") {
+    return { subtitle: false, summary: false, summaryLines: null, stats: false, thumb: true };
+  }
+  if (level === "compact") {
+    return { subtitle: true, summary: true, summaryLines: 3, stats: false, thumb: true };
+  }
+  return { subtitle: true, summary: true, summaryLines: null, stats: true, thumb: true };
+}
+
 /**
  * Multiplier for card text, in canvas units. Zoomed-out text grows so it stays
  * readable on screen; it never drops below the base size when zoomed in.
@@ -212,7 +252,8 @@ export interface CardText {
   hasThumb: boolean;
   hasSubtitle: boolean;
   hasStats: boolean;
-  hasFooter: boolean;
+  /** Board px the card actions take at the bottom (0 when the layer is hidden). */
+  actionsPx: number;
 }
 
 /** Card paddings and gaps, as in the stylesheet. */
@@ -230,7 +271,6 @@ const SUBTITLE_LINE = 1.25;
 const SUMMARY_PX = 13;
 const SUMMARY_LINE = 1.45;
 const STATS_PX = 11;
-const FOOTER_BUTTON_PX = 32;
 /** Slack for sub-pixel rounding, so a line is never half shown. */
 const CARD_SAFETY_PX = 2;
 
@@ -252,7 +292,7 @@ export function summaryLines(card: CardText): number {
     CARD_PAD * 2 +
     Math.max(KIND_CHIP_PX * k, titleLines(card) * TITLE_PX * k * TITLE_LINE);
   let used = head + CARD_PAD + CARD_BORDER + CARD_SAFETY_PX;
-  if (card.hasFooter) used += FOOTER_BUTTON_PX + CARD_PAD;
+  used += card.actionsPx;
   if (card.hasThumb) used += CARD_GAP;
   if (card.hasSubtitle) used += CARD_GAP + SUBTITLE_PX * k * SUBTITLE_LINE;
   if (card.hasStats) used += CARD_GAP + STATS_PX * k * 1.5 + 6;

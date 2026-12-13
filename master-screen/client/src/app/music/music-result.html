@@ -25,6 +25,12 @@
     </span>
     <!-- The whole card is the button: it covers the card, the sheet link sits above it. -->
     <button type="button" class="hit-area" [attr.aria-label]="buttonLabel()" (click)="activate.emit(track())"></button>
+    @if (boardAdd.canAdd()) {
+      <button type="button" class="add-board" [attr.aria-label]="label('boardManual.addTrack')"
+            [msTooltip]="label('boardManual.addTrack')" msTooltipPosition="top" (click)="addToBoard($event)">
+        <lucide-angular [strokeWidth]="1.5" [img]="icons.Plus" [size]="16" aria-hidden="true" />
+      </button>
+    }
   </div>
 } @else {
   <div class="row" [class.current]="current()" [class.selected]="selected()"
@@ -64,6 +70,12 @@
 
     @if (track().mood) {
       <span class="mood">{{ track().mood }}</span>
+    }
+    @if (boardAdd.canAdd()) {
+      <button type="button" class="add-board" [attr.aria-label]="label('boardManual.addTrack')"
+              [msTooltip]="label('boardManual.addTrack')" msTooltipPosition="top" (click)="addToBoard($event)">
+          <lucide-angular [strokeWidth]="1.5" [img]="icons.Plus" [size]="16" aria-hidden="true" />
+        </button>
     }
   </div>
 }

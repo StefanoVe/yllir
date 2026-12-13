@@ -18,17 +18,23 @@ import type {
   CockpitAction,
   CockpitStateView,
   Frame,
+  FrameInput,
   LayoutItem,
   Rect,
 } from "@shared/cockpit-types";
 import { Icon } from "../support/icon";
+import { BoardViewService } from "../board-view.service";
 import { MODULE_KINDS } from "../board/module-kinds";
 import { CombatOverlayService } from "../combat/combat-overlay.service";
 import { I18n } from "../../i18n";
 import {
+  ACTION_PAD_PX,
+  ACTION_SIZE_PX,
+  actionsVisible,
   borderPoint,
   center,
   clampZoom,
+  contentFor,
   detailLevel,
   fitRectWithin,
   fitView,
@@ -56,6 +62,8 @@ import type { CanvasPort, Scene } from "./interactions";
 
 type Board = CockpitStateView["board"];
 type Viewport = { zoom: number; x: number; y: number };
+/** Where a new frame sits; its title is added when the action is built. */
+type FrameGeometry = Omit<FrameInput, "title">;
 /** The note or frame title being edited in place. */
 type Editing = { kind: "note" | "frame"; id: string };
 /** Floating action bar above the selection, in screen space. */
@@ -75,6 +83,9 @@ const KEY_PAN = 60;
 const SAVE_DELAY_MS = 300;
 const ANIMATION_MS = 300;
 const FOCUS_RATIO = 0.9;
+/** Canvas units around the selected cards when a new frame wraps them; the title sits above. */
+const FRAME_MARGIN = 32;
+const FRAME_TITLE_ROOM = 32;
 /** Margin around the cards the agent just touched, in canvas units. */
 const FOLLOW_MARGIN = 80;
 /** Lowest zoom when following one card, or a group of cards. */
@@ -87,6 +98,14 @@ const DROP_OFFSET_PX = 24;
 const BAR_GAP_PX = 44;
 /** Gap between the header icons and the body, as in the card stylesheet. */
 const CARD_GAP = 6;
+/** Icon-level card text, as in the card stylesheet (world px at zoom 1). */
+const KIND_ICON_PX = 24;
+const HEAD_ICON_PX = 14;
+const PAPER_PAD_PX = 8;
+const PAPER_PAD_CQH = 0.025;
+const TITLE_ICON_PX = 19;
+const TITLE_ICON_MAX_PX = 34;
+const TITLE_ICON_LINE = 1.15;
 const BAR_MARGIN_PX = 8;
 const HIT_WIDTH_PX = 14;
 const COLORS: CardColor[] = ["red", "amber", "green", "blue", "violet"];
@@ -154,6 +173,13 @@ export class CockpitCanvas {
   selection = signal<Set<string>>(new Set());
   selectedLink = signal<string | null>(null);
   editing = signal<Editing | null>(null);
+  /**
+   * A new frame asked for: the frame ids already on the board, and the selected
+   * cards that join the frame once it appears (its title then opens for editing).
+   */
+  private pendingFrame = signal<{ known: Set<string>; cardIds: string[] } | null>(null);
+  /** The new frame whose default title is open for editing: its text is selected on open. */
+  private selectTitleOf = signal<string | null>(null);
   colorOpen = signal(false);
   fileOver = signal(false);
   /** Viewport: canvas = (screen - pan) / zoom. */
@@ -169,6 +195,7 @@ export class CockpitCanvas {
   readonly colors = COLORS;
   readonly i18n = inject(I18n);
   private readonly combat = inject(CombatOverlayService);
+  private readonly boardView = inject(BoardViewService);
   /** Card colours are named in the campaign language. */
   protected colorLabel(color: CardColor): string {
     return this.i18n.t(`liveAgent.color.${color}` as "liveAgent.color.red");
@@ -224,6 +251,10 @@ export class CockpitCanvas {
   protected readonly tornPoints = tornEdgePoints;
   protected readonly tiltCss = tiltCss;
   readonly textScale = computed(() => textScale(this.zoom()));
+  /** Screen-size counter of the world zoom: buttons stay 28 px on screen. */
+  readonly invZoom = computed(() => 1 / this.zoom());
+  /** What the card body shows at the current detail level. */
+  readonly contentLevel = computed(() => contentFor(this.detail()));
   readonly arrowSize = computed(() => 12 / this.zoom());
   readonly strokeWidth = computed(() => 2 / this.zoom());
   readonly hitWidth = computed(() => HIT_WIDTH_PX / this.zoom());
@@ -389,8 +420,48 @@ export class CockpitCanvas {
     });
 
     effect(() => this.restoreOrFit());
+    // Publish the visible centre on every pan, zoom or resize, for hand-added cards.
+    effect(() => {
+      this.zoom();
+      this.panX();
+      this.panY();
+      this.viewSize();
+      untracked(() => this.boardView.setCenter(this.viewportCenterCanvas()));
+    });
+    // A card asked to be focused while the board was away: take it once and centre it.
+    effect(() => {
+      const id = this.boardView.pendingFocus();
+      if (!id) return;
+      untracked(() => {
+        this.boardView.takePendingFocus();
+        if (this.rects().has(id)) this.whenMeasured(() => this.centerOn(id));
+      });
+    });
     effect(() => this.followHighlight());
     effect(() => this.followLatest());
+    effect(() => {
+      const pending = this.pendingFrame();
+      if (!pending) return;
+      const title = this.i18n.t("boardManual.newFrameTitle");
+      const created = this.frames().find(
+        (frame) => !pending.known.has(frame.id) && frame.title === title,
+      );
+      if (!created) return;
+      untracked(() => {
+        this.pendingFrame.set(null);
+        if (pending.cardIds.length) {
+          this.action.emit(
+            pending.cardIds.map((id): CockpitAction => ({
+              type: "module.update",
+              id,
+              patch: { frameId: created.id },
+            })),
+          );
+        }
+        this.selectTitleOf.set(created.id);
+        this.startFrameEdit(created);
+      });
+    });
     effect(() => this.persist());
     effect(() => {
       const board = this.board();
@@ -401,6 +472,13 @@ export class CockpitCanvas {
       if (!el) return;
       untracked(() => {
         el.focus();
+        const edit = this.editing();
+        if (edit?.kind === "frame" && edit.id === this.selectTitleOf()) {
+          // A new frame's default title: typing replaces it.
+          this.selectTitleOf.set(null);
+          el.select();
+          return;
+        }
         el.setSelectionRange(el.value.length, el.value.length);
       });
     });
@@ -475,6 +553,47 @@ export class CockpitCanvas {
 
   protected addNote(): void {
     this.emitNoteAt(this.viewportCenterCanvas());
+  }
+
+  /** Whether at least one card (not only frames) is selected. */
+  protected hasSelectedCards(): boolean {
+    return this.cards().some((card) => this.selection().has(card.id));
+  }
+
+  /**
+   * New frame: around the selected cards when there are any, else an empty
+   * frame at the view centre. The title is opened for editing once it arrives.
+   */
+  protected addFrame(): void {
+    const selected = this.cards().filter((card) => this.selection().has(card.id));
+    const boxes = selected.flatMap((card) => this.rects().get(card.id) ?? []);
+    const frame: FrameGeometry = boxes.length
+      ? this.frameAround(unionBounds(boxes))
+      : this.frameAtCentre();
+    this.pendingFrame.set({
+      known: new Set(this.frames().map((item) => item.id)),
+      cardIds: selected.map((card) => card.id),
+    });
+    this.action.emit([
+      {
+        type: "frame.add",
+        frame: { ...frame, title: this.i18n.t("boardManual.newFrameTitle") },
+      },
+    ]);
+  }
+
+  private frameAround(box: Rect): FrameGeometry {
+    return {
+      x: Math.round(box.x - FRAME_MARGIN),
+      y: Math.round(box.y - FRAME_MARGIN - FRAME_TITLE_ROOM),
+      w: Math.round(box.w + FRAME_MARGIN * 2),
+      h: Math.round(box.h + FRAME_MARGIN * 2 + FRAME_TITLE_ROOM),
+    };
+  }
+
+  private frameAtCentre(): FrameGeometry {
+    const point = this.viewportCenterCanvas();
+    return { x: Math.round(point.x), y: Math.round(point.y) };
   }
 
   protected arrange(): void {
@@ -552,6 +671,19 @@ export class CockpitCanvas {
     );
   }
 
+  /** Number of actions a card has: play on music cards (when music is on), fight on fighting cards. */
+  protected actionCount(card: BoardModuleView): number {
+    return (
+      (this.musicOn() && card.kind === "music" ? 1 : 0) +
+      (this.canFight(card) ? 1 : 0)
+    );
+  }
+
+  /** Whether the card's action layer is shown at the current zoom. */
+  protected actionsShown(card: BoardModuleView): boolean {
+    return actionsVisible(card, this.zoom(), this.actionCount(card));
+  }
+
   /**
    * Whole lines of the card summary that fit: the line clamp uses this count, so
    * the last visible line is never cut in half. Compact cards stay at three lines.
@@ -569,12 +701,51 @@ export class CockpitCanvas {
         (this.musicOn() && card.kind === "music" ? 24 + CARD_GAP : 0),
       hasThumb: !!card.content.image,
       hasSubtitle: !!card.content.subtitle,
-      hasStats:
-        this.detail() === "full" && !!card.content.stats?.length,
-      hasFooter: this.canFight(card),
+      hasStats: this.contentLevel().stats && !!card.content.stats?.length,
+      actionsPx: this.actionsShown(card)
+        ? (ACTION_SIZE_PX + ACTION_PAD_PX) / this.zoom()
+        : 0,
     };
     const lines = summaryLines(text);
-    return this.detail() === "compact" ? Math.min(3, lines) : lines;
+    const limit = this.contentLevel().summaryLines;
+    return limit === null ? lines : Math.min(limit, lines);
+  }
+
+  /** Icon level: the action layer sits in the icon row, top-right. Image cards keep the bottom layer. */
+  protected iconActionsTop(card: BoardModuleView): boolean {
+    return this.detail() === "icon" && !this.isImageCard(card);
+  }
+
+  /** Top of the icon-row action layer, in card units: the top padding of the card body. */
+  protected iconActionsTopPx(card: BoardModuleView): number {
+    return PAPER_PAD_PX + PAPER_PAD_CQH * card.h;
+  }
+
+  /**
+   * Whole title lines (0 to 2) that fit on an icon-level card: the title sits under the kind
+   * icon and the head icons, and above the bottom reserve of the action layer. 0 hides the
+   * title, so no line is ever cut in half. Other levels keep their own clamp: returns 2.
+   */
+  protected iconTitleLines(card: BoardModuleView): number {
+    if (this.detail() !== "icon") return 2;
+    const k = this.textScale();
+    const zoom = this.zoom();
+    const headIcons =
+      (card.pinned ? 1 : 0) + (card.content.missing ? 1 : 0) + (card.content.master ? 1 : 0);
+    // With the action layer in the icon row, that row is as tall as the layer (no bottom reserve).
+    const topRow = this.actionsShown(card) && this.iconActionsTop(card);
+    const kindRow = topRow
+      ? Math.max(KIND_ICON_PX * k, ACTION_SIZE_PX / zoom)
+      : KIND_ICON_PX * k;
+    const head = kindRow + headIcons * (HEAD_ICON_PX * k + CARD_GAP) + CARD_GAP;
+    const padding = 2 * (PAPER_PAD_PX + PAPER_PAD_CQH * card.h);
+    const reserve =
+      this.actionsShown(card) && !this.iconActionsTop(card)
+        ? (ACTION_SIZE_PX + ACTION_PAD_PX) / zoom
+        : 0;
+    const lineHeight = Math.min(TITLE_ICON_MAX_PX, TITLE_ICON_PX * k) * TITLE_ICON_LINE;
+    const free = card.h - padding - head - reserve;
+    return Math.max(0, Math.min(2, Math.floor(free / lineHeight)));
   }
 
   protected fight(card: BoardModuleView, event: Event): void {

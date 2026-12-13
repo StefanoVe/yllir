@@ -118,7 +118,7 @@
         </p>
         }
         <article [class.item-document]="d.path.startsWith('Items/')">
-          <ms-doc-body [blocks]="d.blocks" />
+          <ms-doc-body [blocks]="d.blocks" [boardIcons]="true" (add)="onBoardAdd($event)" />
         </article>
         @if (backlinks().length > 0) {
         <section class="backlinks">

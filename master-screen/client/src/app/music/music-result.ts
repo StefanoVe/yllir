@@ -1,12 +1,13 @@
 import { Component, computed, inject, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ExternalLink, LucideAngularModule, Pause, Play } from 'lucide-angular';
+import { ExternalLink, LucideAngularModule, Pause, Play, Plus } from 'lucide-angular';
 import type { MusicTrack } from '@shared/types';
 import { docUrl } from '../core/doc-nav.service';
 import { I18n, type TranslationKey } from '../i18n';
 import { snippetParts } from './music-highlight';
 import { MusicArt } from './music-art';
 import { TooltipDirective } from '../core/tooltip.directive';
+import { MusicBoardAdd } from './board-add';
 
 /**
  * One track row, shared by the library list, the dock's Tracks popover and the suggestion strip.
@@ -22,6 +23,7 @@ import { TooltipDirective } from '../core/tooltip.directive';
 })
 export class MusicResult {
   private readonly i18n = inject(I18n);
+  readonly boardAdd = inject(MusicBoardAdd);
 
   readonly track = input.required<MusicTrack>();
   /** This track is the one in the player. */
@@ -46,7 +48,7 @@ export class MusicResult {
   /** The sheet link was followed. */
   readonly openSheet = output<void>();
 
-  readonly icons = { ExternalLink, Pause, Play };
+  readonly icons = { ExternalLink, Pause, Play, Plus };
   readonly parts = computed(() => snippetParts(this.track().snippet ?? '', this.track().matches ?? []));
   readonly isExternal = computed(() => this.track().provider === 'external');
   readonly showPause = computed(() => this.current() && this.busy());
@@ -55,6 +57,12 @@ export class MusicResult {
     const title = this.track().title;
     if (this.isExternal()) return this.i18n.t('music.open');
     return this.i18n.t(this.showPause() ? 'music.pauseTrack' : 'music.playTrack', { title });
+  }
+
+  /** Puts the track on the board. The click stops here, so the row's play button does not start it. */
+  addToBoard(event: Event): void {
+    event.stopPropagation();
+    void this.boardAdd.add(this.track());
   }
 
   label(key: TranslationKey): string {

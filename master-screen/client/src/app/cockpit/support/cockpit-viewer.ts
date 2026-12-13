@@ -26,8 +26,9 @@ export class CockpitViewer {
     // Ask once per image; an answer for an image that is no longer open is ignored.
     effect(() => {
       const src = this.viewer.image();
+      const master = this.viewer.imageMaster();
       this.projectable.set(false);
-      if (!src) return;
+      if (!src || master) return;
       void this.projector.check(src).then((ok) => {
         if (untracked(() => this.viewer.image()) === src) this.projectable.set(ok);
       });

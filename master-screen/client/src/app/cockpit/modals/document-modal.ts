@@ -19,12 +19,23 @@ import { Icon } from "../support/icon";
 import { DocumentsService } from "../support/documents.service";
 import { ViewerService } from "../support/viewer.service";
 import { OverlayService } from "../support/overlay.service";
-import { DocBody } from "../../reader/doc-body";
+import { type BoardAddEvent, DocBody } from "../../reader/doc-body";
 import { TooltipDirective } from "../../core/tooltip.directive";
 import type { DocResponse } from "@shared/types";
-import type { SourceRef } from "@shared/cockpit-types";
+import type { ModuleRef, SourceRef } from "@shared/cockpit-types";
 import { docUrl, parseDocHref } from "../../core/doc-nav.service";
 import { I18n } from "../../i18n";
+import { CockpitService } from "../cockpit.service";
+import { BoardViewService } from "../board-view.service";
+import { ToastService } from "../../core/toast.service";
+
+/** Same board card: same type and path, same anchor, same block number (the block text is not compared). */
+function sameRef(a: ModuleRef, b: ModuleRef): boolean {
+  if (a.type === "doc" && b.type === "doc")
+    return a.path === b.path && a.anchor === b.anchor && a.block?.n === b.block?.n;
+  if (a.type === "asset" && b.type === "asset") return a.path === b.path;
+  return false;
+}
 
 /** The first folder of a document path, humanized ("Magic-Swords" -> "Magic swords"); "" when there is none. */
 function categoryOf(path: string): string {
@@ -61,6 +72,9 @@ export class DocumentModal implements OnInit {
   private viewer = inject(ViewerService);
   private overlay = inject(OverlayService);
   private router = inject(Router);
+  private cockpit = inject(CockpitService);
+  private boardView = inject(BoardViewService);
+  private toast = inject(ToastService);
   private body = viewChild<ElementRef<HTMLElement>>("body");
   private closeButton = viewChild<ElementRef<HTMLButtonElement>>("closeButton");
   private returnFocus = document.activeElement as HTMLElement | null;
@@ -225,6 +239,58 @@ export class DocumentModal implements OnInit {
     if (!target) return false;
     this.load(target, false);
     return true;
+  }
+
+  /**
+   * A board button in the text: an image adds its asset, a passage or section adds the document
+   * at that place. Adds at the centre of the board view; a card already there is focused instead.
+   */
+  async onBoardAdd(event: BoardAddEvent) {
+    let ref: ModuleRef;
+    let kind: "map" | "plot";
+    if (event.image !== undefined) {
+      let path: string | null = null;
+      try {
+        path = new URL(event.image, location.origin).searchParams.get("path");
+      } catch {
+        return;
+      }
+      if (!path) return;
+      ref = { type: "asset", path };
+      kind = "map";
+    } else {
+      ref = {
+        type: "doc",
+        path: (this.history().at(-1) ?? this.source()).path,
+        ...(event.anchor ? { anchor: event.anchor } : {}),
+        ...(event.block ? { block: { n: event.block.n, text: "" } } : {}),
+      };
+      kind = "plot";
+    }
+    const session = this.cockpit.session();
+    if (!session) return;
+    const existing = session.state.board.modules.find((card) => sameRef(card.ref, ref));
+    if (existing) {
+      this.boardView.focusLater(existing.id);
+      this.toast.show(this.i18n.t("boardManual.already"));
+      return;
+    }
+    const center = this.boardView.center();
+    try {
+      await this.cockpit.action({
+        type: "module.show",
+        module: {
+          kind,
+          ref,
+          reason: this.i18n.t("liveAgent.reasonAddedByMaster"),
+          x: center.x,
+          y: center.y,
+        },
+      });
+    } catch {
+      return;
+    }
+    this.toast.show(this.i18n.t("boardManual.added"));
   }
 
   openInReader() {

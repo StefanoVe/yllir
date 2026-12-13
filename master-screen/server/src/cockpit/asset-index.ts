@@ -1,6 +1,7 @@
 // Index of the maps and images of the campaign. A refresh runs when the archive version
-// changes; when it changes the set of paths, `onChange` lets the owner republish the board,
-// because a card resolved while the index was still empty shows as missing.
+// changes; when it changes the set of paths or their public-text flags (inPublicText),
+// `onChange` lets the owner republish the board: a card resolved while the index was still
+// empty shows as missing, and a card keeps a stale master flag otherwise.
 import type { Detail, ImageAsset, MapAsset } from "./ports.js";
 
 export function createAssetIndex(deps: {
@@ -9,7 +10,7 @@ export function createAssetIndex(deps: {
   docs: () => Iterable<Detail>;
   listMaps: (docs: Iterable<Detail>) => Promise<MapAsset[]>;
   listImages: (docs: Iterable<Detail>, maps: MapAsset[]) => Promise<ImageAsset[]>;
-  /** Called after a refresh that changed the set of map or image paths. */
+  /** Called after a refresh that changed the set of map or image paths or their inPublicText flags. */
   onChange: () => void;
 }): { maps: () => MapAsset[]; images: () => ImageAsset[]; ready: () => Promise<void> } {
   let version = "";
@@ -56,9 +57,18 @@ export function createAssetIndex(deps: {
   };
 }
 
-/** Sorted paths of the maps, a separator, then sorted paths of the images. */
-function keyOf(maps: { path: string }[], images: { path: string }[]): string {
-  const paths = (items: { path: string }[]) =>
-    items.map((item) => item.path).sort().join("\n");
-  return paths(maps) + "|" + paths(images);
+/**
+ * Sorted entries of the maps, a separator, then sorted entries of the images. Each entry is
+ * the path plus its inPublicText flag ("+" or "-"), so a flag change alone changes the key.
+ */
+function keyOf(
+  maps: { path: string; inPublicText?: boolean }[],
+  images: { path: string; inPublicText?: boolean }[],
+): string {
+  const entries = (items: { path: string; inPublicText?: boolean }[]) =>
+    items
+      .map((item) => item.path + (item.inPublicText ? "+" : "-"))
+      .sort()
+      .join("\n");
+  return entries(maps) + "|" + entries(images);
 }

@@ -7,6 +7,7 @@ import {
   Music,
   Pause,
   Play,
+  Plus,
   Repeat,
   RotateCw,
   SkipBack,
@@ -27,6 +28,7 @@ import { groupTracks, type TrackGroup } from './music-groups';
 import { formatClock } from './music-highlight';
 import { MusicPlayerService, type MusicUiState } from './music-player.service';
 import { MusicResult } from './music-result';
+import { MusicBoardAdd } from './board-add';
 import { MusicArt } from './music-art';
 import { MusicSlider } from './music-slider';
 
@@ -45,6 +47,7 @@ import { MusicSlider } from './music-slider';
 })
 export class MusicDock {
   readonly player = inject(MusicPlayerService);
+  readonly boardAdd = inject(MusicBoardAdd);
   readonly api = inject(MusicApiService);
   private readonly i18n = inject(I18n);
   private readonly status = inject(StatusService);
@@ -59,6 +62,7 @@ export class MusicDock {
     Music,
     Pause,
     Play,
+    Plus,
     Repeat,
     RotateCw,
     Square,
@@ -110,6 +114,12 @@ export class MusicDock {
   /** The track the bar shows: its title, or a plain note when the app has not seen the track. */
   titleOf(track: MusicTrack): string {
     return track.title || this.i18n.t('music.unknownTrack');
+  }
+
+  /** Puts the playing track on the board, when there is one and the board can take it. */
+  addCurrentToBoard(): void {
+    const track = this.player.current();
+    if (track) void this.boardAdd.add(track);
   }
 
   /** Label of a tray card's play button. */

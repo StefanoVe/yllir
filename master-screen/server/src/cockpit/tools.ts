@@ -28,6 +28,8 @@ import type { CockpitBus } from "./bus.js";
 import { stateView, type Resolver } from "./view.js";
 import type { TrackCache } from "./resolvers.js";
 import { combatantInputSchema } from "./actions.js";
+import { cardKindFor } from "./doc-kind.js";
+import { blockFingerprint } from "../docs/markdown.js";
 import { freeSlot, overlaps, placeCard } from "./layout.js";
 import { cardInputSchema, type CardInput } from "./card-schema.js";
 import { sessionOutline, type OutlineRef } from "./outline.js";
@@ -150,6 +152,8 @@ const fieldDescriptions: Record<string, string> = {
   duration: "Id della durata, dalla riga DURATIONS del digest, facoltativo.",
   rounds: "Numero di round, solo con durata rounds.",
   remove: "Se true, toglie la condizione invece di aggiungerla.",
+  quote:
+    "Testo breve (fino a 200 caratteri) di un paragrafo, voce di elenco, riga di tabella o citazione sotto anchor: la carta mostra solo quel blocco.",
   compact:
     "Se true, panoramica breve: solo id, tipo, titolo e provenienza delle carte, riquadri con le loro carte e sovrapposizioni.",
 };
@@ -462,6 +466,7 @@ const placeItemSchema = z
     kind: kindSchema,
     path: z.string().max(500).optional(),
     anchor: z.string().max(300).optional(),
+    quote: z.string().max(200).optional(),
     trackId: z.string().max(200).optional(),
     text: z.string().max(4000).optional(),
     frame: z.string().min(1).max(200).optional(),
@@ -509,9 +514,15 @@ const isNotFound = (value: unknown) => errorText(value).includes("non trovato");
 const MOVE_HINT =
   " Per spostare o raggruppare carte già sulla plancia usa board_move (o board_frame con cards) con i loro id.";
 /** Short, readable reference of where a card comes from. */
+/** Position and opening of a block, as the master and the agent see it: ¶2 «first 60 characters». */
+function blockLabel(block: { n: number; text: string }): string {
+  return `¶${block.n} «${Array.from(block.text).slice(0, 60).join("")}»`;
+}
 function sourceOf(ref: ModuleRef): string {
-  if (ref.type === "doc")
-    return ref.anchor ? `${ref.path}#${ref.anchor}` : ref.path;
+  if (ref.type === "doc") {
+    const place = ref.anchor ? `${ref.path}#${ref.anchor}` : ref.path;
+    return ref.block ? `${place} ${blockLabel(ref.block)}` : place;
+  }
   if (ref.type === "track") return ref.trackId;
   if (ref.type === "asset" || ref.type === "image") return ref.path;
   return "nota";
@@ -546,7 +557,7 @@ const withoutEmptyArrays = (_key: string, value: unknown) =>
   Array.isArray(value) && value.length === 0 ? undefined : value;
 
 /** Builds the reference of a card from a document, keeping the anchor only when present. */
-function docRef(source: SourceRef): ModuleRef {
+function docRef(source: SourceRef): Extract<ModuleRef, { type: "doc" }> {
   return {
     type: "doc",
     path: source.path,
@@ -572,6 +583,41 @@ function setFieldsOf(item: PlaceItem, fields: (keyof PlaceItem)[]): string {
     .join(", ");
 }
 
+/**
+ * The block of a document under a heading that a quote points to: the first one whose text
+ * holds the quote, or that the quote holds when the quote is the longer one.
+ */
+function blockOfQuote(
+  deps: CockpitToolsDeps,
+  path: string,
+  anchor: string,
+  quote: string,
+): { n: number; text: string } {
+  const blocks = (deps.archive.docs.get(path)?.blocks ?? []).filter(
+    (block) => block.anchor === anchor,
+  );
+  const wanted = blockFingerprint(quote);
+  const match =
+    wanted === ""
+      ? undefined
+      : blocks.find(
+          (block) =>
+            block.text !== "" &&
+            (block.text.includes(wanted) ||
+              (wanted.length > block.text.length && wanted.includes(block.text))),
+        );
+  if (!match) {
+    const listed = blocks
+      .slice(0, 20)
+      .map((block) => blockLabel(block))
+      .join(", ");
+    throw new PlaceFormatError(
+      `Nessun blocco di ${anchor ? `${path}#${anchor}` : path} contiene «${quote}».${listed ? ` Blocchi disponibili: ${listed}.` : " La sezione non ha blocchi."}`,
+    );
+  }
+  return { n: match.n, text: match.text };
+}
+
 /** Resolves a card for a placement item, validating its reference against its kind. */
 function refOf(
   deps: CockpitToolsDeps,
@@ -595,10 +641,14 @@ function refOf(
       path,
       ...(item.anchor ? { anchor: item.anchor } : {}),
     });
-    return docRef(source);
+    if (item.quote === undefined) return docRef(source);
+    return {
+      ...docRef(source),
+      block: blockOfQuote(deps, path, item.anchor ?? "", item.quote),
+    };
   }
   if (kind === "map" || kind === "battlemap") {
-    const extra = setFieldsOf(item, ["anchor", "trackId", "text"]);
+    const extra = setFieldsOf(item, ["anchor", "quote", "trackId", "text"]);
     if (extra)
       throw new PlaceFormatError(
         `Il tipo ${kind} vuole solo path (il percorso restituito da find_images): togli ${extra}.`,
@@ -620,7 +670,7 @@ function refOf(
     throw new PlaceFormatError(unavailableImage(item.path, images));
   }
   if (kind === "music") {
-    const extra = setFieldsOf(item, ["path", "anchor", "text"]);
+    const extra = setFieldsOf(item, ["path", "anchor", "quote", "text"]);
     if (extra)
       throw new PlaceFormatError(
         `Una carta musica vuole solo trackId (l'ID restituito da search_music): togli ${extra}.`,
@@ -633,7 +683,7 @@ function refOf(
       ...(title ? { title } : {}),
     };
   }
-  const extra = setFieldsOf(item, ["path", "anchor", "trackId"]);
+  const extra = setFieldsOf(item, ["path", "anchor", "quote", "trackId"]);
   if (extra)
     throw new PlaceFormatError(`Una nota vuole solo text: togli ${extra}.`);
   if (typeof item.text !== "string")
@@ -672,10 +722,12 @@ function unavailableImage(value: string, images: ImageAsset[]) {
 function moduleInputOf(deps: CockpitToolsDeps, item: PlaceItem): ModuleInput {
   // The board stores archive images as asset cards of kind map: the reducer
   // pairs the image kind with session uploads only.
-  const kind = (item.kind === "image" ? "map" : item.kind) as ModuleKind;
+  const requested = (item.kind === "image" ? "map" : item.kind) as ModuleKind;
+  const ref = refOf(deps, requested, item);
   return {
-    kind,
-    ref: refOf(deps, kind, item),
+    // The same kind the master's own cards get: the kind follows the reference.
+    kind: cardKindFor(requested, ref, deps),
+    ref,
     reason: item.reason,
     ...(item.frame ? { frameId: item.frame } : {}),
     ...(item.near ? { near: item.near } : {}),

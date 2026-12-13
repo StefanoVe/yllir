@@ -3,6 +3,7 @@
 // images, music and plot modules: only the members the cockpit actually uses.
 import type { ActionCard, BattleView, CombatRules } from "../../../shared/src/types.js";
 import type { CardInput } from "./card-schema.js";
+import type { AddressableBlock } from "../docs/markdown.js";
 
 export interface Heading {
   id: string;
@@ -28,6 +29,8 @@ export interface Detail extends Doc {
   headings: Heading[];
   /** The sheet contains a master-only block at the end. */
   hasMaster?: boolean;
+  /** Addressable blocks of the document (numbered by the docs module), for card references. */
+  blocks?: AddressableBlock[];
 }
 
 export interface Hit extends Doc {
@@ -47,6 +50,8 @@ export interface MapAsset {
   area: string;
   category: "Mappa" | "Battlemap";
   format: string;
+  /** A public part of a document that is not master-only embeds this image. */
+  inPublicText?: boolean;
 }
 
 /** An image of the campaign, indexed for the cockpit. */
@@ -66,6 +71,8 @@ export interface ImageAsset {
   docs: { path: string; title: string }[];
   /** Alt texts used when embedding the image (max 4). */
   alt: string[];
+  /** A public part of a document that is not master-only embeds this image. */
+  inPublicText?: boolean;
 }
 
 export interface MusicTrack {
