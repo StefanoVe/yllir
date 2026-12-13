@@ -199,7 +199,7 @@
           (mouseenter)="addIndex.set(i)"
           (click)="chooseDoc(doc)"
         >
-          <ui-icon name="file" [size]="15" />
+          <ui-icon [name]="docIcon(doc)" [size]="15" />
           <span class="add-title">{{doc.title}}</span>
           <small>{{doc.path}}</small>
         </button>

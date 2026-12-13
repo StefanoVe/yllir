@@ -9,6 +9,8 @@ import type { Ctx } from '../context.js';
 import { runEngine } from '../engine.js';
 import { wrap } from '../http.js';
 import { CHECK_FAILED_MESSAGE, getChecks, runChecks } from '../docs/checks.js';
+import { docCardKind } from '../cockpit/doc-kind.js';
+import { CampaignCategories, loadCategoryEntries } from '../cockpit-host/categories.js';
 import { getSearchIndex, searchIndex, suggestFor } from '../docs/index-cache.js';
 import {
   categoryOf,
@@ -141,6 +143,8 @@ export function registerDocsRoutes(app: Router, ctx: Ctx): void {
       const mods = await loadDocModules(ctx);
       const config = await readCampaignConfig(ctx, mods);
       const docs: DocSummary[] = [];
+      const categories = new CampaignCategories();
+      categories.load(await loadCategoryEntries(ctx));
       for (const doc of await listCampaignDocuments(ctx.campaignRoot)) {
         let text: string;
         try {
@@ -157,6 +161,7 @@ export function registerDocsRoutes(app: Router, ctx: Ctx): void {
           category: categoryOf(doc.rel, config.structure),
           masterOnly,
           hasMasterBlock: text.includes(mods.publicText.MASTER_MARKER),
+          kind: docCardKind(categories.kindOf(doc.rel)),
         });
       }
       const body: DocsResponse = { docs };

@@ -39,7 +39,6 @@ const ARRANGE_COLUMNS = 6;
 const NEAR_STEPS = 200;
 /** Isolated frames wrap at this width when the connected graph is narrower. */
 const ROW_WIDTH = 2400;
-const FRAME_FLOW = { nodesep: 24, ranksep: 64 };
 const BOARD_FLOW = { nodesep: 48, ranksep: 120 };
 
 type Size = { w: number; h: number };
@@ -539,7 +538,8 @@ function layoutFrame(board: Board, frame: Frame): FrameLayout {
       slots: new Map(),
     };
   }
-  const content = layoutFrameContent(cards, innerLinks(board, cards));
+  // Links never decide slots inside a frame: the cards keep the order the master placed them in.
+  const content = gridSlots(cards, 0, FRAME_COLUMNS);
   const size = extentOf(cards, content);
   const slots: Slots = new Map(
     [...content].map(([id, p]): [string, Pos] => [
@@ -557,26 +557,6 @@ function layoutFrame(board: Board, frame: Frame): FrameLayout {
     },
     slots,
   };
-}
-
-/** Links whose both endpoints are cards of the frame; self-loops are skipped. */
-function innerLinks(board: Board, cards: BoardModule[]): Edge[] {
-  const ids = new Set(cards.map((c) => c.id));
-  return board.links
-    .filter((l) => l.from !== l.to && ids.has(l.from) && ids.has(l.to))
-    .map((l): Edge => [l.from, l.to]);
-}
-
-/** Grid when nothing is linked; otherwise linked cards by dagre, unlinked cards in a grid below. */
-function layoutFrameContent(cards: BoardModule[], edges: Edge[]): Slots {
-  if (edges.length === 0) return gridSlots(cards, 0, FRAME_COLUMNS);
-  const linkedIds = new Set(edges.flat());
-  const linked = cards.filter((c) => linkedIds.has(c.id));
-  const loose = cards.filter((c) => !linkedIds.has(c.id));
-  const slots = runDagre(linked, edges, FRAME_FLOW);
-  const top = extentOf(linked, slots).h + GAP;
-  for (const [id, p] of gridSlots(loose, top, FRAME_COLUMNS)) slots.set(id, p);
-  return slots;
 }
 
 // ─────────────────────────── board level ───────────────────────────

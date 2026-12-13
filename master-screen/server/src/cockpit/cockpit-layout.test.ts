@@ -375,7 +375,7 @@ describe("arrange", () => {
     expectNoOverlaps(out.modules.map(rectOf));
   });
 
-  test("linked cards inside a frame flow left to right and the unlinked card sits below them", () => {
+  test("linked cards inside a frame take grid slots in reading order, links do not move them", () => {
     const b = board(
       [
         card("c1", 0, 0, 260, 180, "f"),
@@ -390,10 +390,13 @@ describe("arrange", () => {
     const f = out.frames[0];
     const find = (id: string) => out.modules.find((m) => m.id === id)!;
     const [c1, c2, c3, c4] = ["c1", "c2", "c3", "c4"].map(find);
+    // Three columns: c1, c2, c3 on the first row, c4 starts the second row.
     expect(c1.x).toBeLessThan(c2.x);
     expect(c2.x).toBeLessThan(c3.x);
-    const linkedBottom = Math.max(c1.y + c1.h, c2.y + c2.h, c3.y + c3.h);
-    expect(c4.y).toBeGreaterThanOrEqual(linkedBottom);
+    expect(c1.y).toBe(c2.y);
+    expect(c2.y).toBe(c3.y);
+    expect(c4.x).toBe(c1.x);
+    expect(c4.y).toBeGreaterThan(c1.y + c1.h);
     const cards = [c1, c2, c3, c4];
     for (const c of cards) {
       expect(c.x).toBeGreaterThanOrEqual(f.x + FRAME_PAD);
@@ -485,8 +488,8 @@ describe("arrangeFrame", () => {
     );
     const out = arrangeFrame(b, "F");
     const f = out.frames[0]!;
-    // Two linked cards side by side: 260 + 64 (dagre ranksep inside a frame) + 260, plus padding on both sides.
-    expect(f.w).toBe(260 * 2 + 64 + FRAME_PAD * 2);
+    // Two cards side by side in the frame grid: 260 + GAP + 260, plus padding on both sides.
+    expect(f.w).toBe(260 * 2 + GAP + FRAME_PAD * 2);
     expect(f.h).toBe(Math.max(180 + FRAME_HEADER + FRAME_PAD, MIN_FRAME.h));
     expect(Number.isInteger(f.w)).toBe(true);
     expect(Number.isInteger(f.h)).toBe(true);
@@ -549,6 +552,20 @@ describe("arrange reads a frame's cards by their current position", () => {
   test("a full arrange puts the hand-dragged top-left card first", () => {
     const out = arrange(draggedBoard());
     expect(ids(out)).toEqual(["c", "a", "b"]);
+  });
+
+  test("links inside a frame do not change the dragged order (A->B->C, C dragged to top-left)", () => {
+    const b = board(
+      [
+        card("a", 308, FRAME_HEADER, 260, 180, "F"),
+        card("b", 592, FRAME_HEADER, 260, 180, "F"),
+        card("c", FRAME_PAD, FRAME_HEADER + 10, 260, 180, "F"),
+      ],
+      [frame("F", 0, 0, 900, 400)],
+      [link("l1", "a", "b"), link("l2", "b", "c")],
+    );
+    expect(ids(arrangeFrame(b, "F"))).toEqual(["c", "a", "b"]);
+    expect(ids(arrange(b))).toEqual(["c", "a", "b"]);
   });
 
   test("cards whose y differs by at most 24px are one row, ordered by x", () => {

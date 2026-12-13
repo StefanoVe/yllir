@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Board, BoardModuleView, CockpitAction, Frame, FrameInput } from "@shared/cockpit-types";
 import { I18n } from "../../i18n";
 import { CockpitCanvas } from "./canvas";
+import { intersects } from "./geometry";
 
 function card(id: string, x: number, y: number): BoardModuleView {
   return {
@@ -186,9 +187,37 @@ describe("CockpitCanvas new frame", () => {
     expect(added[0].title).toBe(i18n.t("boardManual.newFrameTitle"));
     expect(typeof added[0].x).toBe("number");
     expect(typeof added[0].y).toBe("number");
-    expect(added[0]).not.toHaveProperty("w");
-    expect(added[0]).not.toHaveProperty("h");
+    expect(added[0].w).toBe(320);
+    expect(added[0].h).toBe(200);
     expect(added[0]).not.toHaveProperty("near");
+  });
+
+  it("toolbar with nothing selected: the empty frame does not cover a card at the view centre", () => {
+    const viewCentre = () =>
+      (component as unknown as { viewportCenterCanvas(): { x: number; y: number } })
+        .viewportCenterCanvas();
+    const c = viewCentre();
+    fixture.componentRef.setInput(
+      "board",
+      board([card("centre", c.x - 120, c.y - 80)]),
+    );
+    fixture.detectChanges();
+    TestBed.flushEffects();
+    fixture.detectChanges();
+    expect(viewCentre()).toEqual(c);
+
+    newFrameButton("nav.toolbar").click();
+
+    const added = frameAdds();
+    expect(added).toHaveLength(1);
+    const frameRect = {
+      x: added[0].x as number,
+      y: added[0].y as number,
+      w: added[0].w as number,
+      h: added[0].h as number,
+    };
+    const cardRect = { x: c.x - 120, y: c.y - 80, w: 240, h: 160 };
+    expect(intersects(frameRect, cardRect)).toBe(false);
   });
 
   it("starts title editing on the new frame once it appears on the board", () => {

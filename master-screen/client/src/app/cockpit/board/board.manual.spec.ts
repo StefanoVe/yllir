@@ -1,10 +1,13 @@
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { signal } from '@angular/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardModuleView, CockpitSessionView } from '@shared/cockpit-types';
 import type { DocSummary } from '@shared/types';
 import { CockpitService } from '../cockpit.service';
 import { I18n } from '../../i18n';
+import { Icon } from '../support/icon';
+import { DocumentsService } from '../support/documents.service';
 import { ViewerService } from '../support/viewer.service';
 import { Board } from './board';
 
@@ -108,6 +111,21 @@ describe('Board manual actions', () => {
       expect(sent.module.ref).toEqual({ type: 'doc', path: 'Personaggi/Mira.md' });
       expect(sent.module.x).toBe(10);
       expect(sent.module.y).toBe(20);
+    });
+
+    it('shows the kind icon of each result, and the file icon when the kind is missing', () => {
+      TestBed.inject(DocumentsService).docs.set([
+        { title: 'Ember Worm', path: 'Creature/Ember Worm.md', kind: 'enemy' } as DocSummary,
+        { title: 'Old note', path: 'Notes/Old note.md' } as DocSummary,
+      ]);
+      const fixture = render();
+      const board = fixture.componentInstance;
+      board.startAddDoc({ x: 0, y: 0 });
+      fixture.detectChanges();
+      const icons = fixture.debugElement
+        .queryAll(By.css('.add-results ui-icon'))
+        .map((el) => el.componentInstance as Icon);
+      expect(icons.map((icon) => icon.name)).toEqual(['enemy', 'file']);
     });
   });
 

@@ -89,6 +89,11 @@ export class Board {
       .slice(0, 8);
   });
 
+  /** The icon of a sheet in the add list: its card kind's icon, as on the canvas; the file icon when the kind is unknown. */
+  docIcon(doc: DocSummary): string {
+    return MODULE_KINDS[doc.kind as keyof typeof MODULE_KINDS]?.icon ?? "file";
+  }
+
   togglePanel(panel: Exclude<Panel, null>) {
     this.panel.set(this.panel() === panel ? null : panel);
   }

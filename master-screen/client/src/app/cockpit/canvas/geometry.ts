@@ -223,6 +223,48 @@ export function intersects(a: Rect, b: Rect): boolean {
   );
 }
 
+/** Rings and directions searched around the centre by nearestFreeSpot. */
+const FREE_SPOT_RINGS = 60;
+const FREE_SPOT_DIRECTIONS = 16;
+
+/**
+ * Top-left of a rect of `size` that overlaps no obstacle (kept `gap` apart), as
+ * close as possible to having its centre at `center`. Candidates lie on rings of
+ * growing radius (step `gap`) around the centre, 16 directions each; the first free
+ * candidate wins. When no candidate is free, the centred position is returned.
+ */
+export function nearestFreeSpot(
+  center: Point,
+  size: { w: number; h: number },
+  obstacles: { x: number; y: number; w: number; h: number }[],
+  gap = 24,
+): Point {
+  const { w, h } = size;
+  const centred = {
+    x: Math.round(center.x - w / 2),
+    y: Math.round(center.y - h / 2),
+  };
+  const free = (x: number, y: number): boolean =>
+    obstacles.every(
+      (o) =>
+        x >= o.x + o.w + gap ||
+        x + w + gap <= o.x ||
+        y >= o.y + o.h + gap ||
+        y + h + gap <= o.y,
+    );
+  if (free(centred.x, centred.y)) return centred;
+  for (let ring = 1; ring <= FREE_SPOT_RINGS; ring++) {
+    const radius = ring * gap;
+    for (let k = 0; k < FREE_SPOT_DIRECTIONS; k++) {
+      const angle = (2 * Math.PI * k) / FREE_SPOT_DIRECTIONS;
+      const x = Math.round(center.x + radius * Math.cos(angle) - w / 2);
+      const y = Math.round(center.y + radius * Math.sin(angle) - h / 2);
+      if (free(x, y)) return { x, y };
+    }
+  }
+  return centred;
+}
+
 /** Rect spanned by two corner points, whatever their order. */
 export function rectBetween(a: Point, b: Point): Rect {
   return {

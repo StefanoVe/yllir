@@ -261,7 +261,7 @@ Board and scene:
 - `board_pin`: protects a card or frame from automatic clean-up, or makes it removable.
 - `board_frame`: creates a frame that groups cards, and can link frames in sequence (`after` and `before`). On creation it takes `near` + `side`, or `x`/`y`/`w`/`h`, and `cards`. With `id` it renames or recolours the frame; `color: null` clears its colour. Position fields are rejected on an existing frame: use `board_position`.
 - `board_link`: draws arrows between cards or frames, one or many in one call.
-- `board_arrange`: reorders the whole board (without `frame`) only when the master explicitly asks, or a single frame (with `frame`). On a frame, the cards are first ordered by position (top to bottom, then left to right) before the re-flow. The board is never reordered at the end of a turn: the desk is re-flowed only by `board_stage` or an explicit `board_arrange`.
+- `board_arrange`: reorders the whole board (without `frame`) only when the master explicitly asks, or a single frame (with `frame`). On a frame, the cards are first ordered by position (top to bottom, then left to right) before the re-flow; links inside a frame do not change that order. The board is never reordered at the end of a turn: the desk is re-flowed only by `board_stage` or an explicit `board_arrange`.
 - `scene_set`: updates the place, the time, the plot section and the group of characters.
 - `open_source`: opens a source in the reader, only on an explicit request.
 

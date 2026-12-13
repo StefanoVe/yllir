@@ -24,6 +24,7 @@ export interface DocSummary {
   category: string;      // structure folder it belongs to, "" when none
   masterOnly: boolean;   // whole document is master-only (seed, master-only categories, .campaign never listed)
   hasMasterBlock: boolean; // contains the reserved block
+  kind?: string;         // card kind of the document on the board, from its campaign category
 }
 export interface DocsResponse { docs: DocSummary[] }
 

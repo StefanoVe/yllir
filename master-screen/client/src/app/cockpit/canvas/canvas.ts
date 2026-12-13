@@ -40,6 +40,7 @@ import {
   fitView,
   isRectVisible,
   linkSegment,
+  nearestFreeSpot,
   padRect,
   percentBox,
   summaryLines,
@@ -86,6 +87,8 @@ const FOCUS_RATIO = 0.9;
 /** Canvas units around the selected cards when a new frame wraps them; the title sits above. */
 const FRAME_MARGIN = 32;
 const FRAME_TITLE_ROOM = 32;
+/** Default size of an empty new frame: the assistant's minimum frame (320 x 200). */
+const NEW_FRAME_SIZE = { w: 320, h: 200 };
 /** Margin around the cards the agent just touched, in canvas units. */
 const FOLLOW_MARGIN = 80;
 /** Lowest zoom when following one card, or a group of cards. */
@@ -457,6 +460,8 @@ export class CockpitCanvas {
               patch: { frameId: created.id },
             })),
           );
+        } else {
+          this.focusIfHidden(created);
         }
         this.selectTitleOf.set(created.id);
         this.startFrameEdit(created);
@@ -591,9 +596,23 @@ export class CockpitCanvas {
     };
   }
 
+  /** Empty frame at the view centre, moved to the nearest spot that covers no card or frame. */
   private frameAtCentre(): FrameGeometry {
-    const point = this.viewportCenterCanvas();
-    return { x: Math.round(point.x), y: Math.round(point.y) };
+    const spot = nearestFreeSpot(
+      this.viewportCenterCanvas(),
+      NEW_FRAME_SIZE,
+      [...this.rects().values()],
+    );
+    return { ...spot, ...NEW_FRAME_SIZE };
+  }
+
+  /** Centres a new frame that the view does not show entirely. */
+  private focusIfHidden(frame: Frame): void {
+    const size = this.measure();
+    const view = { zoom: this.zoom(), x: this.panX(), y: this.panY() };
+    if (size.width && !isRectVisible(frame, view, size)) {
+      this.whenMeasured(() => this.centerOn(frame.id));
+    }
   }
 
   protected arrange(): void {

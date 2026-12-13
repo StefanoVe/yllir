@@ -4,6 +4,7 @@ import {
   ACTION_SIZE_PX,
   actionsVisible,
   contentFor,
+  nearestFreeSpot,
 } from "./geometry";
 
 describe("actionsVisible", () => {
@@ -64,6 +65,38 @@ describe("contentFor", () => {
       summaryLines: null,
       stats: true,
       thumb: true,
+    });
+  });
+});
+
+describe("nearestFreeSpot", () => {
+  it("returns the centred spot when nothing is in the way", () => {
+    expect(nearestFreeSpot({ x: 500, y: 300 }, { w: 320, h: 200 }, [])).toEqual({
+      x: 340,
+      y: 200,
+    });
+  });
+
+  it("moves a spot covered by a card to the nearest free one, clear of the card", () => {
+    // Card centred on the origin: 240x160. A 320x200 rect centred on the origin
+    // overlaps it. Nearest free spot with a 24 px gap: straight above or below the
+    // card, its top edge 24 px below the card's bottom (y = 80 + 24 = 104 at least).
+    const card = { x: -120, y: -80, w: 240, h: 160 };
+    const spot = nearestFreeSpot({ x: 0, y: 0 }, { w: 320, h: 200 }, [card]);
+    expect(spot).toEqual({ x: -160, y: 116 });
+    const overlapsCard =
+      spot.x < card.x + card.w + 24 &&
+      card.x < spot.x + 320 + 24 &&
+      spot.y < card.y + card.h + 24 &&
+      card.y < spot.y + 200 + 24;
+    expect(overlapsCard).toBe(false);
+  });
+
+  it("returns the centred spot when every ring is blocked", () => {
+    const huge = { x: -100000, y: -100000, w: 200000, h: 200000 };
+    expect(nearestFreeSpot({ x: 0, y: 0 }, { w: 320, h: 200 }, [huge])).toEqual({
+      x: -160,
+      y: -100,
     });
   });
 });
