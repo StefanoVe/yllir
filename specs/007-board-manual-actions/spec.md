@@ -20,6 +20,10 @@
 - Q: After adding a passage, does the document window stay open? → A: yes; a short "added to the board" message confirms each click, so several passages can be added in a row.
 - Q: Where do the remaining board controls (such as "new frame") take their cards from? → A: from the cards already selected on the board, like pin, link and delete today; with nothing selected they do the empty version (for example an empty frame in the middle of the view). No picker. (Answers issue open question 2.)
 - Q: Do fight actions stay in the combat panel or also go on the board? → A: starting a fight stays where it is (the card's "fight" button and the combat panel), not in the toolbar. But adding a creature to the fight from its card on the board, by hand, is wanted. (Answers issue open question 3.)
+- Q: Does this story stay separate from #54 (master screen parity with terminal operations)? → A: #54 is not needed and the author is closing it. This story stands alone. (Answers issue open question 4.)
+- Q: On a touch screen (no hover), how does the "add to board" icon appear? → A: always visible, very faint, next to every block.
+- Q: What happens with images and maps inside a document? → A: they get the icon too, and it puts on the board an image card, the same card the agent places for an archive image.
+- Q: Is the inventory confirmed? → A: yes (A), with music cards (Story 2) and image cards (images inside documents, FR-001a) added by hand as part of it. Rows "to verify" become Story 3 controls if they turn out to be missing. `sheet_create` and `sheet_update` stay agent-only.
 
 ## Context (from the issue and the current screen)
 
@@ -29,16 +33,16 @@
 - A document card is read from the live document every time it is shown, so today a section card follows later edits of its source.
 - The projector only shows images and the players' view of a fight. Text cards from the board never reach it.
 
-### Inventory: agent tool → manual entry point (proposal, to confirm on #152)
+### Inventory: agent tool → manual entry point (confirmed by the author, 2026-12-13)
 
-| Agent tool | Manual entry point today | Proposal |
+| Agent tool | Manual entry point today | Decision |
 |---|---|---|
 | `search_docs`, `read_doc`, `plot_neighbors`, `list_maps`, `find_images`, `search_music`, `session_outline`, `get_board`, `find_battle_map` | n/a (read-only or research) | Agent-only (author decision) |
 | `board_place` / `board_stage`, whole document | Toolbar "add sheet" | Already there |
 | `board_place` / `board_stage`, document section | None | **Missing → reader block icon (Story 1)** |
 | `board_place`, music card | None | **Missing → "add to board" on music (Story 2)** |
 | `board_place`, note | Toolbar "add note" | Already there |
-| `board_place`, image or map | Drop an image file on the board | Already there (archive images: out of scope) |
+| `board_place`, image or map | Drop an image file on the board | Already there; images shown inside a document also get the icon (Story 1, FR-001a) |
 | `board_remove` | Selection bar "delete", Delete key | Already there |
 | `board_highlight` | Selection bar, H key | Already there |
 | `board_pin` | Selection bar, P key | Already there |
@@ -122,16 +126,18 @@ The master groups cards into a new frame by hand, and during a fight adds a crea
 - A passage before the first heading, or in a document with no headings: the card is linked to the document itself, and the same rules apply with the document in place of the heading.
 - A document with two identical passages (for example two "Treasure" list items): each card points to its own one.
 - Very long blocks (a long table, a long paragraph): the card shows a summary and the whole block on open, like section cards today.
-- Blocks that are not text (images, embedded maps, horizontal rules): no icon, or the existing image path instead (to decide in planning).
+- Images and maps inside a document: they get the icon too, and it makes an image card (the same card the agent places for that image), not a block card. An image that is not a campaign image the board can show gets no icon. An image in the master-only part keeps the master-only mark (FR-008).
+- Other blocks that are not text (horizontal rules, empty lines): no icon.
 - The standalone reader (outside the cockpit) shows no icon: only the document window opened from the board offers it.
-- Touch screens (no hover): the icon is reachable by tapping the block, or is always visible, faintly.
+- Touch screens (no hover): the icons are always visible, very faint, next to every block. One tap on an icon adds its block.
 - The agent is working on the board at the same moment: the manual card and the agent's actions are both applied, and neither is lost.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001**: The document window opened from the board MUST show, for each addressable block of a document (heading, paragraph, list item, checkbox item, table row, quote), a small semi-transparent "add to board" control on hover and on keyboard focus, and only for that block.
+- **FR-001**: The document window opened from the board MUST show, for each addressable block of a document (heading, paragraph, list item, checkbox item, table row, quote), a small semi-transparent "add to board" control on hover and on keyboard focus, and only for that block. On a touch screen (no hover) the icons MUST instead be always visible, very faint, next to every block.
+- **FR-001a**: Images and maps shown inside the document MUST also offer the control, and using it MUST put on the board the same image card the agent places for that image.
 - **FR-002**: Using that control MUST put on the board one card made from that block, linked to its document and its position in the document, with the same kind of result as the agent placing a document section.
 - **FR-002a**: A card made from a heading MUST hold the heading with its whole section. A card made from any other block MUST hold only that block.
 - **FR-002b**: A card added by hand (block or music) MUST appear in the middle of the current board view, as "add note" does today.
@@ -168,16 +174,16 @@ The master groups cards into a new frame by hand, and during a fight adds a crea
 - **SC-004**: In a test campaign with seeded master-only blocks, 0 master-only cards or texts reach the projector or any player-facing view.
 - **SC-005**: 100% of new controls have an Italian and an English name and tooltip, and can be reached and used with the keyboard alone.
 - **SC-006**: The toolbar shows no more always-visible controls than today plus three.
-- **SC-007**: The inventory with a decision for every agent tool is recorded on issue #152 and confirmed by the author before the toolbar work (Story 3) starts.
+- **SC-007**: The inventory with a decision for every agent tool is recorded on issue #152 and confirmed by the author (done 2026-12-13), and every "to verify" row is checked during planning.
 
 ## Assumptions
 
-- The inventory above is a proposal built from the current screen. Rows marked "to verify" are checked during planning. The author confirms it on #152 (issue acceptance item 1). It answers open question 1 of the issue, pending that confirmation.
+- The inventory above was confirmed by the author on 2026-12-13 and answers open question 1 of the issue. Rows marked "to verify" are checked during planning; any that turn out missing become Story 3 controls.
 - Decided (author, 2026-12-13, open question 2): new board controls act on the current selection, as the selection bar already does. With nothing selected they do the empty version (for example "new frame" makes an empty frame). There is no picker.
 - Decided (author, 2026-12-13, open question 3): starting a fight and the other fight actions stay in the combat panel and on the card's "fight" button, not in the toolbar. Adding a creature to a running fight from its board card is in scope (FR-009b).
-- Proposal (open question 4): this story stays separate from #54 (parity between master screen and terminal operations). This story covers only board, reader and music entry points in the cockpit.
+- Decided (author, 2026-12-13, open question 4): #54 is not needed and is being closed by the author. This story covers only the board, the document window and music entry points in the cockpit.
 - `sheet_create` and `sheet_update` stay agent-only: they write campaign canon, which goes through the assistant's write cycle with its checks. A block card is a view of a document, not a copy into the canon.
 - A place's music entry (the verified links that the music search writes in the master-only part of a sheet) is a block like any other: its icon makes a master-only block card. Turning such a link into a playable music card is out of scope unless the link is a track of the music library.
-- Archive images (portraits, maps) already have their own path onto the board. Adding them from the reader is out of scope.
+- Images inside a document become image cards from the document window (author, 2026-12-13). Images that are not shown in a document keep their existing path onto the board (dropping a file).
 - Tests: client specs for each new control (click or key → expected board action) and a server test that the manual path and the agent path give the same board state, both run before release on a copy of a testbench campaign. Neither needs a published release.
 - The master-screen UI work follows the `frontend-design` and `dashboard-design` skills.
