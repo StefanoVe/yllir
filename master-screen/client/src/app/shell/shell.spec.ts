@@ -2,7 +2,7 @@ import { provideZonelessChangeDetection, signal, type WritableSignal } from '@an
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router, type Route } from '@angular/router';
 import { EMPTY, type Observable } from 'rxjs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ModuleId, ScreenSettings } from '@shared/types';
 import { LiveService } from '../core/live.service';
 import { DEFAULT_SCREEN_SETTINGS, SettingsService } from '../core/settings.service';
@@ -15,7 +15,7 @@ interface Harness {
   settings: WritableSignal<ScreenSettings>;
   loaded: WritableSignal<boolean>;
   router: Router;
-  live: { updateReady: WritableSignal<boolean>; otherCampaign: WritableSignal<boolean>; reload: ReturnType<typeof vi.fn> };
+  live: { connected: WritableSignal<boolean>; updateReady: WritableSignal<boolean>; otherCampaign: WritableSignal<boolean>; reload: ReturnType<typeof vi.fn> };
   windowRole: { role: WritableSignal<WindowRole>; waitingReason: WritableSignal<WaitingReason>; useHere: ReturnType<typeof vi.fn> };
   screenOutdated: WritableSignal<{ screenOutdated: boolean } | null>;
 }
@@ -41,7 +41,7 @@ function create(
   const live = {
     on: () => EMPTY as Observable<unknown>,
     resync$: EMPTY,
-    connected: signal(true).asReadonly(),
+    connected: signal(true),
     updateReady: signal(false),
     otherCampaign: signal(false),
     reload: vi.fn(),
@@ -340,5 +340,70 @@ describe('Shell window and update lines', () => {
     const line = harness.fixture.nativeElement.querySelector('.screen-outdated') as HTMLElement;
     expect(line.textContent).toContain('An older version of the screen is running');
     expect(line.querySelector('button')).toBeNull();
+  });
+});
+
+describe('Shell connection notices', () => {
+  const OFFLINE = 'The connection to the campaign was lost. Trying again.';
+  const NOT_BACK = 'The screen did not come back.';
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    vi.useRealTimers();
+  });
+
+  function offlineLine(fixture: ComponentFixture<Shell>): HTMLElement | null {
+    return fixture.nativeElement.querySelector('.offline');
+  }
+
+  it('shows the offline line after 4 seconds, and the not-back line after 60 seconds', () => {
+    const harness = create(ALL_MODULES);
+    harness.live.connected.set(false);
+    harness.fixture.detectChanges();
+    vi.advanceTimersByTime(3999);
+    harness.fixture.detectChanges();
+    expect(offlineLine(harness.fixture)).toBeNull();
+    vi.advanceTimersByTime(1);
+    harness.fixture.detectChanges();
+    expect(offlineLine(harness.fixture)?.textContent).toContain(OFFLINE);
+    vi.advanceTimersByTime(55_999);
+    harness.fixture.detectChanges();
+    expect(offlineLine(harness.fixture)?.textContent).toContain(OFFLINE);
+    vi.advanceTimersByTime(1);
+    harness.fixture.detectChanges();
+    const line = offlineLine(harness.fixture);
+    expect(line?.textContent).toContain(NOT_BACK);
+    expect(line?.textContent).toContain('open Yllir again from its icon');
+    expect(line?.getAttribute('role')).toBe('alert');
+  });
+
+  it('shows neither line once the connection is back', () => {
+    const harness = create(ALL_MODULES);
+    harness.live.connected.set(false);
+    harness.fixture.detectChanges();
+    vi.advanceTimersByTime(60_000);
+    harness.fixture.detectChanges();
+    expect(offlineLine(harness.fixture)?.textContent).toContain(NOT_BACK);
+    harness.live.connected.set(true);
+    harness.fixture.detectChanges();
+    expect(offlineLine(harness.fixture)).toBeNull();
+    vi.advanceTimersByTime(120_000);
+    harness.fixture.detectChanges();
+    expect(offlineLine(harness.fixture)).toBeNull();
+  });
+
+  it('never shows the not-back line in a waiting window', () => {
+    const harness = create(ALL_MODULES);
+    harness.windowRole.role.set('waiting');
+    harness.live.connected.set(false);
+    harness.fixture.detectChanges();
+    vi.advanceTimersByTime(60_000);
+    harness.fixture.detectChanges();
+    expect(offlineLine(harness.fixture)?.textContent).toContain(OFFLINE);
+    expect(offlineLine(harness.fixture)?.textContent).not.toContain(NOT_BACK);
   });
 });

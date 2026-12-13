@@ -180,3 +180,8 @@ US1 → US2 (the multi-tab freeze and the stop when minimised) → US3 → US4. 
 - `?main=1` and the presence routes are additive: an older client ignores them, an older server answers 404 to presence (the client ignores presence errors).
 - The launcher never passes a new server flag (research.md R3).
 - Known limits are recorded in research.md (R4, R5, R7) and go in the final comment on #154.
+
+## Phase 9: Convergence
+
+- [X] T040 When the live stream of an open page stays down for 60 s and no update was started from the screen (an update or restart from the terminal), replace the generic offline line with a plain message that the screen did not come back and how to open it again (`window.notBack` it/en), in `master-screen/client/src/app/shell/shell.ts`, `shell.html`, `master-screen/client/src/app/i18n/parts/window.{it,en}.ts`, with shell spec cases, per FR-005 (partial)
+- [X] T041 Bring the design artifacts in line with what was built after the author review: `specs/005-master-screen-reload-multitab/data-model.md` (server-decided main window with claim auto/take/none, 90 s main staleness, no Web Lock), `contracts/server-contract.md` (`POST /presence` answers `200 { mainId }`, SSE `window`), `contracts/client-contract.md` (boot fallback in `public/boot.js`, not an inline script) and `contracts/launcher-contract.md` (macOS fallback `osascript -l JavaScript mac-window.js`), per plan: research R11/R12 (contradicts)

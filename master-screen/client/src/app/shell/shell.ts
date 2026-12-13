@@ -64,6 +64,14 @@ export class Shell {
   /** The connection notice shows only after the stream has been down for a while, so load and blips do not flash it. */
   readonly showOffline = signal(false);
   private offlineTimer: ReturnType<typeof setTimeout> | undefined;
+  /** After a minute offline the screen did not come back (stopped or restarted from the terminal): say how to open it again. */
+  readonly showNotBack = signal(false);
+  private notBackTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Only the main window shows it (waiting windows have no stream on purpose), and never while an update restarts the screen (that flow has its own notice). */
+  readonly notBackVisible = computed(() => {
+    const state = this.updates.status()?.state;
+    return this.showNotBack() && this.windowRole.role() === 'main' && state !== 'updating' && state !== 'restarting';
+  });
   /** Module entries show only when the module is on for this campaign. */
   readonly musicEnabled = computed(() => this.status.modules()?.music === true);
   readonly encyclopediaEnabled = computed(() => this.status.modules()?.encyclopedia === true);
@@ -121,14 +129,21 @@ export class Shell {
       untracked(() => {
         clearTimeout(this.offlineTimer);
         this.offlineTimer = undefined;
+        clearTimeout(this.notBackTimer);
+        this.notBackTimer = undefined;
         if (up) {
           this.showOffline.set(false);
+          this.showNotBack.set(false);
         } else {
           this.offlineTimer = setTimeout(() => this.showOffline.set(true), 4000);
+          this.notBackTimer = setTimeout(() => this.showNotBack.set(true), 60_000);
         }
       });
     });
-    inject(DestroyRef).onDestroy(() => clearTimeout(this.offlineTimer));
+    inject(DestroyRef).onDestroy(() => {
+      clearTimeout(this.offlineTimer);
+      clearTimeout(this.notBackTimer);
+    });
     // On a phone the rail scrolls sideways: keep the current page's icon in view after each navigation.
     effect(() => {
       this.url();

@@ -6,5 +6,6 @@ export const windowEn = {
   'window.updated': 'Yllir was updated.',
   'window.reload': 'Reload',
   'window.otherCampaign': 'This address now belongs to another campaign: open Yllir again from its icon.',
+  'window.notBack': 'The screen did not come back. Close this window and open Yllir again from its icon.',
   'screen.outdated': 'An older version of the screen is running until the new one is available.',
 };
