@@ -106,4 +106,4 @@ The launcher half (R5, R6) ships with the framework and must work with the scree
 
 **Decision**: on macOS without a Chromium-family browser the launcher runs `osascript -l JavaScript <launcher>/mac-window.js <url>`: a JavaScript for Automation script that creates an NSWindow with a WKWebView (system WebKit, nothing to install). It handles: `window.open` (the projector pop-up and other pop-ups) as new windows; links to other origins and downloads (`Content-Disposition: attachment` or a type the view cannot show) open in the default browser; `<input type=file>` through an open panel; `alert`/`confirm` through native alerts; closing the last window quits. WKWebView supports EventSource, sessionStorage and `navigator.sendBeacon`.
 
-**Known limits**: the Dock shows the script host's name and icon; Linux without a Chromium browser still opens an ordinary window (open point on #154).
+**Known limits**: the Dock shows the script host's name and icon; Linux without a Chromium browser opens an ordinary window, accepted by the author (2026-12-13).

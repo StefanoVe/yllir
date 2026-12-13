@@ -19,7 +19,7 @@
 ### Session 2026-12-13 (after the first implementation)
 
 - The author rejected two limits as success criteria: Firefox/Safari opening an ordinary window, and two different browsers both acting as main.
-- Q: How does the screen get a minimal window on a Mac without Chrome, Edge, Brave or Chromium? → A: the launcher opens its own minimal window built on the system WebKit (Safari engine); nothing to install. Windows always has Edge. Linux without a Chromium browser: open point.
+- Q: How does the screen get a minimal window on a Mac without Chrome, Edge, Brave or Chromium? → A: the launcher opens its own minimal window built on the system WebKit (Safari engine); nothing to install. Windows always has Edge. Linux without a Chromium browser: an ordinary window (author decision, 2026-12-13).
 - Main window across browsers: decided by the server (technical choice recorded on #154), not by a per-browser lock.
 
 ## Context (from the report)
@@ -129,7 +129,7 @@ When the master starts the master screen (from the Yllir icon, after an update, 
 - **FR-008**: When the pinned screen version cannot be obtained but an older one is saved, the launcher MUST run the older screen and the screen MUST show a visible notice, in plain words, that an older screen is running until the new one is available; the next start MUST run the pinned version as soon as it can be obtained.
 - **FR-009**: The screen MUST stop by itself only after every window of it has been closed for the grace time, never because the open windows are in the background or minimised.
 - **FR-010**: At most one master screen window per campaign MUST be the main window. Any other master screen window MUST show, in the campaign language, that the screen is open in another window, with a button to use it here; pressing it MUST make that window the main one and turn the former main window into a waiting one. The projector window is never counted as a master window and always works alongside the main one.
-- **FR-010a**: The master screen MUST open in a minimal app-like window of its own (no tabs, no address bar): a Chromium-family app window when one is installed; on macOS otherwise Yllir's own window built on the system WebKit; on Windows Edge (always present). The same applies to the window opened after an update restart. Linux without a Chromium browser: open point on #154.
+- **FR-010a**: The master screen MUST open in a minimal app-like window of its own (no tabs, no address bar): a Chromium-family app window when one is installed; on macOS otherwise Yllir's own window built on the system WebKit; on Windows Edge (always present). The same applies to the window opened after an update restart. Linux without a Chromium browser: an ordinary browser window is accepted (author decision, 2026-12-13).
 - **FR-010b**: The main window MUST be unique per campaign across browsers: the server decides which window is main, so windows of two different browsers never both act as main.
 
 **Non-regression**
