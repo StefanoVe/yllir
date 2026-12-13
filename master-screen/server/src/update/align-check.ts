@@ -32,28 +32,33 @@ function wouldUpdateNeeded(data: Record<string, unknown>): boolean {
   return hasSavedPending(data);
 }
 
+/** What the dry run says about the campaign: work to do, nothing to do, or a framework older than the campaign. */
+export type AlignVerdict = 'needed' | 'none' | 'older-framework';
+
 /**
- * True when the dry-run result says there is work to do: the framework would really be updated (the
+ * 'needed' when the dry-run result says there is work to do: the framework would really be updated (the
  * versions differ or are unknown), an earlier update was interrupted, or a migration saved as pending
  * by an earlier real update is still to be finished. Migration statuses of the dry run alone (content
- * drift) never count. Throws when the result is not an object.
+ * drift) never count. 'older-framework' when the framework running the screen is older than the campaign
+ * (the dry run fails with 'campaign-newer'): no alignment can be offered. Throws when the result is not an object.
  */
-export function alignNeeded(result: unknown): boolean {
+export function alignVerdict(result: unknown): AlignVerdict {
   if (typeof result !== 'object' || result === null) throw new Error('the alignment check printed no object');
   const data = result as Record<string, unknown>;
-  if (data.status === 'would-update' && wouldUpdateNeeded(data)) return true;
   const errors = Array.isArray(data.errors) ? data.errors : [];
   const first = errors[0] as { code?: unknown } | undefined;
-  if (data.status === 'failed' && first?.code === 'interrupted-update') return true;
-  return hasSavedPending(data);
+  if (data.status === 'failed' && first?.code === 'campaign-newer') return 'older-framework';
+  if (data.status === 'would-update' && wouldUpdateNeeded(data)) return 'needed';
+  if (data.status === 'failed' && first?.code === 'interrupted-update') return 'needed';
+  return hasSavedPending(data) ? 'needed' : 'none';
 }
 
-/** Runs the dry run of the campaign alignment (no shell) and says whether the campaign needs it. */
+/** Runs the dry run of the campaign alignment (no shell) and says what the campaign needs. */
 export function runAlignCheck(
   campaignRoot: string,
   frameworkRoot: string,
   timeoutMs: number = ALIGN_CHECK_TIMEOUT_MS,
-): Promise<boolean> {
+): Promise<AlignVerdict> {
   return new Promise((resolve, reject) => {
     execFile(
       process.execPath,
@@ -66,7 +71,7 @@ export function runAlignCheck(
           return;
         }
         try {
-          resolve(alignNeeded(parsed.json));
+          resolve(alignVerdict(parsed.json));
         } catch (error) {
           reject(error);
         }

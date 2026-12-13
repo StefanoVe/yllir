@@ -414,11 +414,12 @@ After the assistant is updated, the campaign is aligned: the framework's `update
 | Method and path | Request | Response |
 |---|---|---|
 | GET `/update/align` | | `AlignStatus` |
-| POST `/update/align/start` | | 202 `AlignStatus` (`state` `running`); 409 `{ error }` when the state is not `needed` or `failed`, or a run is active; 503 `{ error }` when the agent is not available |
+| POST `/update/align/start` | | 202 `AlignStatus` (`state` `running`); 409 `{ error }` when the state is not `needed` or `failed`, or a run is active, or the state is `older-framework` (the sentence of `olderFramework`); 503 `{ error }` when the agent is not available |
 
-`AlignStatus` (`shared/src/types.ts`): `{ state: 'none' | 'needed' | 'running' | 'waiting-answer' | 'done' | 'failed', conversationId: string | null }`.
+`AlignStatus` (`shared/src/types.ts`): `{ state: 'none' | 'needed' | 'running' | 'waiting-answer' | 'done' | 'failed' | 'older-framework', conversationId: string | null }`.
 
-- The check is the framework's `update-campaign.mjs <campaign> --dry-run` (no shell, writes nothing). It says `needed` when the result is `would-update` with a different `from` and `to` or a migration that is not `not-needed` (equal versions with only hand-edited generated files is not an update), or `failed` with first error `interrupted-update`, or `pending_migrations` is not empty. The answer is cached for 30 s, and never asked while a run is active.
+- The check is the framework's `update-campaign.mjs <campaign> --dry-run` (no shell, writes nothing). It says `older-framework` when the result is `failed` with first error `campaign-newer`. It says `needed` when the result is `would-update` with a different `from` and `to` or a migration that is not `not-needed` (equal versions with only hand-edited generated files is not an update), or `failed` with first error `interrupted-update`, or `pending_migrations` is not empty. The answer is cached for 30 s, and never asked while a run is active.
+- `older-framework`: the framework running the screen is older than the campaign. The dry run answers `failed` with first error `campaign-newer`; the state is cached like the others, `conversationId` is null, and the screen shows a plain message to close and open again. Start is refused with 409 and the sentence of `olderFramework` (no conversation is created). It never moves to `running`.
 - `none`: nothing to do. `needed`: the campaign must be aligned. `failed` (still needed): the last run ended with an error or was cancelled; start is allowed again as a retry.
 - `running`: a turn of the alignment conversation is queued or running (also when the master answers in it, through the existing `POST /api/chat/messages`).
 - When the turns end: nothing needed any more gives `done`; still needed after a normal end gives `waiting-answer` (the assistant asked a question); an error or a cancel gives `failed`.

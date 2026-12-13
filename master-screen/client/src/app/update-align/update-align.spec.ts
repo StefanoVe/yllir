@@ -4,7 +4,7 @@ import { provideRouter } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AlignStatus, ChatMessage, ChatResponse, Turn } from '@shared/types';
 import { ApiService } from '../core/api.service';
-import { ALIGN_POLL_MS, UpdateAlign } from './update-align';
+import { ALIGN_POLL_MS, UpdateAlign, isAlignLive } from './update-align';
 
 const AT = '2026-11-14T10:00:00.000Z';
 
@@ -277,6 +277,36 @@ describe('UpdateAlign', () => {
     const fixture = await create({ state: 'needed', conversationId: null });
     expect(el(fixture, '.final')?.textContent?.trim()).toBe('The update could not be completed. Nothing was changed that you wrote.');
     expect(closeButton(fixture)).not.toBeNull();
+  });
+
+  it('shows the older-framework sentence and an enabled Close at once, with no start, no text box and no polling', async () => {
+    const fixture = await create({ state: 'older-framework', conversationId: null });
+    expect(el(fixture, '.align-panel')).not.toBeNull();
+    expect(el(fixture, '.final')?.textContent?.trim()).toBe(
+      'This screen was opened with an older version of the assistant. Close it, then open the screen again from the Yllir icon in your campaign folder.',
+    );
+    expect(closeButton(fixture)?.disabled).toBe(false);
+    expect(textarea(fixture)).toBeNull();
+    expect(el(fixture, '.hint')?.hasAttribute('hidden')).toBe(true);
+
+    const reads = api.alignStatus.mock.calls.length;
+    await settle(fixture, ALIGN_POLL_MS * 3);
+    expect(api.startAlign).not.toHaveBeenCalled();
+    expect(api.chat).not.toHaveBeenCalled();
+    expect(api.alignStatus.mock.calls.length).toBe(reads);
+  });
+
+  it('closes the older-framework message for this session without sending anything', async () => {
+    const fixture = await create({ state: 'older-framework', conversationId: null });
+    closeButton(fixture)?.click();
+    fixture.detectChanges();
+    expect(el(fixture, '.align-panel')).toBeNull();
+    expect(api.startAlign).not.toHaveBeenCalled();
+    expect(api.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('does not count the older-framework state as live', () => {
+    expect(isAlignLive({ state: 'older-framework', conversationId: null })).toBe(false);
   });
 
   it('follows a start refused because the alignment already runs', async () => {

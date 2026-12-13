@@ -41,7 +41,7 @@ function setup(script: AgentEvent[], opts: { hang?: boolean; pending?: boolean; 
   const chat = createChatService(ctx, opts.provider ?? provider, { idleTimeoutMs: 5000, hardLimitMs: 5000, headSha: async () => '' });
   ctx.chat = chat;
   const pending = { value: opts.pending ?? true };
-  const align = createAlignService(ctx, { check: async () => pending.value });
+  const align = createAlignService(ctx, { check: async () => (pending.value ? 'needed' : 'none') });
   cleanups.push(async () => {
     await chat.runner.close();
     await ctx.closeAll();
@@ -71,7 +71,7 @@ describe('alignment status', () => {
     const s = setup([], { pending: true });
     assert.deepEqual(await s.align.status(), { state: 'needed', conversationId: null });
     s.pending.value = false;
-    s.align = createAlignService(s.ctx, { check: async () => false });
+    s.align = createAlignService(s.ctx, { check: async () => 'none' });
     const refused = await s.align.start();
     assert.deepEqual(refused, { ok: false, code: 409, error: EN.notNeeded });
   });
@@ -83,6 +83,20 @@ describe('alignment status', () => {
     const refused = await s.align.start();
     assert.deepEqual(refused, { ok: false, code: 503, error: 'No Claude Code found' });
     assert.equal(s.ctx.chat?.store.conversations().length, 1, 'no conversation is created');
+  });
+});
+
+describe('alignment with an older framework', () => {
+  it('is older-framework when the campaign is newer, and start is refused with a plain sentence', async () => {
+    const s = setup([]);
+    s.align = createAlignService(s.ctx, { check: async () => 'older-framework' });
+    assert.deepEqual(await s.align.status(), { state: 'older-framework', conversationId: null });
+    const before = s.ctx.chat?.store.conversations().length;
+    const refused = await s.align.start();
+    assert.deepEqual(refused, { ok: false, code: 409, error: EN.olderFramework });
+    assert.equal(s.ctx.chat?.store.conversations().length, before, 'no conversation is created');
+    assert.equal(s.align.busy(), false);
+    assert.equal(s.align.applyBlocked(), null);
   });
 });
 

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import { alignNeeded, alignScriptPath, runAlignCheck } from './align-check.js';
+import { alignScriptPath, alignVerdict, runAlignCheck } from './align-check.js';
 
 const roots: string[] = [];
 after(() => {
@@ -39,10 +39,10 @@ function fakeFramework(): { framework: string; campaign: string; answer(result: 
   };
 }
 
-describe('alignNeeded', () => {
+describe('alignVerdict', () => {
   it('needs the alignment when the campaign would be updated, or an earlier update was interrupted', () => {
-    assert.equal(alignNeeded({ status: 'would-update', from: '0.1.0', to: '0.2.0', errors: [], pending_migrations: [] }), true);
-    assert.equal(alignNeeded({ status: 'failed', errors: [{ code: 'interrupted-update' }] }), true);
+    assert.equal(alignVerdict({ status: 'would-update', from: '0.1.0', to: '0.2.0', errors: [], pending_migrations: [] }), 'needed');
+    assert.equal(alignVerdict({ status: 'failed', errors: [{ code: 'interrupted-update' }] }), 'needed');
   });
 
   it('does not need it for a would-update with equal versions, only hand-edited files and no migration', () => {
@@ -54,7 +54,7 @@ describe('alignNeeded', () => {
       migrations: { x: 'not-needed' },
       pending_migrations: [],
     };
-    assert.equal(alignNeeded(result), false);
+    assert.equal(alignVerdict(result), 'none');
   });
 
   it('does not need it for equal versions when a migration is needed by content only (drift)', () => {
@@ -67,7 +67,7 @@ describe('alignNeeded', () => {
       pending_migrations: [],
       saved_pending: [],
     };
-    assert.equal(alignNeeded(result), false);
+    assert.equal(alignVerdict(result), 'none');
   });
 
   it('needs it for equal versions when a migration is saved as pending', () => {
@@ -80,12 +80,12 @@ describe('alignNeeded', () => {
       pending_migrations: ['x'],
       saved_pending: ['x'],
     };
-    assert.equal(alignNeeded(result), true);
+    assert.equal(alignVerdict(result), 'needed');
   });
 
   it('needs it for a would-update whose versions differ, or whose version is unknown', () => {
-    assert.equal(alignNeeded({ status: 'would-update', from: '0.1.0', to: '0.2.0', migrations: { x: 'not-needed' }, pending_migrations: [], saved_pending: [] }), true);
-    assert.equal(alignNeeded({ status: 'would-update', from: null, to: '0.2.0', pending_migrations: [], saved_pending: [] }), true);
+    assert.equal(alignVerdict({ status: 'would-update', from: '0.1.0', to: '0.2.0', migrations: { x: 'not-needed' }, pending_migrations: [], saved_pending: [] }), 'needed');
+    assert.equal(alignVerdict({ status: 'would-update', from: null, to: '0.2.0', pending_migrations: [], saved_pending: [] }), 'needed');
   });
 
   it('does not need it for equal versions when the dry run pends a migration but nothing is saved as pending', () => {
@@ -97,22 +97,33 @@ describe('alignNeeded', () => {
       pending_migrations: ['item-descriptions-v1'],
       saved_pending: [],
     };
-    assert.equal(alignNeeded(result), false);
-    assert.equal(alignNeeded({ ...result, status: 'would-update' }), false);
+    assert.equal(alignVerdict(result), 'none');
+    assert.equal(alignVerdict({ ...result, status: 'would-update' }), 'none');
   });
 
   it('needs the alignment when a migration saved as pending is still open, even when up to date', () => {
-    assert.equal(alignNeeded({ status: 'up-to-date', errors: [], pending_migrations: ['statistics-tables-v1'], saved_pending: ['statistics-tables-v1'] }), true);
+    assert.equal(alignVerdict({ status: 'up-to-date', errors: [], pending_migrations: ['statistics-tables-v1'], saved_pending: ['statistics-tables-v1'] }), 'needed');
   });
 
   it('does not need it when up to date with nothing pending, or when another failure happened', () => {
-    assert.equal(alignNeeded({ status: 'up-to-date', errors: [], pending_migrations: [] }), false);
-    assert.equal(alignNeeded({ status: 'failed', errors: [{ code: 'no-repo' }], pending_migrations: [] }), false);
-    assert.equal(alignNeeded({ status: 'up-to-date' }), false);
+    assert.equal(alignVerdict({ status: 'up-to-date', errors: [], pending_migrations: [] }), 'none');
+    assert.equal(alignVerdict({ status: 'failed', errors: [{ code: 'no-repo' }], pending_migrations: [] }), 'none');
+    assert.equal(alignVerdict({ status: 'up-to-date' }), 'none');
   });
 
   it('throws when the result is not an object', () => {
-    assert.throws(() => alignNeeded(null), /no object/);
+    assert.throws(() => alignVerdict(null), /no object/);
+  });
+
+  it('says the framework is older than the campaign when the dry run fails with campaign-newer', () => {
+    assert.equal(alignVerdict({ status: 'failed', errors: [{ code: 'campaign-newer' }] }), 'older-framework');
+    assert.equal(alignVerdict({ status: 'failed', errors: [{ code: 'campaign-newer' }, { code: 'interrupted-update' }] }), 'older-framework');
+  });
+
+  it('keeps the other failures as they were', () => {
+    assert.equal(alignVerdict({ status: 'failed', errors: [{ code: 'interrupted-update' }] }), 'needed');
+    assert.equal(alignVerdict({ status: 'failed', errors: [{ code: 'no-repo' }], pending_migrations: [] }), 'none');
+    assert.equal(alignVerdict({ status: 'failed', errors: [{ code: 'some-future-code' }] }), 'none');
   });
 });
 
@@ -120,9 +131,15 @@ describe('runAlignCheck', () => {
   it('runs the dry run of the framework script and reads its result', async () => {
     const fake = fakeFramework();
     fake.answer({ status: 'would-update', errors: [], pending_migrations: [] });
-    assert.equal(await runAlignCheck(fake.campaign, fake.framework), true);
+    assert.equal(await runAlignCheck(fake.campaign, fake.framework), 'needed');
     fake.answer({ status: 'up-to-date', errors: [], pending_migrations: [] });
-    assert.equal(await runAlignCheck(fake.campaign, fake.framework), false);
+    assert.equal(await runAlignCheck(fake.campaign, fake.framework), 'none');
+  });
+
+  it('resolves older-framework when the campaign is newer than the framework', async () => {
+    const fake = fakeFramework();
+    fake.answer({ status: 'failed', errors: [{ code: 'campaign-newer', message: 'newer' }] });
+    assert.equal(await runAlignCheck(fake.campaign, fake.framework), 'older-framework');
   });
 
   it('rejects when the script prints no result', async () => {

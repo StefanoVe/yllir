@@ -648,3 +648,56 @@ test('a world migration followed by the metadata comment migration leaves no cam
   const versions = listVersions(dir, { limit: 100 });
   assert.equal(versions[0].message, `Updated Yllir to ${INSTALLED}`);
 });
+
+test('a campaign last aligned by a newer framework is refused by a dry run, a real run and completion', async () => {
+  const dir = makeCurrentCampaign();
+  setVersion(dir, '999.0.0');
+  const before = snapshot(dir);
+
+  const dry = await updateCampaign(dir, { dryRun: true });
+  assert.equal(dry.status, 'failed');
+  assert.equal(dry.errors[0].code, 'campaign-newer');
+  assert.equal(dry.from, '999.0.0');
+  assert.equal(dry.to, INSTALLED);
+  assert.deepEqual(snapshot(dir), before);
+  assert.equal(fs.existsSync(path.join(dir, '.campaign/state/update.yaml')), false);
+
+  const real = await updateCampaign(dir);
+  assert.equal(real.status, 'failed');
+  assert.equal(real.errors[0].code, 'campaign-newer');
+  assert.equal(git(dir, 'rev-parse', 'HEAD'), before.head);
+  assert.deepEqual(snapshot(dir), before);
+
+  const completion = await completeMigration(dir, 'world-graph-v1');
+  assert.equal(completion.status, 'failed');
+  assert.equal(completion.errors[0].code, 'campaign-newer');
+  assert.deepEqual(snapshot(dir), before);
+});
+
+test('an interrupted update aimed at a newer framework is refused with and without resume', async () => {
+  const dir = makeCampaign();
+  setVersion(dir, OLD);
+  const head = git(dir, 'rev-parse', '--short', 'HEAD');
+  writeState(
+    dir,
+    `status: in_progress\nfrom_version: "${OLD}"\nto_version: "999.0.0"\nrestore_point: "${head}"\nstarted_on: 2026-11-09\n`,
+  );
+  const before = snapshot(dir);
+
+  for (const options of [{}, { resume: true }]) {
+    const result = await updateCampaign(dir, options);
+    assert.equal(result.status, 'failed');
+    assert.equal(result.errors[0].code, 'campaign-newer');
+    assert.equal(result.from, '999.0.0');
+  }
+  assert.deepEqual(snapshot(dir), before);
+});
+
+test('a campaign stamped with the installed, an older, or an unreadable version is not refused as newer', async () => {
+  for (const version of [INSTALLED, OLD, 'garbage']) {
+    const dir = makeCurrentCampaign();
+    setVersion(dir, version);
+    const result = await updateCampaign(dir, { dryRun: true });
+    assert.notEqual(result.errors[0]?.code, 'campaign-newer', `framework_version ${version}`);
+  }
+});

@@ -72,18 +72,21 @@ export class UpdateAlign implements OnInit {
   readonly state = computed(() => this.status()?.state ?? 'none');
   readonly waiting = computed(() => this.state() === 'waiting-answer');
   readonly finished = computed(() => this.state() === 'done' || this.state() === 'failed');
+  /** The framework is older than the campaign: a plain message and Close, no alignment, no text box. */
+  readonly older = computed(() => this.state() === 'older-framework');
   /** The text box takes a reply only while the assistant waits for an answer. */
   readonly canType = computed(() => this.waiting() && !this.sending());
   readonly canSend = computed(() => this.canType() && this.draft().trim().length > 0);
   /** The plain line under the text box. Empty once the alignment has finished. */
   readonly hint = computed(() => {
     if (this.waiting()) return this.i18n.t('update.align.answer');
-    if (this.finished()) return '';
+    if (this.finished() || this.older()) return '';
     return this.i18n.t('update.align.working');
   });
-  readonly finalText = computed(() =>
-    this.state() === 'done' ? this.i18n.t('update.align.done') : this.i18n.t('update.align.failed'),
-  );
+  readonly finalText = computed(() => {
+    if (this.older()) return this.i18n.t('update.align.olderFramework');
+    return this.state() === 'done' ? this.i18n.t('update.align.done') : this.i18n.t('update.align.failed');
+  });
   /**
    * The messages of the log: the assistant's replies and the master's own replies. The first master message
    * is the fixed prompt of the alignment, so it is hidden. The question marker is not shown.
@@ -144,7 +147,7 @@ export class UpdateAlign implements OnInit {
     }
 
     // Opened for a needed alignment too, so a start that fails still shows its sentence.
-    if (isAlignLive(this.status()) || this.startAsked) this.open();
+    if (isAlignLive(this.status()) || this.startAsked || this.older()) this.open();
     if (!this.visible()) return;
 
     const conversationId = this.status()?.conversationId ?? null;
@@ -174,9 +177,9 @@ export class UpdateAlign implements OnInit {
     }
   }
 
-  /** Close: only in the done and failed states. Hides the modal for this session and sends nothing. */
+  /** Close: in the done, failed and older-framework states. Hides the modal for this session and sends nothing. */
   close(): void {
-    if (!this.visible() || !this.finished()) return;
+    if (!this.visible() || !(this.finished() || this.older())) return;
     this.dismissed = true;
     this.clearTimer();
     this.visible.set(false);

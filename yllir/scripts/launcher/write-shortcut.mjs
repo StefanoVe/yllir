@@ -106,13 +106,17 @@ function plan(platform, lang, campaignRoot, frameworkRoot) {
   return null;
 }
 
-/** Writes one file unless an unrelated file already holds that name. Returns true when written. */
-function writeOne(target, body, mode, platform) {
+/**
+ * Writes one file unless an unrelated file already holds that name. Returns true when written.
+ * A dry run writes nothing and returns true when a real run would write the file.
+ */
+function writeOne(target, body, mode, platform, dryRun = false) {
   if (fs.existsSync(target)) {
     const current = fs.readFileSync(target, 'utf8');
     if (current === body) return false;
     if (!isOwnShortcut(current)) return false;
   }
+  if (dryRun) return true;
   const temp = `${target}.tmp-${process.pid}`;
   fs.writeFileSync(temp, body);
   if (platform !== 'win32') fs.chmodSync(temp, mode);
@@ -125,8 +129,9 @@ function writeOne(target, body, mode, platform) {
  * Resolves to { path, created }: path is the main shortcut, created is true when a
  * file was written (new, or refreshed because it carried the marker). For a platform
  * without a shortcut it returns { path: null, created: false }.
+ * With dryRun true nothing is written, and created is true when a real run would write.
  */
-export function writeShortcut({ campaignRoot, frameworkRoot, language = 'en', platform = process.platform }) {
+export function writeShortcut({ campaignRoot, frameworkRoot, language = 'en', platform = process.platform, dryRun = false }) {
   const lang = language === 'it' ? 'it' : 'en';
   const root = path.resolve(campaignRoot);
   const files = plan(platform, lang, root, String(frameworkRoot));
@@ -137,7 +142,7 @@ export function writeShortcut({ campaignRoot, frameworkRoot, language = 'en', pl
     let body = render(fs.readFileSync(path.join(TEMPLATES, item.template), 'utf8'), item.values);
     // cmd.exe needs CRLF line endings: a batch file with bare LF lines is misread.
     if (item.eol) body = body.replace(/\r?\n/g, item.eol);
-    if (writeOne(path.join(root, item.file), body, item.mode, platform)) created = true;
+    if (writeOne(path.join(root, item.file), body, item.mode, platform, dryRun)) created = true;
   }
   return { path: path.join(root, files[0].file), created };
 }

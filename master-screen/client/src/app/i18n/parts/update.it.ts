@@ -27,6 +27,7 @@ export const updateIt = {
   'update.align.done': 'La tua campagna ora funziona con la versione aggiornata di Yllir.',
   'update.align.failed': "Non è stato possibile completare l'aggiornamento. Non è stato cambiato nulla di ciò che hai scritto.",
   'update.align.close': 'Chiudi',
+  'update.align.olderFramework': "Questo schermo è stato aperto con una versione più vecchia dell'assistente. Chiudilo e riapri lo schermo dall'icona di Yllir nella cartella della campagna.",
   'update.align.dialog': 'Aggiornamento della campagna',
   'shell.updateNotice': "Impostazioni, c'è un aggiornamento pronto",
 };

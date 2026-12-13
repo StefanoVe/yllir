@@ -8,6 +8,7 @@ export interface AlignTexts {
   alreadyRunning: string;
   alignBusy: string;
   startFailed: string;
+  olderFramework: string;
 }
 
 export const ALIGN_TEXTS: Record<Lang, AlignTexts> = {
@@ -16,12 +17,14 @@ export const ALIGN_TEXTS: Record<Lang, AlignTexts> = {
     alreadyRunning: 'The campaign alignment is already running.',
     alignBusy: 'The campaign is being aligned with the assistant. Wait until it is done, then update.',
     startFailed: 'The campaign alignment could not be started. Nothing was changed.',
+    olderFramework: 'This screen was opened with an older version of the assistant, so it cannot align the campaign. Close it and open the screen again from the Yllir icon.',
   },
   it: {
     notNeeded: "La campagna è già allineata con l'assistente. Non c'è niente da fare.",
     alreadyRunning: "L'allineamento della campagna è già in corso.",
     alignBusy: "La campagna si sta allineando con l'assistente. Aspetta che finisca, poi aggiorna.",
     startFailed: "L'allineamento della campagna non è potuto partire. Non è cambiato nulla.",
+    olderFramework: "Questo schermo è stato aperto con una versione più vecchia dell'assistente, quindi non può allineare la campagna. Chiudilo e riapri lo schermo dall'icona di Yllir.",
   },
 };
 

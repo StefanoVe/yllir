@@ -27,6 +27,7 @@ export const updateEn = {
   'update.align.done': 'Your campaign now works with the updated Yllir.',
   'update.align.failed': 'The update could not be completed. Nothing was changed that you wrote.',
   'update.align.close': 'Close',
+  'update.align.olderFramework': 'This screen was opened with an older version of the assistant. Close it, then open the screen again from the Yllir icon in your campaign folder.',
   'update.align.dialog': 'Campaign update',
   'shell.updateNotice': 'Settings, an update is ready',
 };

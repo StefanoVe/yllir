@@ -162,3 +162,26 @@ test('hook mode outside a campaign still keeps the framework path', (t) => {
   assert.equal(result.stdout, '');
   assert.equal(fs.readFileSync(path.join(home, '.yllir', 'framework-path'), 'utf8'), `${FRAMEWORK_ROOT}\n`);
 });
+
+test('a record naming a newer usable installation is kept and the check output is unchanged', (t) => {
+  const fakeHome = tempDir(t, 'yllir-hook-fake-');
+  const root = tempDir(t, 'yllir-hook-root-');
+
+  const controlHome = tempDir(t, 'yllir-hook-home-');
+  const control = runHook([root], { home: controlHome, fakeHome });
+
+  const home = tempDir(t, 'yllir-hook-home-');
+  const newer = path.join(tempDir(t, 'yllir-hook-newer-'), 'yllir');
+  fs.mkdirSync(path.join(newer, '.claude-plugin'), { recursive: true });
+  fs.writeFileSync(path.join(newer, '.claude-plugin', 'plugin.json'), JSON.stringify({ version: '999.0.0' }));
+  fs.mkdirSync(path.join(newer, 'scripts', 'launcher'), { recursive: true });
+  fs.writeFileSync(path.join(newer, 'scripts', 'launcher', 'start.sh'), '#!/bin/sh\n');
+  fs.mkdirSync(path.join(home, '.yllir'));
+  fs.writeFileSync(path.join(home, '.yllir', 'framework-path'), `${newer}\n`);
+
+  const result = runHook([root], { home, fakeHome });
+
+  assert.equal(result.status, 0);
+  assert.equal(fs.readFileSync(path.join(home, '.yllir', 'framework-path'), 'utf8'), `${newer}\n`);
+  assert.equal(result.stdout, control.stdout);
+});

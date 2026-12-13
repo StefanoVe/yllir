@@ -158,7 +158,7 @@ export interface UpdateStatus {
 }
 
 /** The campaign alignment after a framework update, run by the assistant in a dedicated conversation. */
-export type AlignState = 'none' | 'needed' | 'running' | 'waiting-answer' | 'done' | 'failed';
+export type AlignState = 'none' | 'needed' | 'running' | 'waiting-answer' | 'done' | 'failed' | 'older-framework';
 /** conversationId: the alignment conversation when there is one for the current run, else null. */
 export type AlignStatus = { state: AlignState; conversationId: string | null };
 

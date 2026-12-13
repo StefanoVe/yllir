@@ -40,22 +40,24 @@
           }
         }
 
-        @if (finished()) {
+        @if (finished() || older()) {
           <p class="final" role="status">{{ finalText() }}</p>
         }
       </div>
 
       <form class="composer" (submit)="$event.preventDefault(); send()">
-        <textarea rows="2" class="input" [value]="draft()" [disabled]="!canType()"
-                  [placeholder]="t('update.align.placeholder')" [attr.aria-label]="t('update.align.placeholder')"
-                  [attr.aria-describedby]="hint() ? 'align-hint' : null"
-                  (input)="draft.set($any($event.target).value)" (keydown)="onComposerKeydown($event)"></textarea>
+        @if (!older()) {
+          <textarea rows="2" class="input" [value]="draft()" [disabled]="!canType()"
+                    [placeholder]="t('update.align.placeholder')" [attr.aria-label]="t('update.align.placeholder')"
+                    [attr.aria-describedby]="hint() ? 'align-hint' : null"
+                    (input)="draft.set($any($event.target).value)" (keydown)="onComposerKeydown($event)"></textarea>
+        }
         @if (sendError(); as error) {
           <p class="error" role="alert">{{ error }}</p>
         }
         <div class="composer-bar">
           <p id="align-hint" class="hint" role="status" [hidden]="hint() === ''">{{ hint() }}</p>
-          @if (finished()) {
+          @if (finished() || older()) {
             <button type="button" class="btn primary" (click)="close()">{{ t('update.align.close') }}</button>
           } @else {
             <button type="submit" class="btn primary icon-only" [disabled]="!canSend()"

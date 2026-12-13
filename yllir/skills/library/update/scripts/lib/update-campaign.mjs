@@ -22,6 +22,7 @@ import { collectNews } from '../../../../../scripts/lib/update-check.mjs';
 import { UPDATE_STATE_PATH, formatUpdateState, parseUpdateState } from '../../../../../scripts/lib/update-state.mjs';
 import { listVersions, restore, saveManualChanges, saveVersion, status } from '../../../../../scripts/lib/versions.mjs';
 import { parseYamlLite } from '../../../../../scripts/lib/yaml-lite.mjs';
+import { compareFrameworkVersions } from '../../../../../scripts/launcher/framework-path.mjs';
 import { isSupported, loadRegistry, runComplete, runRegistry } from './registry.mjs';
 
 const PLUGIN_JSON = path.resolve(import.meta.dirname, '../../../../../.claude-plugin/plugin.json');
@@ -78,6 +79,15 @@ export async function updateCampaign(campaignRoot, options = {}) {
   const installed = readInstalledVersion();
   const out = newResult(readCampaignVersion(root), installed ?? '');
   if (installed === null) return failWith(out, 'invalid-plugin', 'plugin.json has no version');
+  const newer = newerCampaignVersion(root, installed);
+  if (newer !== null) {
+    out.from = newer;
+    return failWith(
+      out,
+      'campaign-newer',
+      `this campaign was last updated by a newer version of the assistant (${newer}) than the one installed (${installed}); nothing was changed`,
+    );
+  }
 
   try {
     return await runUpdate(root, out, { dryRun, resume, today, registryDir: options.registryDir });
@@ -160,6 +170,14 @@ export function postponeNotice(campaignRoot, { today = utcToday(), days = 1 } = 
 export async function completeMigration(campaignRoot, id) {
   const root = path.resolve(campaignRoot);
   const out = { status: 'failed', migration: id, errors: [] };
+  const newer = newerCampaignVersion(root, readInstalledVersion());
+  if (newer !== null) {
+    out.errors.push({
+      code: 'campaign-newer',
+      message: `this campaign was last updated by a newer version of the assistant (${newer}); nothing was changed`,
+    });
+    return out;
+  }
   const registry = loadRegistry();
   if (registry.errors.length > 0) {
     out.errors = registry.errors;
@@ -449,6 +467,24 @@ function readCampaignVersion(root) {
   const data = readYamlOrNull(path.join(root, VERSION_PATH));
   const version = data?.framework_version;
   return typeof version === 'string' ? version : null;
+}
+
+/**
+ * The first version of the campaign that is newer than the installed one, or null. Candidates:
+ * the recorded campaign version and, during an interrupted update, its target version.
+ * Unknown or unparseable versions never count. Never throws.
+ */
+function newerCampaignVersion(root, installed) {
+  try {
+    const candidates = [readCampaignVersion(root)];
+    const saved = readUpdateState(root);
+    if (typeof saved === 'object' && saved !== null && saved.status === 'in_progress') {
+      candidates.push(saved.to_version);
+    }
+    return candidates.find((version) => compareFrameworkVersions(version, installed) === 1) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 function readInstalledVersion() {

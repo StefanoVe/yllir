@@ -27,7 +27,7 @@ after(async () => {
 function idleAlign(): AlignService {
   return new AlignService({
     now: () => 0,
-    check: async () => false,
+    check: async () => 'none',
     chat: () => null,
     agent: () => ({ available: true }),
     language: () => 'en',
@@ -257,7 +257,7 @@ describe('alignment routes', () => {
     });
     const chat = createChatService(ctx, createFakeProvider([], { hang: true }), { headSha: async () => '' });
     ctx.chat = chat;
-    const align = createAlignService(ctx, { check: async () => true });
+    const align = createAlignService(ctx, { check: async () => 'needed' });
     const service = new UpdateService(fake.deps);
     const server = await serve(service, align);
     await call(server, 'POST', '/update/check');

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { writeShortcut } from './write-shortcut.mjs';
+import { writeShortcut, isOwnShortcut } from './write-shortcut.mjs';
 
 const IS_WINDOWS = process.platform === 'win32';
 
@@ -188,4 +188,20 @@ test('the shortcut reports a missing framework and exits non-zero (POSIX)', { sk
   });
   assert.equal(run.status, 1);
   assert.match(run.stdout, /I could not start the master screen/);
+});
+
+test('rendered darwin and win32 shortcuts are recognised as ours and leave no placeholder', (t) => {
+  const campaign = tempDir(t);
+  const cases = [
+    ['darwin', '/opt/yllir', 'Apri master screen.command'],
+    ['win32', 'C:\\Yllir\\framework', 'Apri master screen.cmd'],
+  ];
+  for (const [platform, frameworkRoot, name] of cases) {
+    const dir = fs.mkdtempSync(path.join(campaign, 'c-'));
+    const result = writeShortcut({ campaignRoot: dir, frameworkRoot, language: 'it', platform });
+    assert.equal(path.basename(result.path), name);
+    const body = fs.readFileSync(result.path, 'utf8');
+    assert.equal(isOwnShortcut(body), true, platform);
+    assert.doesNotMatch(body, /\{\{/, platform);
+  }
 });

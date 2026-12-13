@@ -1,0 +1,8 @@
+id: shortcut-v2
+after: [metadata-comment-v1, shortcut-v1]
+introduced_in: 0.122.0
+needed:
+  from_version_below: 0.122.0
+deterministic: deterministic.mjs
+guided: null
+complete: null

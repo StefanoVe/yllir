@@ -247,7 +247,7 @@ test('the generated .cmd prints its Italian message only after chcp 65001', () =
 test('every path variable in the generated .cmd is inside double quotes', () => {
   const text = shortcutLf('C:\\Yllir (x86)\\fw');
   const all = text.match(/%(FW|HERE|USERPROFILE)%/g) ?? [];
-  const quoted = text.match(/"%(FW|HERE|USERPROFILE)%/g) ?? [];
+  const quoted = text.match(/(?:"|set "[A-Z_]+=)%(FW|HERE|USERPROFILE)%/g) ?? [];
   assert.ok(all.length >= 6, `expected path expansions, found ${all.length}`);
   assert.equal(quoted.length, all.length);
 });
@@ -295,4 +295,44 @@ test('the .cmd message for echo escapes cmd special characters inside its block'
   const echo = shortcutLf('C:\\fw', 'it').split('\n').find((l) => l.trimStart().startsWith('echo '));
   assert.ok(echo, 'echo line present');
   assert.doesNotMatch(echo.replace(/\^[%^&|<>()]/g, ''), /[&|<>()]/);
+});
+
+// ---------- the .cmd framework choice ----------
+
+/** The PowerShell -Command text of the choice line in the rendered .cmd (between the outer quotes). */
+function choiceCommand(text) {
+  const line = text.split('\n').find((l) => l.startsWith('for /f "usebackq delims=" %%F in (`powershell'));
+  assert.ok(line, 'the choice line is present');
+  const match = line.match(/-Command "([^"]*)"/);
+  assert.ok(match, 'the choice line has a quoted -Command');
+  return match[1];
+}
+
+test('the generated .cmd picks the framework with one PowerShell call that reads YLLIR_RECORDED', () => {
+  const text = shortcutLf('C:\\fw', 'en');
+  assert.match(text, /^set "YLLIR_RECORDED=%RECORDED%"$/m);
+  const call = text.split('\n').filter((l) => l.includes('powershell'));
+  assert.equal(call.length, 2, 'one choice call and one start call');
+  assert.match(choiceCommand(text), /\$env:YLLIR_RECORDED/);
+});
+
+test('the choice command contains no characters cmd treats specially and parses as PowerShell', () => {
+  const command = choiceCommand(shortcutLf('C:\\fw', 'en'));
+  assert.doesNotMatch(command, /[%!^&|<>"]/);
+  assert.deepEqual(scanPowerShell(command), []);
+});
+
+test('the choice command compares versions numerically and skips discarded folders', () => {
+  const command = choiceCommand(shortcutLf('C:\\fw', 'en'));
+  assert.match(command, /\.orphaned_at/);
+  assert.match(command, /\$k -gt \$uK/);
+  assert.ok(command.includes('(\\d+)\\.(\\d+)\\.(\\d+)'), 'three numeric groups');
+  assert.match(command, /\*1000000000000/);
+});
+
+test('the choice falls back to the recorded path, then the baked default, and keeps the not-found check', () => {
+  const text = shortcutLf('C:\\fw', 'en');
+  assert.match(text, /^if "%FW%"=="" set "FW=%RECORDED%"$/m);
+  assert.ok(text.indexOf('set "FW=%%F"') < text.indexOf('set "FW=%RECORDED%"'));
+  assert.ok(text.indexOf('set "FW=%RECORDED%"') < text.indexOf('set "FW=C:\\fw"'));
 });

@@ -67,6 +67,16 @@ export function shortcutMissing(root, language) {
 }
 
 /**
+ * True when a real run would write the shortcut: the file is missing, or it carries the
+ * marker and its body differs. Writes nothing. On a platform without a shortcut it is false.
+ */
+export function shortcutWouldChange(campaignRoot, { language }) {
+  const root = path.resolve(campaignRoot);
+  const result = writeShortcut({ campaignRoot: root, frameworkRoot: frameworkRoot(), language: shortcutLanguage(language), dryRun: true });
+  return result.created;
+}
+
+/**
  * Writes the shortcut for this platform and ignores it in git. Throws on a write error.
  * @returns {{ path: string | null, created: boolean, ignoreChanged: boolean }}
  */

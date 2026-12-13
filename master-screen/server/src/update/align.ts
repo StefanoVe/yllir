@@ -7,10 +7,10 @@ import type { AlignState, AlignStatus, Turn } from '../../../shared/src/types.js
 import type { ChatService } from '../chat/index.js';
 import { campaignLanguage, TEXTS as CHAT_TEXTS, type Lang } from '../chat/text.js';
 import type { Ctx } from '../context.js';
-import { runAlignCheck } from './align-check.js';
+import { runAlignCheck, type AlignVerdict } from './align-check.js';
 import { ALIGN_MODEL, ALIGN_PROMPT, ALIGN_TEXTS, QUESTION_MARKER } from './align-text.js';
 
-/** How long a 'needed' or 'none' answer of the framework check is kept while nothing runs. */
+/** How long a 'needed', 'none' or 'older-framework' answer of the framework check is kept while nothing runs. */
 export const ALIGN_CACHE_MS = 30_000;
 
 type Phase = 'running' | 'waiting-answer' | 'done' | 'failed';
@@ -19,7 +19,7 @@ type StartResult = { ok: true; status: AlignStatus } | { ok: false; code: 409 | 
 export interface AlignDeps {
   now(): number;
   /** True when the campaign still needs the alignment. Rejects when the framework cannot be asked. */
-  check(): Promise<boolean>;
+  check(): Promise<AlignVerdict>;
   /** The chat service of the campaign; null when the chat routes are not registered. */
   chat(): ChatService | null;
   agent(): { available: boolean; reason?: string };
@@ -36,8 +36,8 @@ export class AlignService {
   /** Turns of the alignment conversation that are queued or running. */
   private readonly open = new Set<string>();
   private starting = false;
-  private cache: { at: number; needed: boolean } | null = null;
-  private inflight: Promise<boolean> | null = null;
+  private cache: { at: number; verdict: AlignVerdict } | null = null;
+  private inflight: Promise<AlignVerdict> | null = null;
 
   constructor(private readonly deps: AlignDeps) {
     deps.onTurn((turn) => this.onTurn(turn));
@@ -56,11 +56,12 @@ export class AlignService {
   /** The current state. While a run is active nothing is asked of the framework. */
   async status(): Promise<AlignStatus> {
     if (this.busy()) return { state: this.phase as AlignState, conversationId: this.conversationId };
-    const needed = await this.needed().catch((err: unknown) => {
+    const verdict = await this.verdict().catch((err: unknown) => {
       this.deps.log(`alignment check failed: ${errorText(err)}`);
-      return false;
+      return 'none' as const;
     });
-    if (needed) {
+    if (verdict === 'older-framework') return { state: 'older-framework', conversationId: null };
+    if (verdict === 'needed') {
       return this.phase === 'failed'
         ? { state: 'failed', conversationId: this.conversationId }
         : { state: 'needed', conversationId: null };
@@ -81,6 +82,7 @@ export class AlignService {
     this.starting = true;
     try {
       const current = await this.status();
+      if (current.state === 'older-framework') return { ok: false, code: 409, error: texts.olderFramework };
       if (current.state !== 'needed' && current.state !== 'failed') {
         return { ok: false, code: 409, error: texts.notNeeded };
       }
@@ -127,10 +129,13 @@ export class AlignService {
 
   /** Decides the state when the alignment turns have ended. */
   private async settle(outcome: Turn['state'], turnId: string): Promise<void> {
-    const needed = await this.needed(true).catch((err: unknown) => {
-      this.deps.log(`alignment check failed: ${errorText(err)}`);
-      return true; // unknown means not aligned yet
-    });
+    const needed = await this.verdict(true).then(
+      (verdict) => verdict === 'needed',
+      (err: unknown) => {
+        this.deps.log(`alignment check failed: ${errorText(err)}`);
+        return true; // unknown means not aligned yet
+      },
+    );
     if (this.open.size > 0) return; // a new turn of the alignment started while the check ran
     const answer = this.lastAgentMessage(turnId);
     if (outcome === 'done' && typeof answer === 'string' && answer.includes(QUESTION_MARKER)) {
@@ -163,14 +168,14 @@ export class AlignService {
     }
   }
 
-  private needed(fresh = false): Promise<boolean> {
+  private verdict(fresh = false): Promise<AlignVerdict> {
     if (!fresh && this.cache !== null && this.deps.now() - this.cache.at < ALIGN_CACHE_MS) {
-      return Promise.resolve(this.cache.needed);
+      return Promise.resolve(this.cache.verdict);
     }
     if (!fresh && this.inflight !== null) return this.inflight;
-    const check = this.deps.check().then((needed) => {
-      this.cache = { at: this.deps.now(), needed };
-      return needed;
+    const check = this.deps.check().then((verdict) => {
+      this.cache = { at: this.deps.now(), verdict };
+      return verdict;
     });
     const pending = check.finally(() => {
       if (this.inflight === pending) this.inflight = null;
