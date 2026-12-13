@@ -183,7 +183,7 @@ description: "Tasks for the master screen shortcut always opening the newest ins
   - `master-screen/VERSION` minor version, with the same version and its release URL in `yllir/master-screen.json`.
   - `yllir/news/<framework version>.md` in plain English, in the format of the existing news files. Say what changes for the master: the Yllir icon always opens the newest assistant, and an older screen now says so and can be closed. Say that the master has nothing to decide and that only the shortcut file is refreshed; no campaign document is touched.
   - Commit message: `Master screen shortcut opens the newest assistant; older screens never align newer campaigns; version X.Y.Z (master screen A.B.C)`, then `Refs #155` and the attribution line.
-- [ ] T024 Walk through quickstart.md §2–§5 by hand in temp folders. Record the result in a comment on #155. Leave §6 (the manual check on the author's machine, SC-003) to the author, and do not close #155 before that check.
+- [X] T024 Walk through quickstart.md §2–§5 by hand in temp folders. Record the result in a comment on #155. Leave §6 (the manual check on the author's machine, SC-003) to the author, and do not close #155 before that check.
 
 ## Dependencies & Execution Order
 
