@@ -79,7 +79,7 @@ All findings come from reading the master screen code on 2026-12-13 (master scre
 
 - **Frame color**: already there. The selection bar's color sends `frame.update` for frames.
 - **Scene (`scene_set`)**: missing. The scene strip on the board and the session window only show the place, moment and summary. Following the author's rule (missing becomes a Story 3 control), the scene strip gets an edit control that sends `position.set`.
-- **Reorder inside a frame (`board_reorder`)**: missing as an explicit action. Dragging moves a card, but the frame's slot order, which "arrange" uses, does not change. Proposal: when "arrange" runs on a frame, the order follows the cards' current reading order (top to bottom, then left to right) for cards the master moved by hand. Dragging then is the manual reorder, with no new button. **To confirm with the author** (Q-P2 in the plan).
+- **Reorder inside a frame (`board_reorder`)**: missing as an explicit action. Dragging moves a card, but the frame's slot order, which "arrange" uses, does not change. Decided (author, 2026-12-13): when "arrange" runs on a frame, the order follows the cards' current reading order (top to bottom, then left to right). Dragging is the manual reorder, with no new button. Implementation: before re-flowing a frame, "arrange" sorts its cards by position (the same `frame.reorder` order the agent can set). The agent's explicit `board_reorder` still repositions the cards, so its order is also the reading order.
 
 ## R9. Card actions and content at every zoom (Story 4, FR-014–016)
 
@@ -96,8 +96,7 @@ All findings come from reading the master screen code on 2026-12-13 (master scre
     - compact level: also subtitle and a short summary (3 lines);
     - full level: everything, stats included.
 - **Physical limit**: zoom goes down to 0.1. There, a minimum-size card (120×72 board px) is 12×7 px on screen and cannot hold a 28 px button.
-  - Proposal: below the zoom at which the action layer no longer fits inside the card, the layer stays at 28 px anchored on the card's corner and may overhang the card edge. It stays fully visible and clickable, but is no longer strictly inside the card.
-  - **To confirm with the author** (Q-P1 in the plan), since SC-006a says "inside the visible card".
+  - Decided (author, 2026-12-13): when the card on screen is smaller than the action layer (card width × zoom < 28 px plus padding, or height likewise), the layer is hidden. Buttons never overhang the card.
 - **Alternatives**:
   - Raising the minimum zoom was rejected without asking: it changes how far the master can see.
   - Giving cards a minimum on-screen size was rejected: cards would overlap when zoomed out.

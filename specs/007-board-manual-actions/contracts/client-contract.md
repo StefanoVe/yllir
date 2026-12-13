@@ -39,4 +39,4 @@ Every control has a tooltip and an `aria-label` from i18n parts in Italian and E
   - icon level: kind icon, title, portrait;
   - compact level: also subtitle and a summary of up to 3 lines;
   - full level: everything, stats included.
-- Below the zoom where the actions no longer fit inside the card, the action layer may overhang the card edge (pending Q-P1).
+- When the card on screen is smaller than the action layer, the layer is hidden (author decision). It never overhangs the card.

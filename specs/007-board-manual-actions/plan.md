@@ -88,6 +88,7 @@ master-screen/server/src/cockpit/actions.ts (+ test)      # doc ref schema block
 master-screen/server/src/cockpit/resolvers.ts (+ test)    # block resolution: found / fallback / missing; master flag
 master-screen/server/src/cockpit/doc-kind.ts (new, + test) # category → module kind, shared by api.ts and tools.ts
 master-screen/server/src/cockpit/api.ts (+ test)          # normalize kind of client doc module.show
+master-screen/server/src/cockpit/layout.ts (+ test)       # arrange keeps the dragged order inside a frame
 master-screen/server/src/cockpit/tools.ts (+ test)        # board_place quote → block; get_board block line
 master-screen/server/src/cockpit-host/refs.ts (+ test)    # inPublicText per image
 master-screen/server/src/routes/projector.test.ts         # projection never holds card text or master content
@@ -114,7 +115,7 @@ master-screen/VERSION 0.35.0, yllir/master-screen.json, yllir/.claude-plugin/plu
 Parallel executors never share a file:
 
 1. **Shared types + server blocks**: `types.ts`, `markdown.ts`, `actions.ts`, `resolvers.ts`, `cockpit-host/refs.ts`, `routes/projector.test.ts`. Covers R2, R3, the server part of R5 and FR-008. Goes first, because the other slices use its types.
-2. **Server kind + agent tools**: `doc-kind.ts`, `api.ts`, `tools.ts`. Covers R7 and the agent part of R2. Starts after 1.
+2. **Server kind + agent tools + arrange order**: `doc-kind.ts`, `api.ts`, `tools.ts`, `layout.ts`. Covers R7 and the agent part of R2. Starts after 1.
 3. **Client i18n scaffold**: the new parts files with every key of slices 4–7, and their registration in `it.ts` and `en.ts`. Goes before 4–7, so those slices never touch the shared i18n files.
 4. **Client document window**: `board-view.service.ts`, `doc-body.*`, `document-modal.ts`, and the fullscreen viewer in `cockpit/support/cockpit-viewer.ts` (no "project" for master cards). Covers R4 and R5. Starts after 1 and 3.
 5. **Client music**: `music-result.*`, `music-dock.*`. Covers R6. Starts after 3 and 4 (it needs `BoardViewService`).
@@ -122,10 +123,10 @@ Parallel executors never share a file:
 7. **Client canvas**: `canvas.*` and `geometry.ts` (toolbar groups, new frame, card action layer, per-zoom content, writing the view centre). Covers R9 and R10. Starts after 3 and 4. It edits files that slice 6 does not.
 8. **Docs, versions, news**: `API.md`, the master screen minor bump with the pin, the framework patch bump, the news file. One commit `Refs #152`.
 
-## Questions for the author (before /speckit-tasks)
+## Answers from the author (2026-12-13)
 
-- **Q-P1** (R9): at the farthest zooms a card is smaller on screen than a 28 px button. May the action buttons overhang the card edge there, staying fully visible and clickable? The alternative is to stop zooming out once a card gets that small. Proposed: overhang.
-- **Q-P2** (R8): the manual reorder inside a frame is done by dragging. "Arrange" on that frame then keeps the cards in their visual order (top to bottom, left to right), with no new button. Proposed: yes.
+- **Q-P1** (R9): when the card itself is smaller on screen than a button, the buttons are hidden. They never overhang the card.
+- **Q-P2** (R8): reorder by dragging; "arrange" keeps the dragged order (top to bottom, left to right), with no new button. This touches `server/src/cockpit/layout.ts` (+ test), in slice 2.
 
 ## Phase 0 and 1
 

@@ -6,6 +6,10 @@
 - `module.show` with a `doc` or `asset` reference sent by the client: the actions endpoint (`POST /api/cockpit/sessions/:id/actions`) **replaces `kind`** following research R7, in one shared helper that `board_place` also uses. The response and the board state are the same as for the agent placing that document or image.
 - Duplicate: `module.show` without `id`, whose kind and reference match an existing card, updates that card and does not add one (existing behavior).
 
+## Arrange
+
+"Arrange" on a frame first orders the frame's cards by their current position (top to bottom, then left to right), then re-flows them. A manual drag is the manual reorder.
+
 ## Card resolution (`cockpit/resolvers.ts`)
 
 The order of checks for a `doc` reference with a `block`:

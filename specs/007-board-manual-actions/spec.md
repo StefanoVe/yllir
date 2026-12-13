@@ -24,6 +24,8 @@
 - Q: On a touch screen (no hover), how does the "add to board" icon appear? → A: always visible, very faint, next to every block.
 - Q: What happens with images and maps inside a document? → A: they get the icon too, and it puts on the board an image card, the same card the agent places for an archive image.
 - Q: Is the inventory confirmed? → A: yes (A), with music cards (Story 2) and image cards (images inside documents, FR-001a) added by hand as part of it. Rows "to verify" become Story 3 controls if they turn out to be missing. `sheet_create` and `sheet_update` stay agent-only.
+- Q: At the farthest zooms a card can be smaller on screen than its buttons: what then? → A: when the card itself is smaller on screen than the button, the button may be hidden (author, 2026-12-13, during planning).
+- Q: How does the master reorder the cards inside a frame? → A: by dragging them; "arrange" then keeps the order the master gave, with no new button.
 - Q: How big are a card's action buttons on screen? → A: always the same size on screen, at every zoom.
 - Q: At the farthest zoom, are the action buttons shown on every card? → A: yes, always, on every card, at every zoom.
 - Q: Does the review cover only where the buttons sit, or also what the card shows at each zoom? → A: both: what a card shows at each zoom (title, summary, portrait, stats) is redesigned together with the buttons.
@@ -55,7 +57,7 @@
 | `board_frame` (rename, recolor) | Rename in place; color from the selection bar (verified 2026-12-13) | Already there |
 | `board_arrange` | Toolbar "arrange" | Already there |
 | `board_move`, `board_position` | Drag, resize | Already there |
-| `board_reorder` | Dragging moves a card, but the frame's order (used by "arrange") does not change (verified 2026-12-13) | Missing → Story 3; proposal pending: "arrange" keeps the order the master dragged |
+| `board_reorder` | Dragging moves a card, but the frame's order (used by "arrange") does not change (verified 2026-12-13) | Missing → Story 3: "arrange" keeps the order the master dragged (author, 2026-12-13); no new button |
 | `sheet_create`, `sheet_update` | None | Agent-only: they write campaign canon, which goes through the assistant's write cycle |
 | `scene_set` | None: the scene strip and the session window only show the scene (verified 2026-12-13) | **Missing → edit control on the scene strip (Story 3)** |
 | `ledger_note`, `ledger_update`, `ledger_remove` | Ledger panel on the board | Already there |
@@ -129,11 +131,11 @@ Added by the author (2026-12-13): the card's look and its actions need a review.
 
 **Acceptance Scenarios**:
 
-1. **Given** a creature card and a music card, **When** the master zooms to any level the board allows, **Then** each card's action buttons are fully visible, not cut, not covered by text and not pushed outside the card.
+1. **Given** a creature card and a music card, **When** the master zooms to any level at which the card is at least as large on screen as its buttons, **Then** each card's action buttons are fully visible, not cut, not covered by text and not pushed outside the card.
 2. **Given** any zoom level, **When** the master looks at a card's action buttons, **Then** they keep the same position on the card and the same size on screen.
 3. **Given** a long title or summary, **When** the text grows because the board is zoomed out, **Then** the text is cut or shortened, never the buttons.
 6. **Given** each zoom level, **When** the master looks at a card, **Then** it shows the content decided for that level (FR-016), and moving between levels never hides the actions.
-4. **Given** the farthest zoom, where a card shows only its icon and title, **When** the master looks at the card, **Then** its action buttons are shown, as at every other zoom, without hovering or selecting it.
+4. **Given** the farthest zoom, where a card shows only its icon and title, **When** the master looks at the card, **Then** its action buttons are shown without hovering or selecting it, as long as the card is at least as large on screen as a button. Below that, they are hidden.
 5. **Given** any card action, **When** the master uses only the keyboard, **Then** it is reachable and has a name in Italian and English, as today.
 
 ---
@@ -173,12 +175,13 @@ Added by the author (2026-12-13): the card's look and its actions need a review.
 - **FR-009**: The master MUST be able to create a frame by hand, around the selected cards or empty, and title it at once.
 - **FR-009a**: New board controls MUST act on the cards currently selected. With nothing selected they MUST do their empty version, and MUST NOT open a picker.
 - **FR-009b**: A document added by hand (from "add sheet" or from the document window) MUST become the same kind of card the agent would place for it, decided by the document's category in the campaign and not by fixed folder names. In particular a creature or character MUST become a creature or character card with its "fight" button, from which a fight can start.
+- **FR-009c**: After the master drags cards inside a frame, "arrange" on that frame MUST keep the cards in the order they were dragged into (top to bottom, then left to right), with the same result as the agent reordering that frame.
 - **FR-010a**: The master MUST be able to edit the scene (place, moment, summary) by hand from the scene strip of the board.
 - **FR-010**: Any other agent board action that the confirmed inventory marks "missing and makes sense by hand" MUST get a manual control in the toolbar or the selection bar.
 - **FR-011**: The toolbar MUST stay readable: related controls grouped with separators, and the less frequent ones moved into a menu, rather than one long row.
 - **FR-012**: Every new control MUST have a tooltip and an accessible name in Italian and English, MUST be reachable and usable with the keyboard alone, and MUST follow the look of the master screen.
 - **FR-013**: A block card MUST be linked to the heading its block sits under (or to the document, when there is no heading above it). It MUST stay valid as long as that heading exists, and find its block under it by place and mostly-same text, falling back to the heading's section when the block is not found. When the heading no longer exists, the card MUST say so in the campaign language and still open its document.
-- **FR-014**: The actions of a card (today "fight" and "play", plus any added by this feature) MUST be placed relative to the card itself, not in the flow of its text. They MUST be shown on every card at every zoom level the board allows, fully visible and usable, at the same size on screen whatever the zoom.
+- **FR-014**: The actions of a card (today "fight" and "play", plus any added by this feature) MUST be placed relative to the card itself, not in the flow of its text. They MUST be shown on every card at every zoom level the board allows, fully visible and usable, at the same size on screen whatever the zoom. The one exception: when the card itself is smaller on screen than a button, its buttons MAY be hidden.
 - **FR-015**: When zooming changes how much text a card shows, the text MUST give way (cut or shortened), never the card's actions.
 - **FR-016**: What a card shows at each zoom level (kind icon, title, subtitle, summary, portrait, stats) MUST be redesigned together with its actions, and decided per level, so the card stays readable and its actions stay visible at every level. Decided (author, 2026-12-13): farthest zoom = kind icon, title and the portrait if there is one; middle = also subtitle and a short summary; nearest = everything, stats included.
 
@@ -200,7 +203,7 @@ Added by the author (2026-12-13): the card's look and its actions need a review.
 - **SC-004**: In a test campaign with seeded master-only blocks, 0 master-only cards or texts reach the projector or any player-facing view.
 - **SC-005**: 100% of new controls have an Italian and an English name and tooltip, and can be reached and used with the keyboard alone.
 - **SC-006**: The toolbar shows no more always-visible controls than today plus three.
-- **SC-006a**: At each of at least five zoom levels from the farthest to the nearest, 100% of the actions of a creature card and a music card are fully inside the visible card and can be clicked.
+- **SC-006a**: At each of at least five zoom levels from the farthest to the nearest, 100% of the actions of a creature card and a music card are fully inside the visible card and can be clicked, whenever the card is at least as large on screen as its buttons. Smaller cards may show no buttons.
 - **SC-007**: The inventory with a decision for every agent tool is recorded on issue #152 and confirmed by the author (done 2026-12-13), and every "to verify" row is checked during planning.
 
 ## Assumptions
