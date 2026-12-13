@@ -153,7 +153,7 @@ If the master screen still starts on a version older than the one the campaign w
 
 - **SC-001**: In 100% of test runs where an older conversation starts after a newer one, the record still names the newer version.
 - **SC-002**: In 100% of test runs where the recorded location is missing, empty or unreadable, the record names a working installation after any conversation starts.
-- **SC-003**: After an update with old conversations still open, the master opens the master screen from the shortcut and sees the new version with no update/alignment window, in a manual check on the author's machine.
+- **SC-003**: In an end-to-end check before release (isolated home and plugin cache holding the old version marked as discarded and the new one, the screen built locally, a campaign aligned by the new version), an old session start followed by opening the shortcut shows the new version with no update/alignment window. Acceptance never requires a published release (author decision, 2026-12-13).
 - **SC-004**: Starting a conversation takes no noticeably longer than before (well under a tenth of a second added).
 - **SC-005**: The master never has to recreate a campaign shortcut by hand for the fix to take effect.
 - **SC-006**: In 100% of test runs where the screen runs an older version than the campaign's aligned one, no alignment starts and the master can close the message in one click.

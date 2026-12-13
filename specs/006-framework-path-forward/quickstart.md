@@ -47,6 +47,6 @@ Stamp a test campaign `.campaign/version.yaml` with a version above the installe
 - `node yllir/skills/library/update/scripts/update-campaign.mjs <campaign> --dry-run` → `status: failed`, code `campaign-newer`, `git status` clean;
 - start the master screen on it → the plain "older version" message, Close works, no alignment conversation is created.
 
-## 6. Manual check on the author's machine (SC-003)
+## 6. End-to-end check before release (SC-003)
 
-After installing the release: keep an old Claude window open, restart it, open the master screen from the campaign shortcut. Expected: the screen reports the new version, no alignment window.
+In a scratch folder: a temp home, a fake plugin cache with a copy of the installed old version (marked `.orphaned_at`) and the new version from HEAD, the master screen built locally and placed in `<home>/.yllir/master-screen/<version>/` with `.verified`, and a copy of a testbench campaign aligned by the new version (guided parts marked complete). Run the old version's `session-start.mjs` with `YLLIR_HOME_DIR`, then the campaign shortcut with `HOME`, `YLLIR_HOME` and `YLLIR_OPEN_LOG`. Expected: `/api/status` reports the new framework, `/api/update/align` is `none`. A published release is never needed.
