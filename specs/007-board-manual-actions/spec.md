@@ -15,6 +15,11 @@
 - Q: What does a card made from a heading hold? → A: the heading with its whole section, the same as today's section cards. Every other block gives just that block.
 - Q: When the source document changes later, does the card follow it? → A: it follows the live document, like section cards today. If the passage is gone, the card says so (FR-013).
 - Q: Which views offer the "add to board" icon? → A: only the document window opened from the board (cockpit). The standalone reader is out of scope.
+- Q: When a passage on the board is reworded in its document, does its card still find it? → A: yes (B). The link is on the heading the passage sits under, not on the passage's text: the card stays valid as long as that heading exists. Under it, the passage is found by its place and mostly-same text.
+- Q: Where on the board does a card added by hand appear? → A: always in the middle of the current view, like "add note" today.
+- Q: After adding a passage, does the document window stay open? → A: yes; a short "added to the board" message confirms each click, so several passages can be added in a row.
+- Q: Where do the remaining board controls (such as "new frame") take their cards from? → A: from the cards already selected on the board, like pin, link and delete today; with nothing selected they do the empty version (for example an empty frame in the middle of the view). No picker. (Answers issue open question 2.)
+- Q: Do fight actions stay in the combat panel or also go on the board? → A: starting a fight stays where it is (the card's "fight" button and the combat panel), not in the toolbar. But adding a creature to the fight from its card on the board, by hand, is wanted. (Answers issue open question 3.)
 
 ## Context (from the issue and the current screen)
 
@@ -46,7 +51,8 @@
 | `sheet_create`, `sheet_update` | None | Agent-only: they write campaign canon, which goes through the assistant's write cycle |
 | `scene_set` | Session window (to verify) | Already there if verified |
 | `ledger_note`, `ledger_update`, `ledger_remove` | Ledger panel on the board | Already there |
-| `combat_*`, `battle_map_set`, `battle_move`, `combat_card_set` | "Fight" button on a card, combat panel and battle screen | Stay in the combat panel (proposal, open question 3) |
+| `combat_add` from a card on the board, while a fight is running | None found (the combat panel can add a combatant, but not from a board card) | **Missing → "add to the fight" on the selected creature cards (Story 3)** |
+| `combat_start`, other `combat_*`, `battle_map_set`, `battle_move`, `combat_card_set` | "Fight" button on a card, combat panel and battle screen | Stay where they are (author, 2026-12-13) |
 | `music_play`, `music_stop` | Music player, play button on a music card | Already there |
 | `open_source` | Selection bar "open" | Already there |
 
@@ -63,7 +69,7 @@ During a session the master reads a document in the screen (a place, a character
 **Acceptance Scenarios**:
 
 1. **Given** a document open in the reader, **When** the master hovers or focuses a block (heading, paragraph, list item, checkbox, table row, quote), **Then** a small semi-transparent "add to board" icon appears next to that block only, and disappears when the pointer or focus leaves it.
-2. **Given** that icon, **When** the master clicks it (or presses Enter on it), **Then** a card with that block appears on the board within one second, shows which document it comes from, and the reader confirms it briefly in the campaign language.
+2. **Given** that icon, **When** the master clicks it (or presses Enter on it), **Then** a card with that block appears on the board within one second, shows which document it comes from, the document window stays open, and a short "added to the board" message in the campaign language confirms it.
 3. **Given** the icon of a heading, **When** the master clicks it, **Then** the card holds the heading with its whole section (up to the next heading of the same or a higher level), like today's section cards.
 4. **Given** a card made from a block, **When** the master opens it, **Then** the document opens at that block.
 5. **Given** a card made from a block, **When** the master or the agent later changes the source document, **Then** the card shows the current text of that block the next time the board shows it (it follows the source, it keeps no snapshot).
@@ -90,7 +96,7 @@ While looking for a track for the next scene, the master finds the right one in 
 
 ### User Story 3 - The few board actions still missing by hand (Priority: P3)
 
-The master groups cards into a new frame by hand: they select cards and choose "new frame", or create an empty frame from the toolbar, and give it a title. Any other action that the inventory finds missing gets a control in the same place and style. The toolbar stays short: related controls are grouped, and the less frequent ones sit in a menu.
+The master groups cards into a new frame by hand, and during a fight adds a creature that is on the board to it: they select cards and choose "new frame", or create an empty frame from the toolbar, and give it a title. Any other action that the inventory finds missing gets a control in the same place and style. The toolbar stays short: related controls are grouped, and the less frequent ones sit in a menu.
 
 **Why this priority**: The author calls it secondary. The inventory shows that most of the agent's board actions are already reachable by hand.
 
@@ -100,15 +106,20 @@ The master groups cards into a new frame by hand: they select cards and choose "
 
 1. **Given** one or more selected cards, **When** the master chooses "new frame", **Then** a frame is created around those cards, its title is ready to type, and the cards are inside it.
 2. **Given** no selection, **When** the master chooses "new frame" from the toolbar, **Then** an empty frame appears in the middle of the view with its title ready to type.
-3. **Given** every new control, **When** the master uses only the keyboard, **Then** they can reach it, read its name (aloud with a screen reader too) and use it, in Italian and in English.
+3. **Given** a fight is running and a creature card is on the board, **When** the master selects that card and chooses "add to the fight", **Then** the creature joins the running fight from its sheet, as when the agent adds it, and the combat panel shows it.
+4. **Given** no fight is running, **When** the master selects a creature card, **Then** "add to the fight" is not offered.
+5. **Given** every new control, **When** the master uses only the keyboard, **Then** they can reach it, read its name (aloud with a screen reader too) and use it, in Italian and in English.
 
 ---
 
 ### Edge Cases
 
 - A block inside the master-only part of a document: the card is marked master-only and never leaves the master's board (FR-008).
-- The same block is added twice: the board shows the existing card (brought into view and briefly highlighted) instead of a duplicate.
-- The source block no longer exists (deleted or rewritten beyond recognition): the card says its source passage is no longer in the document and still opens the document. It does not fail or disappear without notice.
+- The same block is added twice: no duplicate; the confirmation says it is already on the board, and the existing card is brought into view and briefly highlighted on the board.
+- The passage is reworded but its heading is still there: the card stays valid and shows the passage found under that heading, by its place and mostly-same text.
+- The passage cannot be found under a heading that still exists (deleted, or rewritten beyond recognition): the card stays valid, shows that heading's section and opens the document at the heading.
+- The heading the passage sat under no longer exists (deleted or renamed): the card says its source passage is no longer in the document and still opens the document. It does not fail or disappear without notice.
+- A passage before the first heading, or in a document with no headings: the card is linked to the document itself, and the same rules apply with the document in place of the heading.
 - A document with two identical passages (for example two "Treasure" list items): each card points to its own one.
 - Very long blocks (a long table, a long paragraph): the card shows a summary and the whole block on open, like section cards today.
 - Blocks that are not text (images, embedded maps, horizontal rules): no icon, or the existing image path instead (to decide in planning).
@@ -123,22 +134,26 @@ The master groups cards into a new frame by hand: they select cards and choose "
 - **FR-001**: The document window opened from the board MUST show, for each addressable block of a document (heading, paragraph, list item, checkbox item, table row, quote), a small semi-transparent "add to board" control on hover and on keyboard focus, and only for that block.
 - **FR-002**: Using that control MUST put on the board one card made from that block, linked to its document and its position in the document, with the same kind of result as the agent placing a document section.
 - **FR-002a**: A card made from a heading MUST hold the heading with its whole section. A card made from any other block MUST hold only that block.
+- **FR-002b**: A card added by hand (block or music) MUST appear in the middle of the current board view, as "add note" does today.
+- **FR-002c**: After adding a block, the document window MUST stay open and show a short confirmation in the campaign language, so the master can add several blocks in a row.
 - **FR-003**: A block card MUST open its document at that block.
 - **FR-004**: The board MUST be able to hold a card for any addressable block, not only for a heading's section, and the agent MUST be able to read, place, move, frame, link and remove such cards like any other card.
 - **FR-005**: The music library list, search results and the player MUST offer "add to board" for a track, which puts a music card for that track on the board. It MUST be hidden when the music library is not available.
 - **FR-006**: Every manual action MUST change the board through the same board action the matching agent tool uses, so a manual card and an agent card for the same content are the same card, and the board state is the same whichever path made it.
-- **FR-007**: Adding a block or track that already has a card on the board MUST bring the existing card into view instead of making a duplicate.
+- **FR-007**: Adding a block or track that already has a card on the board MUST NOT make a duplicate: the confirmation says it is already on the board, and the existing card is brought into view on the board (once the document window is closed, for a block).
 - **FR-008**: A card made from a block of the master-only part of a document MUST carry that mark, MUST stay on the master's board only, and MUST never be sent to the projector, a player view, the public encyclopedia, an image service, a web search or a reviewer of player-facing text.
 - **FR-009**: The master MUST be able to create a frame by hand, around the selected cards or empty, and title it at once.
+- **FR-009a**: New board controls MUST act on the cards currently selected. With nothing selected they MUST do their empty version, and MUST NOT open a picker.
+- **FR-009b**: While a fight is running, the master MUST be able to add the selected character or creature cards of the board to that fight by hand, with the same result as the agent adding a combatant from that document. With no fight running, the control is not offered (starting a fight stays with the card's "fight" button).
 - **FR-010**: Any other agent board action that the confirmed inventory marks "missing and makes sense by hand" MUST get a manual control in the toolbar or the selection bar.
 - **FR-011**: The toolbar MUST stay readable: related controls grouped with separators, and the less frequent ones moved into a menu, rather than one long row.
 - **FR-012**: Every new control MUST have a tooltip and an accessible name in Italian and English, MUST be reachable and usable with the keyboard alone, and MUST follow the look of the master screen.
-- **FR-013**: When a block card's source passage can no longer be found, the card MUST say so in the campaign language and still open its document.
+- **FR-013**: A block card MUST be linked to the heading its block sits under (or to the document, when there is no heading above it). It MUST stay valid as long as that heading exists, and find its block under it by place and mostly-same text, falling back to the heading's section when the block is not found. When the heading no longer exists, the card MUST say so in the campaign language and still open its document.
 
 ### Key Entities *(include if feature involves data)*
 
 - **Block card**: a board card made from one block of a document. It knows its document, the block's position, whether the block is master-only, and shows the current text of that block (it follows the source). A heading block covers its whole section.
-- **Block address**: a way to name one block of a document (heading, paragraph, list item, table row…) that is stable enough to find it again after small edits elsewhere in the document.
+- **Block address**: a way to name one block of a document (heading, paragraph, list item, table row…) made of the heading the block sits under (or the document itself) plus the block's place and text under that heading. The heading decides whether the card is valid. Place and text find the block, tolerating small rewordings.
 - **Music card**: a board card for one track of the music library, with its title and a play control (it exists today. Only the manual way to make one is new).
 - **Frame**: a titled, optionally colored group of cards on the board (exists today. Only manual creation is new).
 - **Inventory**: the table agent tool → manual entry point → decision, recorded on issue #152.
@@ -158,8 +173,8 @@ The master groups cards into a new frame by hand: they select cards and choose "
 ## Assumptions
 
 - The inventory above is a proposal built from the current screen. Rows marked "to verify" are checked during planning. The author confirms it on #152 (issue acceptance item 1). It answers open question 1 of the issue, pending that confirmation.
-- Proposal (open question 2): new board controls act on the current selection, as the selection bar already does. A picker opens only when no selection makes sense (for example "new frame" with nothing selected makes an empty frame).
-- Proposal (open question 3): fight actions stay in the combat panel and on the card's "fight" button. They do not appear in the toolbar.
+- Decided (author, 2026-12-13, open question 2): new board controls act on the current selection, as the selection bar already does. With nothing selected they do the empty version (for example "new frame" makes an empty frame). There is no picker.
+- Decided (author, 2026-12-13, open question 3): starting a fight and the other fight actions stay in the combat panel and on the card's "fight" button, not in the toolbar. Adding a creature to a running fight from its board card is in scope (FR-009b).
 - Proposal (open question 4): this story stays separate from #54 (parity between master screen and terminal operations). This story covers only board, reader and music entry points in the cockpit.
 - `sheet_create` and `sheet_update` stay agent-only: they write campaign canon, which goes through the assistant's write cycle with its checks. A block card is a view of a document, not a copy into the canon.
 - A place's music entry (the verified links that the music search writes in the master-only part of a sheet) is a block like any other: its icon makes a master-only block card. Turning such a link into a playable music card is out of scope unless the link is a track of the music library.
