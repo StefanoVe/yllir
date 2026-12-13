@@ -24,6 +24,9 @@
 - Q: On a touch screen (no hover), how does the "add to board" icon appear? → A: always visible, very faint, next to every block.
 - Q: What happens with images and maps inside a document? → A: they get the icon too, and it puts on the board an image card, the same card the agent places for an archive image.
 - Q: Is the inventory confirmed? → A: yes (A), with music cards (Story 2) and image cards (images inside documents, FR-001a) added by hand as part of it. Rows "to verify" become Story 3 controls if they turn out to be missing. `sheet_create` and `sheet_update` stay agent-only.
+- Q: How big are a card's action buttons on screen? → A: always the same size on screen, at every zoom.
+- Q: At the farthest zoom, are the action buttons shown on every card? → A: yes, always, on every card, at every zoom.
+- Q: Does the review cover only where the buttons sit, or also what the card shows at each zoom? → A: both: what a card shows at each zoom (title, summary, portrait, stats) is redesigned together with the buttons.
 
 ## Context (from the issue and the current screen)
 
@@ -115,6 +118,25 @@ The master groups cards into a new frame by hand, and a creature they add by han
 
 ---
 
+### User Story 4 - Card actions stay usable at every zoom (Priority: P2)
+
+Added by the author (2026-12-13): the card's look and its actions need a review. Today a card changes with the zoom: its text grows when zoomed out, the summary and stats come and go, and its buttons (the "fight" button, the music "play" button) sit in the flow of the text, at a fixed size. Zoomed out, they shrink or get pushed out of sight. The actions must belong to the card, not to its text, so that at every zoom level they stay fully visible and usable.
+
+**Why this priority**: The cards made by hand in Stories 1–3 (creatures to fight, music to play) are only useful if their buttons can be pressed at the zoom the master is using during play.
+
+**Independent Test**: Put a creature card and a music card on the board; zoom from the farthest to the nearest level in steps; at each step the "fight" and "play" buttons are fully visible, the same size on screen, and work.
+
+**Acceptance Scenarios**:
+
+1. **Given** a creature card and a music card, **When** the master zooms to any level the board allows, **Then** each card's action buttons are fully visible, not cut, not covered by text and not pushed outside the card.
+2. **Given** any zoom level, **When** the master looks at a card's action buttons, **Then** they keep the same position on the card and the same size on screen.
+3. **Given** a long title or summary, **When** the text grows because the board is zoomed out, **Then** the text is cut or shortened, never the buttons.
+6. **Given** each zoom level, **When** the master looks at a card, **Then** it shows the content decided for that level (FR-016), and moving between levels never hides the actions.
+4. **Given** the farthest zoom, where a card shows only its icon and title, **When** the master looks at the card, **Then** its action buttons are shown, as at every other zoom, without hovering or selecting it.
+5. **Given** any card action, **When** the master uses only the keyboard, **Then** it is reachable and has a name in Italian and English, as today.
+
+---
+
 ### Edge Cases
 
 - A block inside the master-only part of a document: the card is marked master-only and never leaves the master's board (FR-008).
@@ -154,6 +176,9 @@ The master groups cards into a new frame by hand, and a creature they add by han
 - **FR-011**: The toolbar MUST stay readable: related controls grouped with separators, and the less frequent ones moved into a menu, rather than one long row.
 - **FR-012**: Every new control MUST have a tooltip and an accessible name in Italian and English, MUST be reachable and usable with the keyboard alone, and MUST follow the look of the master screen.
 - **FR-013**: A block card MUST be linked to the heading its block sits under (or to the document, when there is no heading above it). It MUST stay valid as long as that heading exists, and find its block under it by place and mostly-same text, falling back to the heading's section when the block is not found. When the heading no longer exists, the card MUST say so in the campaign language and still open its document.
+- **FR-014**: The actions of a card (today "fight" and "play", plus any added by this feature) MUST be placed relative to the card itself, not in the flow of its text. They MUST be shown on every card at every zoom level the board allows, fully visible and usable, at the same size on screen whatever the zoom.
+- **FR-015**: When zooming changes how much text a card shows, the text MUST give way (cut or shortened), never the card's actions.
+- **FR-016**: What a card shows at each zoom level (kind icon, title, subtitle, summary, portrait, stats) MUST be redesigned together with its actions, and decided per level, so the card stays readable and its actions stay visible at every level. Proposal, to confirm: farthest zoom = kind icon, title and the portrait if there is one; middle = also subtitle and a short summary; nearest = everything, stats included.
 
 ### Key Entities *(include if feature involves data)*
 
@@ -173,6 +198,7 @@ The master groups cards into a new frame by hand, and a creature they add by han
 - **SC-004**: In a test campaign with seeded master-only blocks, 0 master-only cards or texts reach the projector or any player-facing view.
 - **SC-005**: 100% of new controls have an Italian and an English name and tooltip, and can be reached and used with the keyboard alone.
 - **SC-006**: The toolbar shows no more always-visible controls than today plus three.
+- **SC-006a**: At each of at least five zoom levels from the farthest to the nearest, 100% of the actions of a creature card and a music card are fully inside the visible card and can be clicked.
 - **SC-007**: The inventory with a decision for every agent tool is recorded on issue #152 and confirmed by the author (done 2026-12-13), and every "to verify" row is checked during planning.
 
 ## Assumptions
