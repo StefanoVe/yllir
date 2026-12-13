@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { Turn } from '../../shared/src/types.js';
 import { Bus } from './bus.js';
 import type { ChatService } from './chat/index.js';
+import { Presence } from './presence.js';
 
 /** The bus also remembers which chat turns are queued or running, from their `turn` events. */
 class TurnTrackingBus extends Bus {
@@ -44,6 +45,8 @@ export interface Ctx {
   frameworkRoot: string;
   port: number;
   bus: Bus;
+  /** Open browser windows, from their presence beats. */
+  presence: Presence;
   log(msg: string): void;
   state: { dir: string };
   /** Whether the agent can run; the reason is plain language in the campaign language. */
@@ -82,6 +85,7 @@ export function createCtx(opts: CreateCtxOptions): Ctx {
     frameworkRoot: opts.frameworkRoot,
     port: opts.port,
     bus,
+    presence: new Presence(),
     log,
     state: { dir: path.join(opts.campaignRoot, '.campaign', 'state', 'master-screen') },
     agentStatus: opts.agentStatus ?? (() => ({ available: false, reason: 'Not configured' })),

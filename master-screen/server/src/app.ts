@@ -14,6 +14,7 @@ import { registerEventsRoutes } from './routes/events.js';
 import { registerLiveRoutes } from './routes/live.js';
 import { registerMusicRoutes } from './routes/music.js';
 import { registerPlotRoutes } from './routes/plot.js';
+import { registerPresenceRoutes } from './routes/presence.js';
 import { registerStatusRoutes } from './routes/status.js';
 import { createSiteRouter, registerEncyclopediaRoutes } from './routes/encyclopedia.js';
 import { registerProjectorRoutes } from './routes/projector.js';
@@ -50,7 +51,7 @@ function errorHandler(ctx: Ctx): express.ErrorRequestHandler {
   };
 }
 
-export function createApp(ctx: Ctx): express.Express {
+export function createApp(ctx: Ctx, options: { publicDir?: string } = {}): express.Express {
   const app = express();
   app.disable('x-powered-by');
   app.use(
@@ -69,6 +70,7 @@ export function createApp(ctx: Ctx): express.Express {
 
   const api = express.Router();
   registerStatusRoutes(api, ctx);
+  registerPresenceRoutes(api, ctx);
   registerEventsRoutes(api, ctx);
   registerDocsRoutes(api, ctx);
   registerChangesRoutes(api, ctx);
@@ -91,10 +93,27 @@ export function createApp(ctx: Ctx): express.Express {
   // The built atlas master site, same origin, read-only, with its own CSP (the viewer in the atlas page).
   app.use('/atlas', createAtlasSiteRouter(ctx));
 
-  const indexFile = path.join(PUBLIC_DIR, 'index.html');
+  const publicDir = options.publicDir ?? PUBLIC_DIR;
+  const indexFile = path.join(publicDir, 'index.html');
   if (fs.existsSync(indexFile)) {
-    app.use(express.static(PUBLIC_DIR, { index: false }));
+    app.use(express.static(publicDir, { index: false }));
+    // A missing built asset (root files and /media/) is a 404, never index.html: an old page must not
+    // receive HTML as a script. Client routes with a dot in their last segment still get index.html.
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        next();
+        return;
+      }
+      const lastSegment = req.path.split('/').pop() ?? '';
+      const isAssetPath = /^\/[^/]+$/.test(req.path) || req.path.startsWith('/media/');
+      if (isAssetPath && /\.[A-Za-z0-9]{1,8}$/.test(lastSegment)) {
+        res.status(404).type('text/plain').send('Not found.');
+        return;
+      }
+      next();
+    });
     app.get(/^\/(?!api(?:\/|$)).*/, (_req, res, next) => {
+      res.set('Cache-Control', 'no-cache');
       res.sendFile(indexFile, (err) => {
         if (err) next(err);
       });

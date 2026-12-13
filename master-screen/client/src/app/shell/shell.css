@@ -269,3 +269,88 @@
   outline: 2px solid var(--color-bg);
   outline-offset: 0;
 }
+
+/* A newer screen is ready: a solid frame (the preview strip is dashed), with the reload button inside. */
+.update-ready {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+}
+
+.update-ready-button {
+  margin-left: auto;
+  padding: 4px 10px;
+}
+
+/* A quiet note that an older screen is still running: same family as the preview strip, no action. */
+.screen-outdated {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0 0 var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+}
+
+/* The waiting layer covers the whole window. The page underneath stays mounted (typed text is kept) and is made inert.
+   z-index sits above the page and the music bar (30) and below the update notice (40) and the update alignment (55). */
+.window-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-3);
+  background: color-mix(in srgb, var(--color-bg) 92%, transparent);
+}
+
+.window-overlay-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 28rem;
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-align: center;
+}
+
+.window-overlay-logo {
+  display: block;
+  width: 40px;
+  height: auto;
+  pointer-events: none;
+  user-select: none;
+}
+
+.window-overlay-title {
+  margin: 0;
+  font-size: var(--font-size-md, 1rem);
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.window-overlay-card:focus {
+  outline: none;
+}
+
+.window-overlay-card .btn:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}

@@ -3,6 +3,7 @@ import http from 'node:http';
 import os from 'node:os';
 import { after, before, describe, it } from 'node:test';
 import express from 'express';
+import { readCampaignSummary } from '../campaign.js';
 import { createCtx, type Ctx } from '../context.js';
 import { startServer, type RunningServer } from '../testing.js';
 import { registerEventsRoutes } from './events.js';
@@ -75,12 +76,32 @@ describe('GET /api/events', () => {
     const stream = await openStream(server.port);
     await waitUntil(() => stream.text().includes('event: hello'));
     assert.match(stream.text(), /^retry: 3000$/m);
-    assert.match(stream.text(), /event: hello\ndata: \{"serverTime":"[^"]+"\}\n\n/);
+    assert.match(stream.text(), /event: hello\ndata: \{"serverTime":"[^"]+",/);
+    assert.match(stream.text(), /"screenVersion":"[^"]+"/);
+    assert.match(stream.text(), /"campaignSlug":"[^"]*"\}\n\n/);
     // hello is not in the ring buffer: the first published event gets id 1
     assert.equal(ctx.bus.publish('changes', {}), 1);
     await waitUntil(() => stream.text().includes('event: changes'));
     stream.close();
     await waitUntil(() => ctx.bus.clientCount() === 0);
+  });
+
+  it('hello data carries serverTime, screenVersion and the campaign slug', async () => {
+    const stream = await openStream(server.port);
+    try {
+      await waitUntil(() => stream.text().includes('event: hello'));
+      const match = /event: hello\ndata: (.+)\n\n/.exec(stream.text());
+      assert.ok(match, 'hello frame is complete');
+      const data = JSON.parse(match[1]) as { serverTime: unknown; screenVersion: unknown; campaignSlug: unknown };
+      assert.equal(typeof data.serverTime, 'string');
+      assert.equal(typeof data.screenVersion, 'string');
+      assert.notEqual(data.screenVersion, '');
+      // the fixture has no campaign.yaml, so the slug comes from the folder name via readCampaignSummary
+      assert.equal(data.campaignSlug, (await readCampaignSummary(ctx)).campaign.slug);
+    } finally {
+      stream.close();
+      await waitUntil(() => ctx.bus.clientCount() === 0);
+    }
   });
 
   it('replays missed events from the Last-Event-ID header', async () => {

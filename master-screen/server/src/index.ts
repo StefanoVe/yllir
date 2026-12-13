@@ -13,6 +13,7 @@ import { agentStatus } from './agent/index.js';
 import { startWatcher } from './docs/watcher.js';
 import { setExternalFrameworkRoot } from './docs/external.js';
 import { startLiveWatcher } from './live/watcher.js';
+import { watchExitWhenClosed } from './exit-when-closed.js';
 
 const DEFAULT_PORT = 4317;
 const PORT_ATTEMPTS = 200;
@@ -26,7 +27,7 @@ const USAGE = [
   '  --framework <folder>  the Yllir plugin folder (must contain scripts/engine.mjs)',
   '  --port <n>            port on 127.0.0.1 (default: first free port from 4317)',
   '  --open                open the screen in the default browser',
-  '  --exit-when-closed    exit 60 s after the last browser tab was closed',
+  '  --exit-when-closed    exit 60 s after no browser window is open any more',
   '  --help                show this help',
 ].join('\n');
 
@@ -260,18 +261,15 @@ async function main(): Promise<void> {
   process.on('SIGTERM', () => void shutdown(0));
 
   if (values['exit-when-closed']) {
-    let sawClient = false;
-    let timer: NodeJS.Timeout | null = null;
-    ctx.bus.onClientsChange((count) => {
-      if (count > 0) {
-        sawClient = true;
-        if (timer) clearTimeout(timer);
-        timer = null;
-        return;
-      }
-      if (sawClient && timer === null) {
-        timer = setTimeout(() => void shutdown(0), EXIT_GRACE_MS);
-      }
+    watchExitWhenClosed({
+      isAlive: () => ctx.presence.isAlive(ctx.bus.clientCount()),
+      onChange: (cb) => {
+        ctx.bus.onClientsChange(() => cb());
+        ctx.presence.onChange(cb);
+      },
+      graceMs: EXIT_GRACE_MS,
+      checkEveryMs: 15_000,
+      shutdown: () => void shutdown(0),
     });
   }
 

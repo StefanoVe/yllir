@@ -1,8 +1,8 @@
-import { Component, DOCUMENT, DestroyRef, ElementRef, HostListener, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DOCUMENT, DestroyRef, ElementRef, HostListener, afterRenderEffect, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { Title } from '@angular/platform-browser';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { BookOpen, LucideAngularModule, Dices, Eye, EyeOff, GitBranch, Library, Map as MapIcon, Monitor, MonitorOff, Music, Projector, Search, Settings, SunMoon, WifiOff } from 'lucide-angular';
+import { BookOpen, LucideAngularModule, Dices, Eye, EyeOff, GitBranch, Info, Library, Map as MapIcon, Monitor, MonitorOff, Music, Projector, RefreshCw, Search, Settings, SunMoon, WifiOff } from 'lucide-angular';
 import { filter, map } from 'rxjs';
 import { LiveService } from '../core/live.service';
 import { SettingsService } from '../core/settings.service';
@@ -11,6 +11,7 @@ import { MusicDock } from '../music/music-dock';
 import { MusicPlayerService } from '../music/music-player.service';
 import { PrefsService } from '../core/prefs.service';
 import { StatusService } from '../core/status.service';
+import { WindowRoleService } from '../core/window-role.service';
 import { UpdateService } from '../core/update';
 import { ThemeService } from '../core/theme.service';
 import { CockpitViewer } from '../cockpit/support/cockpit-viewer';
@@ -37,9 +38,10 @@ export class Shell {
   readonly viewMode = inject(ViewModeService);
   readonly palette = inject(PaletteController);
   readonly projector = inject(ProjectorService);
+  readonly windowRole = inject(WindowRoleService);
   private readonly router = inject(Router);
   private readonly prefs = inject(PrefsService);
-  private readonly status = inject(StatusService);
+  readonly status = inject(StatusService);
   private readonly titleService = inject(Title);
   private readonly music = inject(MusicPlayerService);
   private readonly musicApi = inject(MusicApiService);
@@ -52,7 +54,11 @@ export class Shell {
   readonly showUpdateNotice = this.updates.showNotice;
   readonly settingsLabel = computed(() => this.i18n.t(this.showUpdateNotice() ? 'shell.updateNotice' : 'nav.settings'));
 
-  readonly icons = { Dices, GitBranch, Library, Music, BookOpen, MapIcon, Search, Settings, Eye, EyeOff, SunMoon, WifiOff, Projector, MonitorOff, Monitor };
+  readonly icons = { Dices, GitBranch, Library, Music, BookOpen, MapIcon, Search, Settings, Eye, EyeOff, SunMoon, WifiOff, Projector, MonitorOff, Monitor, RefreshCw, Info };
+  /** This window is waiting for the main one, or the address now serves another campaign: the page sits under a layer that offers to take over. */
+  readonly overlayShown = computed(() => this.windowRole.role() === 'waiting' || this.live.otherCampaign());
+  private readonly overlayButton = viewChild<ElementRef<HTMLButtonElement>>('overlayButton');
+  private readonly overlayDialog = viewChild<ElementRef<HTMLElement>>('overlayDialog');
   /** Something is on the projector: the rail offers to clear it. */
   readonly projecting = computed(() => this.projector.current().kind !== 'blank');
   /** The connection notice shows only after the stream has been down for a while, so load and blips do not flash it. */
@@ -127,6 +133,11 @@ export class Shell {
     effect(() => {
       this.url();
       untracked(() => setTimeout(() => this.keepActiveRailItemInView()));
+    });
+    // When the waiting layer appears, focus its button (or the dialog when it has none).
+    afterRenderEffect(() => {
+      const target = this.overlayButton()?.nativeElement ?? this.overlayDialog()?.nativeElement;
+      target?.focus();
     });
   }
 

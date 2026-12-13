@@ -1,5 +1,6 @@
-import { DestroyRef, Injectable, inject, signal } from "@angular/core";
+import { DestroyRef, Injectable, effect, inject, signal, untracked } from "@angular/core";
 import { I18n } from "../../i18n";
+import { WindowRoleService } from "../../core/window-role.service";
 import { ChatSource, type ChatThreadView } from "../chat/chat-source";
 import type { CockpitEvent, CockpitSessionView } from "@shared/cockpit-types";
 
@@ -19,6 +20,7 @@ export class CombatChatService extends ChatSource {
   /** The bound thread, kept while its stream is closed for a hidden tab. */
   private boundThread: string | null = null;
   private readonly i18n = inject(I18n);
+  private readonly windowRole = inject(WindowRoleService);
 
   constructor() {
     super();
@@ -26,6 +28,15 @@ export class CombatChatService extends ChatSource {
     inject(DestroyRef).onDestroy(() =>
       document.removeEventListener("visibilitychange", this.onVisibilityChange),
     );
+    // Only the main window holds the thread stream; a window that stops being main closes it,
+    // and the main window that gets it back resumes it like a visible tab does.
+    effect(() => {
+      const main = this.windowRole.role() === "main";
+      untracked(() => {
+        if (!main) this.closeStream();
+        else if (document.visibilityState !== "hidden") this.reopen();
+      });
+    });
   }
 
   /**
@@ -37,10 +48,14 @@ export class CombatChatService extends ChatSource {
       this.closeStream();
       return;
     }
+    this.reopen();
+  };
+
+  private reopen(): void {
     const threadId = this.boundThread;
     if (!threadId || this.source || this.pending) return;
     void this.resume(threadId);
-  };
+  }
 
   private async resume(threadId: string): Promise<void> {
     const generation = this.generation;
@@ -77,6 +92,7 @@ export class CombatChatService extends ChatSource {
 
   private openStream(threadId: string): void {
     if (document.visibilityState === "hidden") return;
+    if (this.windowRole.role() !== "main") return;
     this.closeStream();
     const source = new EventSource(
       `/api/cockpit/sessions/${encodeURIComponent(threadId)}/events`,

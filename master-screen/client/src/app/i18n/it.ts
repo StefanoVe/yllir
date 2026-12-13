@@ -14,6 +14,7 @@ import { updateIt } from './parts/update.it';
 import { atlasIt } from './parts/atlas.it';
 import { restyleIt } from './parts/restyle.it';
 import { codexIt } from './parts/codex.it';
+import { windowIt } from './parts/window.it';
 
 export const it: Record<TranslationKey, string> = {
   ...liveAgentIt,
@@ -31,6 +32,7 @@ export const it: Record<TranslationKey, string> = {
   ...atlasIt,
   ...restyleIt,
   ...codexIt,
+  ...windowIt,
   'combat.copy.duplicate': 'Duplica',
   'combat.copy.duplicateOf': 'Duplica {name}',
   'combat.copy.remove': 'Rimuovi',

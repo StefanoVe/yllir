@@ -1,5 +1,6 @@
-import { DestroyRef, Injectable, inject, signal } from "@angular/core";
+import { DestroyRef, Injectable, effect, inject, signal, untracked } from "@angular/core";
 import { I18n } from "../i18n";
+import { WindowRoleService } from "../core/window-role.service";
 import { ChatSource } from "./chat/chat-source";
 import type {
   CockpitEvent,
@@ -63,12 +64,21 @@ export class CockpitService implements ChatSource {
   /** The attached session, kept while its stream is closed for a hidden tab. */
   private attachedId: string | null = null;
   private readonly i18n = inject(I18n);
+  private readonly windowRole = inject(WindowRoleService);
 
   constructor() {
     document.addEventListener("visibilitychange", this.onVisibilityChange);
     inject(DestroyRef).onDestroy(() =>
       document.removeEventListener("visibilitychange", this.onVisibilityChange),
     );
+    // Only the main window holds the session stream; a window that stops being main closes it.
+    effect(() => {
+      const main = this.windowRole.role() === "main";
+      untracked(() => {
+        if (!main) this.closeStream();
+        else if (this.attachedId && !this.source) this.openStream(this.attachedId);
+      });
+    });
   }
 
   /** A hidden tab closes the session stream; a visible one reopens it (the server sends a snapshot on connect). */
@@ -173,6 +183,7 @@ export class CockpitService implements ChatSource {
   }
   private openStream(id: string) {
     if (document.visibilityState === "hidden") return;
+    if (this.windowRole.role() !== "main") return;
     const source = new EventSource(
       `/api/cockpit/sessions/${encodeURIComponent(id)}/events`,
     );

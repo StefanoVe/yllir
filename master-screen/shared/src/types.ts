@@ -5,9 +5,17 @@ export interface StatusResponse {
   campaign: { name: string; slug: string; language: string };
   frameworkVersion: string;           // from <framework>/.claude-plugin/plugin.json
   screenVersion: string;              // version of the running master screen, from its VERSION file ('unknown' when missing)
+  screenOutdated: boolean;           // true when <framework>/master-screen.json pins a newer screen than the running one
   modules: Record<ModuleId, boolean>;  // from campaign.yaml `modules:` (missing key = false)
   agent: { available: boolean; reason?: string }; // reason is plain language, in the campaign language
   git: { ok: boolean };
+}
+
+/** Payload of the SSE `hello` frame (GET /api/events), sent to each client when it connects. */
+export interface HelloEvent {
+  serverTime: string;   // ISO time of the server
+  screenVersion: string; // version of the running master screen ('unknown' when missing)
+  campaignSlug: string;  // slug of the campaign this server serves
 }
 
 export interface DocSummary {
@@ -177,7 +185,7 @@ export interface ChecksResponse {
 
 // SSE: GET /api/events. Each frame has an increasing `id:` and an `event:` name; data is JSON.
 export type LiveEvent =
-  | { event: 'hello'; data: { serverTime: string } }
+  | { event: 'hello'; data: HelloEvent }
   | { event: 'files'; data: { changed: string[]; removed: string[] } }  // canon files, debounced 150 ms
   | { event: 'changes'; data: Record<string, never> }                    // refetch /api/changes
   | { event: 'conversations'; data: Record<string, never> }              // refetch /api/chats

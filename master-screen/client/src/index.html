@@ -6,8 +6,23 @@
   <title>Yllir</title>
   <base href="/">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <style>
+    .ms-boot-fallback{display:none;position:fixed;inset:0;margin:auto;height:fit-content;z-index:2147483647;flex-direction:column;justify-content:center;gap:0.75rem;box-sizing:border-box;max-width:32rem;width:calc(100% - 2rem);padding:1.5rem;border-radius:12px;background:#f6f4ef;color:#444;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:1.1rem;line-height:1.5}
+    body[data-fallback="1"] .ms-boot-fallback{display:flex}
+    .ms-boot-fallback p{margin:0}
+    .ms-boot-fallback p[lang]{display:none}
+    html:not([data-boot-lang]) .ms-boot-fallback p[lang="en"],
+    html[data-boot-lang="it"] .ms-boot-fallback p[lang="it"],
+    html[data-boot-lang="en"] .ms-boot-fallback p[lang="en"]{display:block}
+  </style>
 </head>
 <body>
-  <app-root></app-root>
+  <app-root>
+    <div class="ms-boot-fallback" role="alert">
+      <p lang="it">Lo schermo non è riuscito ad aprirsi. Chiudi questa finestra e riapri Yllir dalla sua icona.</p>
+      <p lang="en">The screen could not open. Close this window and open Yllir again from its icon.</p>
+    </div>
+  </app-root>
+  <script src="boot.js"></script>
 </body>
 </html>

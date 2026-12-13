@@ -1,4 +1,4 @@
-<div class="shell">
+<div class="shell" [attr.inert]="overlayShown() ? '' : null">
   <nav class="rail" [attr.aria-label]="label('shell.mainNav')">
     <img class="rail-logo" src="yllir-logo.svg" alt="" aria-hidden="true" width="40" height="33" />
     <a class="rail-item" routerLink="/plot" routerLinkActive="active" ariaCurrentWhenActive="page"
@@ -82,6 +82,19 @@
         <span>{{ i18n.t('shell.offline') }}</span>
       </p>
     }
+    @if (live.updateReady()) {
+      <p class="update-ready" role="status">
+        <lucide-angular [img]="icons.RefreshCw" [size]="16" [strokeWidth]="1.5" aria-hidden="true" />
+        <span>{{ i18n.t('window.updated') }}</span>
+        <button type="button" class="btn btn-secondary update-ready-button" (click)="live.reload()">{{ i18n.t('window.reload') }}</button>
+      </p>
+    }
+    @if (status.status()?.screenOutdated) {
+      <p class="screen-outdated" role="status">
+        <lucide-angular [img]="icons.Info" [size]="16" [strokeWidth]="1.5" aria-hidden="true" />
+        <span>{{ i18n.t('screen.outdated') }}</span>
+      </p>
+    }
     <router-outlet />
   </main>
   @if (dockVisible()) {
@@ -92,6 +105,18 @@
 
 @if (palette.open()) {
   <ms-palette />
+}
+
+@if (overlayShown()) {
+  <div class="window-overlay">
+    <div class="window-overlay-card" role="dialog" aria-modal="true" aria-labelledby="window-overlay-title" tabindex="-1" #overlayDialog>
+      <img class="window-overlay-logo" src="yllir-logo.svg" alt="" aria-hidden="true" width="40" height="33" />
+      <h2 id="window-overlay-title" class="window-overlay-title">{{ live.otherCampaign() ? i18n.t('window.otherCampaign') : windowRole.waitingReason() === 'other-closed' ? i18n.t('window.otherClosed') : i18n.t('window.otherWindow') }}</h2>
+      @if (!live.otherCampaign()) {
+        <button type="button" class="btn btn-primary" #overlayButton (click)="windowRole.useHere()">{{ i18n.t('window.useHere') }}</button>
+      }
+    </div>
+  </div>
 }
 
 <ms-update-align />

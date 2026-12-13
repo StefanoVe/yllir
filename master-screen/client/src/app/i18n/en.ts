@@ -13,6 +13,7 @@ import { updateEn } from './parts/update.en';
 import { atlasEn } from './parts/atlas.en';
 import { restyleEn } from './parts/restyle.en';
 import { codexEn } from './parts/codex.en';
+import { windowEn } from './parts/window.en';
 
 export const en = {
   ...liveAgentEn,
@@ -30,6 +31,7 @@ export const en = {
   ...atlasEn,
   ...restyleEn,
   ...codexEn,
+  ...windowEn,
   'combat.copy.duplicate': 'Duplicate',
   'combat.copy.duplicateOf': 'Duplicate {name}',
   'combat.copy.remove': 'Remove',

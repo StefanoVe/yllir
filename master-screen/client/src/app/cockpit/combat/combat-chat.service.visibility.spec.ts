@@ -1,6 +1,8 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CombatChatService } from './combat-chat.service';
+import { WindowRoleService } from '../../core/window-role.service';
 
 class FakeEventSource {
   static instances: FakeEventSource[] = [];
@@ -52,7 +54,7 @@ describe('CombatChatService visibility', () => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
     vi.stubGlobal('EventSource', FakeEventSource);
     installServer(calls);
-    TestBed.configureTestingModule({ providers: [CombatChatService] });
+    TestBed.configureTestingModule({ providers: [CombatChatService, { provide: WindowRoleService, useValue: { role: signal('main') } }] });
   });
 
   afterEach(() => {

@@ -2,11 +2,12 @@ import { provideZonelessChangeDetection, signal, type WritableSignal } from '@an
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router, type Route } from '@angular/router';
 import { EMPTY, type Observable } from 'rxjs';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ModuleId, ScreenSettings } from '@shared/types';
 import { LiveService } from '../core/live.service';
 import { DEFAULT_SCREEN_SETTINGS, SettingsService } from '../core/settings.service';
 import { StatusService } from '../core/status.service';
+import { WindowRoleService, type WaitingReason, type WindowRole } from '../core/window-role.service';
 import { Shell } from './shell';
 
 interface Harness {
@@ -14,6 +15,9 @@ interface Harness {
   settings: WritableSignal<ScreenSettings>;
   loaded: WritableSignal<boolean>;
   router: Router;
+  live: { updateReady: WritableSignal<boolean>; otherCampaign: WritableSignal<boolean>; reload: ReturnType<typeof vi.fn> };
+  windowRole: { role: WritableSignal<WindowRole>; waitingReason: WritableSignal<WaitingReason>; useHere: ReturnType<typeof vi.fn> };
+  screenOutdated: WritableSignal<{ screenOutdated: boolean } | null>;
 }
 
 const ALL_MODULES: Record<ModuleId, boolean> = { music: true, encyclopedia: true } as Record<ModuleId, boolean>;
@@ -28,19 +32,32 @@ function create(
   tweak?.(initial);
   const settings = signal<ScreenSettings>(initial);
   const loaded = signal(options.loaded ?? true);
+  const screenOutdated = signal<{ screenOutdated: boolean } | null>(null);
   const status = {
     campaign: signal({ name: 'Test campaign', slug: 'test', language: 'en' }),
     modules: signal<Record<ModuleId, boolean>>(modules),
+    status: screenOutdated,
+  };
+  const live = {
+    on: () => EMPTY as Observable<unknown>,
+    resync$: EMPTY,
+    connected: signal(true).asReadonly(),
+    updateReady: signal(false),
+    otherCampaign: signal(false),
+    reload: vi.fn(),
+  };
+  const windowRole = {
+    role: signal<WindowRole>('main'),
+    waitingReason: signal<WaitingReason>('other-window'),
+    useHere: vi.fn(),
   };
   TestBed.configureTestingModule({
     providers: [
       provideZonelessChangeDetection(),
       provideRouter(options.routes ?? []),
       { provide: StatusService, useValue: status as unknown as StatusService },
-      {
-        provide: LiveService,
-        useValue: { on: () => EMPTY as Observable<unknown>, resync$: EMPTY, connected: signal(true).asReadonly() },
-      },
+      { provide: LiveService, useValue: live as unknown as LiveService },
+      { provide: WindowRoleService, useValue: windowRole as unknown as WindowRoleService },
       { provide: SettingsService, useValue: { settings, loaded } as unknown as SettingsService },
     ],
   });
@@ -49,7 +66,7 @@ function create(
   const router = TestBed.inject(Router);
   // The initial navigation is started by hand (TestBed does not do it); it ends asynchronously.
   if (options.initialUrl !== undefined) void router.navigateByUrl(options.initialUrl);
-  return { fixture, settings, loaded, router };
+  return { fixture, settings, loaded, router, live, windowRole, screenOutdated };
 }
 
 function setup(music: boolean): ComponentFixture<Shell> {
@@ -246,5 +263,82 @@ describe('Shell logo', () => {
     expect(logo).not.toBeNull();
     expect(rail.firstElementChild).toBe(logo);
     expect(logo?.getAttribute('alt')).toBe('');
+  });
+});
+
+describe('Shell window and update lines', () => {
+  afterEach(() => {
+    TestBed.resetTestingModule();
+  });
+
+  it('offers a reload when a newer screen is ready, and the button calls reload', () => {
+    const harness = create(ALL_MODULES);
+    expect(harness.fixture.nativeElement.querySelector('.update-ready')).toBeNull();
+    harness.live.updateReady.set(true);
+    harness.fixture.detectChanges();
+    const line = harness.fixture.nativeElement.querySelector('.update-ready') as HTMLElement;
+    expect(line).not.toBeNull();
+    expect(line.getAttribute('role')).toBe('status');
+    expect(line.textContent).toContain('Yllir was updated.');
+    (line.querySelector('button') as HTMLButtonElement).click();
+    expect(harness.live.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the waiting overlay with the other-window text, and its button calls useHere', () => {
+    const harness = create(ALL_MODULES);
+    harness.windowRole.role.set('waiting');
+    harness.fixture.detectChanges();
+    const overlay = harness.fixture.nativeElement.querySelector('.window-overlay') as HTMLElement;
+    expect(overlay).not.toBeNull();
+    expect(overlay.querySelector('[role="dialog"]')?.getAttribute('aria-labelledby')).toBe('window-overlay-title');
+    expect(overlay.querySelector('#window-overlay-title')?.textContent).toContain('Yllir is open in another window.');
+    const button = overlay.querySelector('button') as HTMLButtonElement;
+    expect(button.textContent).toContain('Use it here');
+    button.click();
+    expect(harness.windowRole.useHere).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the other-closed text when the other window was closed', () => {
+    const harness = create(ALL_MODULES);
+    harness.windowRole.role.set('waiting');
+    harness.windowRole.waitingReason.set('other-closed');
+    harness.fixture.detectChanges();
+    expect(harness.fixture.nativeElement.querySelector('#window-overlay-title')?.textContent).toContain('The other window was closed.');
+  });
+
+  it('shows the other-campaign text and no button when this address serves another campaign', () => {
+    const harness = create(ALL_MODULES);
+    harness.live.otherCampaign.set(true);
+    harness.fixture.detectChanges();
+    const overlay = harness.fixture.nativeElement.querySelector('.window-overlay') as HTMLElement;
+    expect(overlay.querySelector('#window-overlay-title')?.textContent).toContain('This address now belongs to another campaign');
+    expect(overlay.querySelector('button')).toBeNull();
+  });
+
+  it('shows no overlay when this window is the main one', () => {
+    const harness = create(ALL_MODULES);
+    expect(harness.fixture.nativeElement.querySelector('.window-overlay')).toBeNull();
+  });
+
+  it('makes the page inert while the overlay shows, and not otherwise', () => {
+    const harness = create(ALL_MODULES);
+    const shell = harness.fixture.nativeElement.querySelector('.shell') as HTMLElement;
+    expect(shell.hasAttribute('inert')).toBe(false);
+    harness.windowRole.role.set('waiting');
+    harness.fixture.detectChanges();
+    expect(shell.hasAttribute('inert')).toBe(true);
+    harness.windowRole.role.set('main');
+    harness.fixture.detectChanges();
+    expect(shell.hasAttribute('inert')).toBe(false);
+  });
+
+  it('shows the quiet outdated line when the running screen is older than the pinned one', () => {
+    const harness = create(ALL_MODULES);
+    expect(harness.fixture.nativeElement.querySelector('.screen-outdated')).toBeNull();
+    harness.screenOutdated.set({ screenOutdated: true });
+    harness.fixture.detectChanges();
+    const line = harness.fixture.nativeElement.querySelector('.screen-outdated') as HTMLElement;
+    expect(line.textContent).toContain('An older version of the screen is running');
+    expect(line.querySelector('button')).toBeNull();
   });
 });

@@ -4,6 +4,8 @@
 
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 
 export const MESSAGES = {
@@ -224,11 +226,148 @@ export function parseReadyLine(line) {
   return { url: data.url, pid: data.pid };
 }
 
-/** The command that opens a URL in the default browser, per platform. */
-export function browserCommand(url, platform = process.platform) {
+const MAC_APPS = ['Google Chrome', 'Microsoft Edge', 'Brave Browser', 'Chromium'];
+const WIN_APPS = [
+  ['ProgramFiles(x86)', ['Microsoft', 'Edge', 'Application', 'msedge.exe']],
+  ['ProgramFiles', ['Microsoft', 'Edge', 'Application', 'msedge.exe']],
+  ['ProgramFiles', ['Google', 'Chrome', 'Application', 'chrome.exe']],
+  ['ProgramFiles(x86)', ['Google', 'Chrome', 'Application', 'chrome.exe']],
+  ['LOCALAPPDATA', ['Google', 'Chrome', 'Application', 'chrome.exe']],
+];
+const LINUX_APPS = [
+  'google-chrome',
+  'google-chrome-stable',
+  'chromium',
+  'chromium-browser',
+  'microsoft-edge',
+  'brave-browser',
+];
+
+/** True when the path is an existing file that can be run (on Windows any existing file). */
+function isExecutableFile(file) {
+  try {
+    if (!fs.statSync(file).isFile()) return false;
+    if (process.platform !== 'win32') fs.accessSync(file, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The first executable named `name` on the PATH, or null. */
+function whichOnPath(name) {
+  const pathValue = process.env.PATH ?? process.env.Path ?? '';
+  const names = process.platform === 'win32' ? [name, `${name}.exe`] : [name];
+  for (const dir of pathValue.split(path.delimiter)) {
+    if (!dir) continue;
+    for (const file of names.map((item) => path.join(dir, item))) {
+      if (isExecutableFile(file)) return file;
+    }
+  }
+  return null;
+}
+
+/** The real probe: the file system, the PATH lookup, the environment and the home folder. */
+export function defaultProbe() {
+  return {
+    exists: (file) => fs.existsSync(file),
+    which: whichOnPath,
+    env: process.env,
+    home: os.homedir(),
+  };
+}
+
+/** The executable of an installed Chromium-family browser for this platform, or null. */
+export function findAppBrowser(platform, probe) {
+  if (platform === 'darwin') {
+    const roots = ['/Applications', path.join(probe.home, 'Applications')];
+    for (const app of MAC_APPS) {
+      for (const root of roots) {
+        const exe = path.join(root, `${app}.app`, 'Contents', 'MacOS', app);
+        if (probe.exists(exe)) return exe;
+      }
+    }
+    return null;
+  }
+  if (platform === 'win32') {
+    for (const [envName, parts] of WIN_APPS) {
+      const base = probe.env[envName];
+      if (!base) continue;
+      const exe = path.win32.join(base, ...parts);
+      if (probe.exists(exe)) return exe;
+    }
+    return null;
+  }
+  for (const name of LINUX_APPS) {
+    const found = probe.which(name);
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
+ * The command that opens a URL: a minimal app window of an installed Chromium-family
+ * browser when there is one, else the default browser of the platform.
+ */
+export function browserCommand(url, platform = process.platform, probe = defaultProbe()) {
+  const app = findAppBrowser(platform, probe);
+  if (app) return { cmd: app, args: [`--app=${url}`] };
   if (platform === 'darwin') return { cmd: 'open', args: [url] };
   if (platform === 'win32') return { cmd: 'explorer.exe', args: [url] };
   return { cmd: 'xdg-open', args: [url] };
+}
+
+/** The file that keeps the last port the server used: `<campaign>/.campaign/state/master-screen/last-port`. */
+export function lastPortFile(campaignDir) {
+  return path.join(campaignDir, '.campaign', 'state', 'master-screen', 'last-port');
+}
+
+/** The port saved by the last run (an integer 1..65535), or null when missing or malformed. Never throws. */
+export function readLastPort(campaignDir) {
+  try {
+    const text = fs.readFileSync(lastPortFile(campaignDir), 'utf8').trim();
+    if (!/^\d+$/.test(text)) return null;
+    const port = Number(text);
+    return port >= 1 && port <= 65535 ? port : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Saves the port the server runs on, so the next start can reuse it. Never throws. */
+export function writeLastPort(campaignDir, port) {
+  try {
+    fs.mkdirSync(path.dirname(lastPortFile(campaignDir)), { recursive: true });
+    fs.writeFileSync(lastPortFile(campaignDir), `${port}\n`);
+  } catch {
+    // Without the saved port the next start simply picks a new one.
+  }
+}
+
+/** True when a loopback TCP port can be listened on right now. */
+export function isPortFree(port) {
+  return new Promise((resolve) => {
+    try {
+      const server = net.createServer();
+      server.once('error', () => resolve(false));
+      server.listen(port, '127.0.0.1', () => {
+        server.close(() => resolve(true));
+      });
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+/** The URL with the query parameter main=1 added (the master screen's main window). */
+export function withMainFlag(url) {
+  try {
+    const out = new URL(url);
+    out.searchParams.set('main', '1');
+    return out.toString();
+  } catch {
+    return url;
+  }
 }
 
 /** True when the path is an existing regular file. */

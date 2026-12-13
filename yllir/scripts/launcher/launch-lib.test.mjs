@@ -4,11 +4,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import net from 'node:net';
 import {
   browserCommand,
   buildChildEnv,
   findLiveServer,
   isPidAlive,
+  isPortFree,
+  lastPortFile,
   lockPath,
   message,
   normalizeLang,
@@ -16,11 +19,19 @@ import {
   parseClaudeLookup,
   parseReadyLine,
   readCampaignLanguage,
+  readLastPort,
   readLiveVersion,
   readLock,
   resolveUserClaudePath,
   stopLiveServer,
+  withMainFlag,
+  writeLastPort,
 } from './launch-lib.mjs';
+
+/** A probe that finds only the listed files, PATH commands and environment variables. */
+function fakeProbe({ files = [], which = {}, env = {}, home = '/home/u' } = {}) {
+  return { exists: (file) => files.includes(file), which: (name) => which[name] ?? null, env, home };
+}
 
 function tempDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yllir-launch-lib-'));
@@ -152,10 +163,77 @@ test('findLiveServer returns null without a lock file', async (t) => {
   assert.equal(await findLiveServer(dir, { probe: async () => true }), null);
 });
 
-test('browserCommand picks the opener of each platform', () => {
-  assert.deepEqual(browserCommand('http://127.0.0.1:1', 'darwin'), { cmd: 'open', args: ['http://127.0.0.1:1'] });
-  assert.equal(browserCommand('http://127.0.0.1:1', 'win32').cmd, 'explorer.exe');
-  assert.equal(browserCommand('http://127.0.0.1:1', 'linux').cmd, 'xdg-open');
+test('browserCommand falls back to the default opener of each platform when no app browser is found', () => {
+  const none = fakeProbe();
+  assert.deepEqual(browserCommand('http://127.0.0.1:1', 'darwin', none), { cmd: 'open', args: ['http://127.0.0.1:1'] });
+  assert.deepEqual(browserCommand('http://127.0.0.1:1', 'win32', none), { cmd: 'explorer.exe', args: ['http://127.0.0.1:1'] });
+  assert.deepEqual(browserCommand('http://127.0.0.1:1', 'linux', none), { cmd: 'xdg-open', args: ['http://127.0.0.1:1'] });
+});
+
+test('browserCommand opens the app window of Chrome under /Applications on macOS', () => {
+  const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  const probe = fakeProbe({ files: [chrome] });
+  assert.deepEqual(browserCommand('http://x/', 'darwin', probe), { cmd: chrome, args: ['--app=http://x/'] });
+});
+
+test('browserCommand finds Edge under the user Applications folder on macOS', () => {
+  const edge = '/home/u/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge';
+  const probe = fakeProbe({ files: [edge] });
+  assert.deepEqual(browserCommand('http://x/', 'darwin', probe), { cmd: edge, args: ['--app=http://x/'] });
+});
+
+test('browserCommand finds Edge in Program Files (x86) on Windows', () => {
+  const edge = path.win32.join('C:\\Program Files (x86)', 'Microsoft', 'Edge', 'Application', 'msedge.exe');
+  const probe = fakeProbe({ files: [edge], env: { 'ProgramFiles(x86)': 'C:\\Program Files (x86)' } });
+  assert.deepEqual(browserCommand('http://x/', 'win32', probe), { cmd: edge, args: ['--app=http://x/'] });
+});
+
+test('browserCommand finds a Chromium browser on the PATH on Linux', () => {
+  const probe = fakeProbe({ which: { chromium: '/usr/bin/chromium' } });
+  assert.deepEqual(browserCommand('http://x/', 'linux', probe), { cmd: '/usr/bin/chromium', args: ['--app=http://x/'] });
+});
+
+test('readLastPort reads back what writeLastPort saved', (t) => {
+  const dir = tempDir(t);
+  writeLastPort(dir, 4317);
+  assert.equal(fs.readFileSync(lastPortFile(dir), 'utf8'), '4317\n');
+  assert.equal(readLastPort(dir), 4317);
+});
+
+test('readLastPort returns null when the file is missing', (t) => {
+  assert.equal(readLastPort(tempDir(t)), null);
+});
+
+test('readLastPort returns null for a malformed or out of range value', (t) => {
+  const dir = tempDir(t);
+  for (const value of ['abc', '0', '70000']) {
+    fs.mkdirSync(path.dirname(lastPortFile(dir)), { recursive: true });
+    fs.writeFileSync(lastPortFile(dir), `${value}\n`);
+    assert.equal(readLastPort(dir), null, value);
+  }
+});
+
+test('isPortFree is true for a port that was just released', async () => {
+  const server = net.createServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  await new Promise((resolve) => server.close(resolve));
+  assert.equal(await isPortFree(port), true);
+});
+
+test('isPortFree is false for a port held by an open server', async () => {
+  const server = net.createServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    assert.equal(await isPortFree(server.address().port), false);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('withMainFlag adds main=1 and keeps the path and other parameters', () => {
+  assert.equal(withMainFlag('http://127.0.0.1:4317'), 'http://127.0.0.1:4317/?main=1');
+  assert.equal(withMainFlag('http://127.0.0.1:4317/x?a=2'), 'http://127.0.0.1:4317/x?a=2&main=1');
 });
 
 test('parseClaudeLookup takes the last line of the login shell output, ignoring profile noise', () => {

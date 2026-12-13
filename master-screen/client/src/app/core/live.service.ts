@@ -1,6 +1,8 @@
-import { DestroyRef, Injectable, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, effect, inject, signal, untracked } from '@angular/core';
 import { Observable, Subject, filter, map } from 'rxjs';
 import type { LiveEvent } from '@shared/types';
+import { type BootIdentity, helloAction, isTyping } from './hello-check';
+import { WindowRoleService } from './window-role.service';
 
 const EVENT_NAMES = [
   'hello', 'files', 'changes', 'conversations', 'message', 'delta', 'turn', 'open', 'status', 'live', 'music', 'musicstate', 'settings',
@@ -29,6 +31,12 @@ export function reconnectDelay(attempt: number, baseMs = 500, maxMs = 15_000): n
 @Injectable({ providedIn: 'root' })
 export class LiveService {
   readonly connected = signal(false);
+  /** True when a newer master screen is running on the server, and the master is typing: offer a reload. */
+  readonly updateReady = signal(false);
+  /** True when the server now serves another campaign: the stream is closed and not reopened. */
+  readonly otherCampaign = signal(false);
+  /** Replaceable in tests. */
+  reload: () => void = () => location.reload();
 
   private readonly events = new Subject<LiveEvent>();
   private readonly resyncs = new Subject<void>();
@@ -41,6 +49,13 @@ export class LiveService {
   private everConnected = false;
   /** True when the stream was closed because the tab is hidden, and must reopen when visible. */
   private paused = false;
+  /** Identity seen at the first hello of this page; later hellos are compared with it. */
+  private boot: BootIdentity | null = null;
+  /** Set when the server serves another campaign: connect() then does nothing. */
+  private stopped = false;
+  /** True only in the main window: the other windows hold no live stream (browser connection limit). */
+  private allowed = false;
+  private readonly role = inject(WindowRoleService);
 
   constructor() {
     const destroyRef = inject(DestroyRef);
@@ -50,7 +65,24 @@ export class LiveService {
       this.close();
     });
     this.paused = isHidden();
-    this.connect();
+    effect(() => {
+      const ok = this.role.role() === 'main';
+      untracked(() => this.setAllowed(ok));
+    });
+    this.setAllowed(this.role.role() === 'main');
+  }
+
+  /** Opens the stream when this window becomes the main one, closes it when it stops being main. */
+  private setAllowed(ok: boolean): void {
+    if (ok && !this.allowed) {
+      this.allowed = true;
+      this.attempt = 0;
+      this.connect();
+    } else if (!ok && this.allowed) {
+      this.allowed = false;
+      this.close();
+      this.connected.set(false);
+    }
   }
 
   private readonly onVisibilityChange = (): void => {
@@ -73,6 +105,8 @@ export class LiveService {
   }
 
   private connect(): void {
+    if (!this.allowed) return;
+    if (this.stopped) return;
     // The projector window holds no live stream: browsers allow only ~6 HTTP/1.1 connections per origin,
     // and the images it must show would queue behind this one. Same test as app.ts `isProjector`.
     if (typeof EventSource === 'undefined') return;
@@ -100,7 +134,34 @@ export class LiveService {
     } catch {
       return;
     }
+    if (name === 'hello') this.checkHello(data);
     this.events.next({ event: name, data } as LiveEvent);
+  }
+
+  private checkHello(data: unknown): void {
+    if (typeof data !== 'object' || data === null) return;
+    const { screenVersion, campaignSlug } = data as Record<string, unknown>;
+    if (typeof screenVersion !== 'string' || typeof campaignSlug !== 'string') return;
+    const hello: BootIdentity = { screenVersion, campaignSlug };
+    if (this.boot === null) {
+      this.boot = hello;
+      return;
+    }
+    switch (helloAction(this.boot, hello, isTyping())) {
+      case 'reload':
+        this.reload();
+        break;
+      case 'offer-reload':
+        this.updateReady.set(true);
+        break;
+      case 'other-campaign':
+        this.otherCampaign.set(true);
+        this.stopped = true;
+        this.close();
+        break;
+      case 'none':
+        break;
+    }
   }
 
   private lose(): void {

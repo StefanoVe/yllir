@@ -93,6 +93,31 @@ export async function readFrameworkVersion(frameworkRoot: string): Promise<strin
   }
 }
 
+const SEMVER = /^\d+\.\d+\.\d+$/;
+
+/** Version pinned by the framework in `<framework>/master-screen.json`, or null. Never throws. */
+export async function readScreenPin(frameworkRoot: string): Promise<string | null> {
+  try {
+    const raw = await fs.readFile(path.join(frameworkRoot, 'master-screen.json'), 'utf8');
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed) || typeof parsed.version !== 'string') return null;
+    return SEMVER.test(parsed.version) ? parsed.version : null;
+  } catch {
+    return null;
+  }
+}
+
+/** True only when both versions are semver and the pinned one is higher than the running one. */
+export function isScreenOutdated(running: string, pinned: string | null): boolean {
+  if (pinned === null || !SEMVER.test(running) || !SEMVER.test(pinned)) return false;
+  const a = running.split('.').map(Number);
+  const b = pinned.split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    if (b[i] !== a[i]) return b[i] > a[i];
+  }
+  return false;
+}
+
 /**
  * Version of the running master screen, from its VERSION file. The packaged layout has
  * VERSION next to the running server file; the dev layout (dist/server.mjs) has it one

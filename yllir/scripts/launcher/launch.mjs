@@ -12,13 +12,17 @@ import {
   browserCommand,
   buildChildEnv,
   findLiveServer,
+  isPortFree,
   message,
   parseArgs,
   parseReadyLine,
   readCampaignLanguage,
+  readLastPort,
   readLiveVersion,
   resolveUserClaudePath,
   stopLiveServer,
+  withMainFlag,
+  writeLastPort,
 } from './launch-lib.mjs';
 import { ensureMasterScreen } from './master-screen-package.mjs';
 
@@ -39,7 +43,21 @@ function readInstalledVersion() {
   }
 }
 
+/** The port of a URL, or 0 when it has none. */
+function portOf(url) {
+  try {
+    return Number(new URL(url).port);
+  } catch {
+    return 0;
+  }
+}
+
+/** Opens the URL in the browser. With YLLIR_OPEN_LOG set (tests) it only records the URL. */
 function openBrowser(url) {
+  if (process.env.YLLIR_OPEN_LOG) {
+    fs.appendFileSync(process.env.YLLIR_OPEN_LOG, `${JSON.stringify({ url })}\n`);
+    return;
+  }
   const { cmd, args } = browserCommand(url);
   try {
     const child = spawn(cmd, args, { detached: true, stdio: 'ignore' });
@@ -50,31 +68,37 @@ function openBrowser(url) {
   }
 }
 
-/** Starts the server, waits for its READY line and resolves to the exit code. */
-function runServer(serverFile, campaign, lang, env) {
+/**
+ * Starts the server on the given port (or a free one when undefined), waits for its READY
+ * line and resolves to { code, ready }. `ready` tells whether READY was seen. When
+ * `retryFollows` is true the caller starts the server again after a failure, so no failure
+ * message is printed here.
+ */
+function runServer(serverFile, campaign, lang, env, port, retryFollows = false) {
   return new Promise((resolve) => {
-    const child = spawn(
-      process.execPath,
-      [serverFile, '--campaign', campaign, '--framework', FRAMEWORK_ROOT, '--open', '--exit-when-closed'],
-      { stdio: ['ignore', 'pipe', 'inherit'], env },
-    );
+    const args = [serverFile, '--campaign', campaign, '--framework', FRAMEWORK_ROOT, '--exit-when-closed'];
+    if (typeof port === 'number') args.push('--port', String(port));
+    const child = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'inherit'], env });
     let ready = false;
     let settled = false;
     let buffer = '';
 
+    const fail = () => {
+      if (!retryFollows) say(message('M4', lang));
+    };
     const finish = (code) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       process.removeListener('SIGINT', onSigint);
       process.removeListener('SIGTERM', onSigterm);
-      resolve(code);
+      resolve({ code, ready });
     };
     const onSigint = () => child.kill('SIGINT');
     const onSigterm = () => child.kill('SIGTERM');
     const timer = setTimeout(() => {
       if (!ready) {
-        say(message('M4', lang));
+        fail();
         child.kill('SIGTERM');
         finish(1);
       }
@@ -91,9 +115,13 @@ function runServer(serverFile, campaign, lang, env) {
       while (newline >= 0) {
         const line = buffer.slice(0, newline);
         buffer = buffer.slice(newline + 1);
-        if (parseReadyLine(line)) {
+        const readyLine = parseReadyLine(line);
+        if (readyLine) {
           ready = true;
           say(message('M1', lang));
+          const readyPort = portOf(readyLine.url);
+          if (readyPort > 0) writeLastPort(campaign, readyPort);
+          openBrowser(withMainFlag(readyLine.url));
           break;
         }
         newline = buffer.indexOf('\n');
@@ -101,12 +129,12 @@ function runServer(serverFile, campaign, lang, env) {
     });
 
     child.on('error', () => {
-      if (!ready) say(message('M4', lang));
+      if (!ready) fail();
       finish(1);
     });
     child.on('exit', (code) => {
       if (!ready) {
-        say(message('M4', lang));
+        fail();
         finish(1);
         return;
       }
@@ -136,11 +164,11 @@ async function main(argv) {
     const running = await readLiveVersion(live);
     const stale = typeof installed === 'string' && typeof running === 'string' && installed !== running;
     if (!stale) {
-      openBrowser(live);
+      openBrowser(withMainFlag(live));
       return 0;
     }
     if (!(await stopLiveServer(campaign, live))) {
-      openBrowser(live);
+      openBrowser(withMainFlag(live));
       return 0;
     }
   }
@@ -153,7 +181,14 @@ async function main(argv) {
   // A double-clicked shortcut has a minimal PATH: resolve Claude Code as the user's shell does.
   const claudePath = await resolveUserClaudePath();
   const env = buildChildEnv({ env: process.env, claudePath, nodeDir: path.dirname(process.execPath) });
-  return runServer(serverFile, campaign, lang, env);
+  // Reuse the last port when it is still free; a server that fails on it is started once more without it.
+  const saved = readLastPort(campaign);
+  const port = saved !== null && (await isPortFree(saved)) ? saved : undefined;
+  const first = await runServer(serverFile, campaign, lang, env, port, port !== undefined);
+  if (!first.ready && port !== undefined) {
+    return (await runServer(serverFile, campaign, lang, env, undefined)).code;
+  }
+  return first.code;
 }
 
 const code = await main(process.argv.slice(2));

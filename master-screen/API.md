@@ -7,8 +7,9 @@ Single source of truth for the HTTP API and the shared types. Server and client 
 - One Node.js process per campaign: `node server.mjs --campaign <abs path> --framework <abs path to the yllir plugin root> [--port N] [--open]`.
 - Binds `127.0.0.1` only. Port: `--port`, else first free port from 4317 up. Once listening it prints exactly one line to stdout: `{"ready":true,"url":"http://127.0.0.1:4317","pid":123}`.
 - Rejects any request whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>`, and any state-changing request whose `Origin` is present and different. Sends a strict CSP (`default-src 'self'`, no inline scripts).
-- Serves the built client from `<server.mjs dir>/public` for every non-`/api` path (SPA fallback to `index.html`).
-- With `--exit-when-closed` (passed by the launcher) it exits 60 s after the last `/api/events` client disconnected, but only once at least one client has connected before; a client reconnecting inside the 60 s cancels the exit.
+- Serves the built client from `<server.mjs dir>/public` for every non-`/api` path (SPA fallback to `index.html`), except a missing client file: a root path with a file extension (such as `/chunk-X.js`) or any path under `/media/` answers `404` text, never `index.html`. `index.html` is sent with `Cache-Control: no-cache`.
+- With `--exit-when-closed` (passed by the launcher) it exits 60 s after no window is open any more. A window is open while it holds a live `/api/events` stream or sent a presence beat in the last 180 s (`server/src/presence.ts`, `server/src/exit-when-closed.ts`); a window that comes back inside the 60 s cancels the exit.
+- The launcher (`scripts/launcher/launch.mjs`) opens the screen itself (a Chromium `--app` window when one is available) and does not pass `--open`. It reuses the last port kept in `.campaign/state/master-screen/last-port`.
 - Exits cleanly (closing watcher, agent turn, SSE streams) on SIGINT/SIGTERM and when `POST /api/shutdown` is called. A lock file `.campaign/state/master-screen/server.json` (`{pid,port,url}`) is written at start and removed at exit; a stale lock (dead pid) is ignored.
 - Reads the campaign only through the framework: `node <framework>/scripts/engine.mjs <command> <campaign> ...` (JSON on stdout, last line `exit: <code>`) and the framework library modules loaded at run time by dynamic `import(<framework>/scripts/lib/<file>.mjs)` (for example `public-text.mjs`, `frontmatter.mjs`, `config.mjs`). Nothing from `<framework>/scripts` is copied into this project. All campaign writes go through `engine.mjs commit` (done by the agent, or by a sheet tool of the live table; never by an HTTP route, except undo).
 - Operational state lives in `<campaign>/.campaign/state/master-screen/`: `chats/<id>.json` (one file per conversation) and `turns.json`. Never inside canon folders.
@@ -22,9 +23,17 @@ export interface StatusResponse {
   ok: boolean;
   campaign: { name: string; slug: string; language: string };
   frameworkVersion: string;           // from <framework>/.claude-plugin/plugin.json
+  screenVersion: string;              // version of the running master screen ('unknown' when missing)
+  screenOutdated: boolean;            // true when <framework>/master-screen.json pins a higher version than the running screen
   modules: Record<ModuleId, boolean>;  // from campaign.yaml `modules:` (missing key = false). Combat is a library function, not a module, so it has no flag
   agent: { available: boolean; reason?: string }; // reason is plain language, in the campaign language
   git: { ok: boolean };
+}
+
+export interface HelloEvent {          // data of the SSE `hello` frame, sent to each client when it connects
+  serverTime: string;
+  screenVersion: string;
+  campaignSlug: string;                // the campaign this server serves
 }
 
 export interface DocSummary {
@@ -87,7 +96,7 @@ export interface ChecksResponse {
 
 // SSE: GET /api/events. Each frame has an increasing `id:` and an `event:` name; data is JSON.
 export type LiveEvent =
-  | { event: 'hello'; data: { serverTime: string } }
+  | { event: 'hello'; data: HelloEvent }                                // on each connect; the client reloads when screenVersion changes between two hellos, and stops when campaignSlug changes
   | { event: 'files'; data: { changed: string[]; removed: string[] } }  // canon files, debounced 150 ms
   | { event: 'changes'; data: Record<string, never> }                    // refetch /api/changes
   | { event: 'conversations'; data: Record<string, never> }              // refetch /api/chats
@@ -124,6 +133,8 @@ All under `/api`, JSON, UTF-8. Errors: `{ "error": "<plain-language message>" }`
 | GET `/plot` | | `PlotResponse`: `mermaid` (the source of the plot flowchart from `Plot map.md`/`Mappa della trama.md`, plus server-side `classDef` and `class <id> played\|ready\|waiting` lines), `nodes` (`PlotFlowNode`: `id` = Mermaid node id, `path`, `title`, `kind`, `status` on sessions only; only nodes whose path is a sheet of the plot), `missing: true` with empty `mermaid` and `nodes` when there is no file; never a body. 503 when the framework has no plot module or no flowchart module, 500 on a failed build |
 | GET `/plot/sheets` | | `PlotSheetsResponse`: the plot sheets in navigator order (each session, then its scenes), `path`, `title`, `kind`, `session`; same 503/500 as `/plot` |
 | GET `/events` | `Last-Event-ID` header | SSE, 15 s heartbeat comment, ring buffer of 500 events for replay |
+| POST `/presence` | `{ windowId: string (1..64) }` | 204; invalid body = 400. A window sends it on load, every 30 s and when it becomes visible |
+| POST `/presence/bye` | same body, JSON or `text/plain` (for `navigator.sendBeacon`) | 204 always, unknown id included. Sent on `pagehide` |
 | POST `/shutdown` | | `{ ok: true }`, then the process exits |
 
 ## Conversations
@@ -152,7 +163,11 @@ The live table (cockpit) has its own turn manager, `server/src/cockpit/turns.ts`
 ## Client rules
 
 - Angular standalone components, signals, lazy routes. Routes: `/` (chat + changes), `/doc/:path*` (reader), `/settings`, `/live` (the live table, see "Live table (cockpit)"), `/plot` (plot map), `/docs` (documents explorer).
-- One `EventSource` on `/api/events`, reconnecting with backoff. It stays open while the tab is hidden (the server uses the open stream to know the screen is still there).
+- One main window per campaign: it holds the Web Lock `yllir-main:<slug>` (`core/window-role.service.ts`). Only the main window opens `/api/events`, the cockpit session stream and the combat chat stream, reconnecting with backoff; it stays open while the tab is hidden. Other windows show "open in another window" with a "Use it here" button and hold no stream. A window opened with `?main=1` (the launcher) or reloaded takes over the main role.
+- The projector (`/projector`) is never main and never waiting; it only receives.
+- Every window sends presence beats (`POST /api/presence`) and a bye on `pagehide` (`/api/presence/bye`), so the server knows a window is still open.
+- A failed lazy chunk reloads the page once (`core/chunk-recovery.ts`, guarded by sessionStorage for 30 s); a second failure shows the fallback. `public/boot.js` replaces the plain fallback message of `index.html` when the app never started (CSP forbids inline scripts).
+- On each `hello` after the first: a new `screenVersion` reloads the page, or shows a reload banner while the master is typing; a new `campaignSlug` stops the window with an "another campaign" message and no reload.
 - Icons only in the navigation (Lucide), each with a tooltip and an `aria-label`; no text labels next to icons. Page content may contain text.
 - Words shown to the master: document, scene, sheet, session, character. Never: commit, index, canon, frontmatter, token, provider, sha.
 - No optimistic updates: what is on screen is what the server confirmed.
