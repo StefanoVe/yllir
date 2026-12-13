@@ -1,7 +1,8 @@
-import { provideZonelessChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LiveService } from './live.service';
+import { WindowRoleService } from './window-role.service';
 
 /** Records every EventSource the service opens. */
 class FakeEventSource {
@@ -19,7 +20,7 @@ describe('LiveService on the projector route', () => {
   beforeEach(() => {
     FakeEventSource.instances = [];
     vi.stubGlobal('EventSource', FakeEventSource);
-    TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
+    TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection(), { provide: WindowRoleService, useValue: { role: signal('main'), onMainChanged: () => {} } }] });
   });
 
   afterEach(() => {

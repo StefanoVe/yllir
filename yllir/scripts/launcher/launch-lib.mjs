@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const MESSAGES = {
   M1: {
@@ -305,14 +306,24 @@ export function findAppBrowser(platform, probe) {
   return null;
 }
 
+/** The JXA script that opens a minimal WebKit window on macOS, next to this file. */
+export const MAC_WINDOW_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'mac-window.js');
+
 /**
  * The command that opens a URL: a minimal app window of an installed Chromium-family
- * browser when there is one, else the default browser of the platform.
+ * browser when there is one. On macOS without one, a minimal window of the system
+ * WebKit (osascript runs mac-window.js) when osascript and the script exist, else the
+ * default browser. Other platforms use their default browser.
  */
 export function browserCommand(url, platform = process.platform, probe = defaultProbe()) {
   const app = findAppBrowser(platform, probe);
   if (app) return { cmd: app, args: [`--app=${url}`] };
-  if (platform === 'darwin') return { cmd: 'open', args: [url] };
+  if (platform === 'darwin') {
+    if (probe.exists('/usr/bin/osascript') && probe.exists(MAC_WINDOW_SCRIPT)) {
+      return { cmd: '/usr/bin/osascript', args: ['-l', 'JavaScript', MAC_WINDOW_SCRIPT, url] };
+    }
+    return { cmd: 'open', args: [url] };
+  }
   if (platform === 'win32') return { cmd: 'explorer.exe', args: [url] };
   return { cmd: 'xdg-open', args: [url] };
 }

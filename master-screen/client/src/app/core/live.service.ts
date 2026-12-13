@@ -6,7 +6,7 @@ import { ApiService } from './api.service';
 import { MAIN_FLAG, WindowRoleService } from './window-role.service';
 
 const EVENT_NAMES = [
-  'hello', 'files', 'changes', 'conversations', 'message', 'delta', 'turn', 'open', 'status', 'live', 'music', 'musicstate', 'settings',
+  'hello', 'files', 'changes', 'conversations', 'message', 'delta', 'turn', 'open', 'status', 'live', 'music', 'musicstate', 'settings', 'window',
 ] as const satisfies readonly LiveEvent['event'][];
 
 export type LiveData<K extends LiveEvent['event']> = Extract<LiveEvent, { event: K }>['data'];
@@ -157,7 +157,14 @@ export class LiveService {
       return;
     }
     if (name === 'hello') this.checkHello(data);
+    if (name === 'window') this.checkWindow(data);
     this.events.next({ event: name, data } as LiveEvent);
+  }
+
+  private checkWindow(data: unknown): void {
+    if (typeof data !== 'object' || data === null || !('mainId' in data)) return;
+    const { mainId } = data as { mainId: unknown };
+    if (typeof mainId === 'string' || mainId === null) this.role.onMainChanged(mainId);
   }
 
   private checkHello(data: unknown): void {

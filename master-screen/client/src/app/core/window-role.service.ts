@@ -1,12 +1,13 @@
 import { DestroyRef, Injectable, inject, signal } from '@angular/core';
-import { ApiService } from './api.service';
 
 export type WindowRole = 'pending' | 'projector' | 'main' | 'waiting';
 export type WaitingReason = 'other-window' | 'other-closed';
+/** What this window asks the server for: 'auto' takes main only when there is none, 'take' takes it now, 'none' only reports. */
+type Claim = 'auto' | 'take' | 'none';
 
 export const PRESENCE_EVERY_MS = 30_000;
-/** How long a waiting window waits after its queued request is granted before it checks who holds the lock. */
-export const WAIT_CHECK_MS = 3_000;
+/** Tick of the presence timer: waiting and pending windows report every tick, main and projector every third one. */
+const TICK_MS = 10_000;
 /** sessionStorage flag: this tab was main, so a reload of it stays main. */
 export const MAIN_FLAG = 'yllir.mainWindow';
 
@@ -18,10 +19,6 @@ function newWindowId(): string {
 
 function isProjectorPath(path: string): boolean {
   return path === '/projector' || path.startsWith('/projector/');
-}
-
-function isAbortError(error: unknown): boolean {
-  return (error as { name?: string } | null)?.name === 'AbortError';
 }
 
 function setMainFlag(on: boolean): void {
@@ -43,132 +40,107 @@ function hasMainFlag(): boolean {
 
 /**
  * Decides whether this window is the "main" master screen window of the campaign.
- * Only one window per campaign holds the Web Lock `yllir-main:<slug>`; the others are "waiting".
- * Every window (projector included) reports its presence to the server.
+ * The server holds the single main window of the campaign (POST /api/presence answers the current mainId);
+ * the others are "waiting". Every window (projector included) reports its presence to the server.
  */
 @Injectable({ providedIn: 'root' })
 export class WindowRoleService {
-  private readonly api = inject(ApiService);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly role = signal<WindowRole>('pending');
   readonly waitingReason = signal<WaitingReason>('other-window');
   readonly windowId: string = newWindowId();
 
-  private lockName = 'yllir-main:campaign';
-  private releaseMain: (() => void) | null = null;
-  private waitQueued = false;
-  private checkTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Set when the server has no presence route (an older server): this window is main and stops arbitrating. */
+  private legacy = false;
+  private tickCount = 0;
 
   constructor() {
-    this.start().catch(() => {});
+    this.start();
   }
 
-  /** Waiting window: steal the main lock and become the main window. */
+  /** Waiting window: asks the server to make this window the main one now. */
   useHere(): void {
-    if (this.role() === 'waiting') this.takeMain(true);
+    if (this.role() === 'waiting') void this.report('take');
   }
 
-  private async start(): Promise<void> {
+  /** Called by LiveService when the server announces a change of main on the live stream. */
+  onMainChanged(mainId: string | null): void {
+    if (this.role() === 'pending' || this.role() === 'projector') return;
+    this.apply(mainId);
+  }
+
+  private start(): void {
     const wantsMain = new URLSearchParams(location.search).get('main') === '1';
     if (wantsMain) this.dropMainParam();
+    const flagged = hasMainFlag();
     this.startPresence();
 
     if (isProjectorPath(location.pathname)) {
       this.role.set('projector');
+      void this.report('none');
       return;
     }
-    if (!navigator.locks) {
-      this.role.set('main');
-      return;
-    }
+    const firstClaim: Claim = wantsMain || flagged ? 'take' : 'auto';
+    void this.report(firstClaim);
+  }
 
-    let slug = 'campaign';
+  /** Sends one presence report and applies the mainId the server answers with. */
+  private async report(claim: Claim): Promise<void> {
+    if (this.legacy) return;
+    let response: Response;
     try {
-      slug = (await this.api.status()).campaign.slug || slug;
+      response = await fetch('/api/presence', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ windowId: this.windowId, claim }),
+      });
     } catch {
-      // keep the default lock name
+      return; // network error: keep the current role
     }
-    this.lockName = `yllir-main:${slug}`;
-
-    if (wantsMain || hasMainFlag()) {
-      this.takeMain(true);
+    if (!response.ok) {
+      if (response.status === 404) {
+        this.legacy = true;
+        this.role.set('main');
+      }
       return;
     }
-
-    navigator.locks
-      .request(this.lockName, { ifAvailable: true }, (lock) => {
-        if (lock) {
-          this.becomeMain();
-          return new Promise<void>((resolve) => (this.releaseMain = resolve));
-        }
-        this.becomeWaiting('other-window');
-        this.queueWait();
-        return undefined;
-      })
-      .catch((error: unknown) => this.onLockLost(error));
+    let mainId: unknown;
+    try {
+      mainId = ((await response.json()) as { mainId?: unknown }).mainId;
+    } catch {
+      return;
+    }
+    if (typeof mainId === 'string' || mainId === null) this.apply(mainId);
   }
 
-  private becomeMain(): void {
-    this.role.set('main');
-    setMainFlag(true);
-  }
-
-  private becomeWaiting(reason: WaitingReason): void {
-    this.releaseMain = null;
+  /** Applies the server's answer: this window is main exactly when the server names it. */
+  private apply(mainId: string | null): void {
+    if (this.role() === 'projector') return;
+    if (mainId === this.windowId) {
+      this.role.set('main');
+      setMainFlag(true);
+      return;
+    }
     this.role.set('waiting');
-    this.waitingReason.set(reason);
+    this.waitingReason.set(mainId === null ? 'other-closed' : 'other-window');
     setMainFlag(false);
   }
 
-  private takeMain(steal: boolean): void {
-    navigator.locks
-      .request(this.lockName, steal ? { steal: true } : {}, () => {
-        this.becomeMain();
-        return new Promise<void>((resolve) => (this.releaseMain = resolve));
-      })
-      .catch((error: unknown) => this.onLockLost(error));
-  }
-
-  /** Another window stole the main lock: this window waits from now on. */
-  private onLockLost(error: unknown): void {
-    if (isAbortError(error) && this.role() === 'main') {
-      this.becomeWaiting('other-window');
-      this.queueWait();
+  private tick(): void {
+    this.tickCount += 1;
+    const everyThird = this.tickCount % (PRESENCE_EVERY_MS / TICK_MS) === 0;
+    switch (this.role()) {
+      case 'projector':
+        if (everyThird) void this.report('none');
+        return;
+      case 'main':
+        if (everyThird) void this.report('auto');
+        return;
+      default:
+        // waiting learns news every tick; pending retries as a plain report until the first answer arrives
+        void this.report('none');
     }
-  }
-
-  /**
-   * Queues behind the main lock. When the queued request is granted the lock is released at once,
-   * then after WAIT_CHECK_MS the lock is queried: held by someone means 'other-window', free means 'other-closed'.
-   */
-  private queueWait(): void {
-    if (this.waitQueued || !navigator.locks) return;
-    this.waitQueued = true;
-    navigator.locks
-      .request(this.lockName, () => {
-        this.waitQueued = false;
-        this.checkTimer = setTimeout(() => {
-          this.checkTimer = null;
-          void this.checkClosed();
-        }, WAIT_CHECK_MS);
-      })
-      .catch(() => {
-        this.waitQueued = false;
-      });
-  }
-
-  private async checkClosed(): Promise<void> {
-    if (this.role() !== 'waiting') return;
-    let reason: WaitingReason = 'other-closed';
-    try {
-      const snapshot = await navigator.locks.query?.();
-      if (snapshot) reason = snapshot.held?.some((lock) => lock.name === this.lockName) ? 'other-window' : 'other-closed';
-    } catch {
-      // query failed: treat as closed
-    }
-    if (this.role() === 'waiting') this.waitingReason.set(reason);
-    this.queueWait();
   }
 
   private dropMainParam(): void {
@@ -177,37 +149,61 @@ export class WindowRoleService {
     history.replaceState(history.state, '', url.pathname + url.search + url.hash);
   }
 
+  /**
+   * Tells the server this window is gone. fetch with keepalive is the main path (WebKit drops sendBeacon on
+   * page exit); sendBeacon is used only when fetch is missing or throws synchronously.
+   */
+  private sendBye(): void {
+    const body = JSON.stringify({ windowId: this.windowId });
+    if (typeof fetch === 'function') {
+      try {
+        fetch('/api/presence/bye', {
+          method: 'POST',
+          keepalive: true,
+          headers: { 'Content-Type': 'application/json' },
+          body,
+        }).catch(() => {});
+        return;
+      } catch {
+        // fetch threw synchronously: fall back to sendBeacon below
+      }
+    }
+    navigator.sendBeacon?.('/api/presence/bye', new Blob([body], { type: 'text/plain' }));
+  }
+
   private startPresence(): void {
-    const beat = (): void => {
-      fetch('/api/presence', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ windowId: this.windowId }),
-      }).catch(() => {});
+    /** Set once the bye of this page is sent; reset when the page comes back from the back-forward cache. */
+    let byeSent = false;
+    const reportVisible = (): void => {
+      void this.report(this.role() === 'main' ? 'auto' : 'none');
     };
     const onVisibility = (): void => {
-      if (document.visibilityState === 'visible') beat();
+      if (document.visibilityState !== 'visible') return;
+      reportVisible();
     };
     const onPageHide = (): void => {
-      navigator.sendBeacon?.(
-        '/api/presence/bye',
-        new Blob([JSON.stringify({ windowId: this.windowId })], { type: 'text/plain' }),
-      );
+      if (byeSent) return;
+      byeSent = true;
+      this.sendBye();
+    };
+    const onPageShow = (event: PageTransitionEvent): void => {
+      if (!event.persisted) return;
+      byeSent = false;
+      reportVisible();
     };
 
-    beat();
-    const timer = setInterval(beat, PRESENCE_EVERY_MS);
+    const timer = setInterval(() => this.tick(), TICK_MS);
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('beforeunload', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
 
     this.destroyRef.onDestroy(() => {
       clearInterval(timer);
-      if (this.checkTimer) clearTimeout(this.checkTimer);
-      this.checkTimer = null;
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onPageHide);
-      this.releaseMain?.();
-      this.releaseMain = null;
+      window.removeEventListener('beforeunload', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
     });
   }
 }

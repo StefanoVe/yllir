@@ -27,11 +27,45 @@ async function raw(f: Fixture, urlPath: string, body: string, contentType: strin
 }
 
 describe('POST /api/presence and /api/presence/bye', () => {
-  it('a beat answers 204 and marks the window alive', async () => {
+  it('a beat answers 200 with the main id and marks the window alive', async () => {
     const f = await open();
     const res = await f.call('POST', '/api/presence', { windowId: 'w1' });
-    assert.equal(res.status, 204, res.text);
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(res.json, { mainId: 'w1' });
     assert.equal(f.ctx.presence.isAlive(0), true);
+  });
+
+  it('the first window beating with auto is main, and a second auto keeps the first', async () => {
+    const f = await open();
+    await f.call('POST', '/api/presence', { windowId: 'first' });
+    const res = await f.call('POST', '/api/presence', { windowId: 'second', claim: 'auto' });
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(res.json, { mainId: 'first' });
+  });
+
+  it('take makes the second window main and publishes a window event', async () => {
+    const f = await open();
+    await f.call('POST', '/api/presence', { windowId: 'first' });
+    await f.call('POST', '/api/presence', { windowId: 'second' });
+    const res = await f.call('POST', '/api/presence', { windowId: 'second', claim: 'take' });
+    assert.deepEqual(res.json, { mainId: 'second' });
+    assert.ok(f.events.includes('window'));
+  });
+
+  it('a claim other than auto, take or none answers 400', async () => {
+    const f = await open();
+    const res = await f.call('POST', '/api/presence', { windowId: 'w1', claim: 'steal' });
+    assert.equal(res.status, 400);
+    assert.equal(f.ctx.presence.getMainId(), null);
+  });
+
+  it('after the main says bye, a claim none answers mainId null', async () => {
+    const f = await open();
+    await f.call('POST', '/api/presence', { windowId: 'main' });
+    await f.call('POST', '/api/presence/bye', { windowId: 'main' });
+    const res = await f.call('POST', '/api/presence', { windowId: 'other', claim: 'none' });
+    assert.equal(res.status, 200, res.text);
+    assert.deepEqual(res.json, { mainId: null });
   });
 
   it('a beat without a window id answers 400', async () => {

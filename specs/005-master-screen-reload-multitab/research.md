@@ -95,3 +95,15 @@ The URL the launcher opens carries `?main=1` so the new window takes over as mai
 ## R10 — Versions and delivery
 
 The launcher half (R5, R6) ships with the framework and must work with the screen version currently pinned (it adds no server flag). The screen half (R1, R2, R4, R7, R8) ships as master screen 0.32.0. One commit: master screen minor bump to 0.32.0, pin in `yllir/master-screen.json`, framework minor bump (new launcher behaviour), news file `yllir/news/<version>.md`, `Refs #154`.
+
+## R11 — Main window across browsers (replaces the Web Lock of R7, author review 2026-12-13)
+
+**Finding**: a Web Lock is per browser profile, so Chrome and Safari open together gave two main windows; the author rejected this.
+
+**Decision**: the server keeps `mainId` in the presence registry. `POST /api/presence { windowId, claim }` with `claim` = `auto` (become main if there is no main or the main is no longer alive), `take` (become main now: "Use it here", the launcher's `?main=1`, a reload of the main window flagged in sessionStorage) or `none` (projector; waiting windows asking only for news) answers `200 { mainId }`; a window is main when `mainId` equals its id. A bye from the main clears `mainId`. Every change of `mainId` is published on the live stream as event `window { mainId }`, so the former main learns at once that it was replaced; waiting windows (no stream) ask every 10 s. Requests are handled one at a time, so two simultaneous takes end with exactly one main. An older server without the route (404) makes the window main, as before this feature. The Web Lock is removed (one source of truth).
+
+## R12 — Yllir's own Mac window (author decision 2026-12-13)
+
+**Decision**: on macOS without a Chromium-family browser the launcher runs `osascript -l JavaScript <launcher>/mac-window.js <url>`: a JavaScript for Automation script that creates an NSWindow with a WKWebView (system WebKit, nothing to install). It handles: `window.open` (the projector pop-up and other pop-ups) as new windows; links to other origins and downloads (`Content-Disposition: attachment` or a type the view cannot show) open in the default browser; `<input type=file>` through an open panel; `alert`/`confirm` through native alerts; closing the last window quits. WKWebView supports EventSource, sessionStorage and `navigator.sendBeacon`.
+
+**Known limits**: the Dock shows the script host's name and icon; Linux without a Chromium browser still opens an ordinary window (open point on #154).

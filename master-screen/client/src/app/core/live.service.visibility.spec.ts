@@ -1,7 +1,8 @@
-import { provideZonelessChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LiveService } from './live.service';
+import { WindowRoleService } from './window-role.service';
 
 /** Records every EventSource the service opens, and whether it was closed. */
 class FakeEventSource {
@@ -32,7 +33,7 @@ describe('LiveService visibility', () => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
     vi.stubGlobal('EventSource', FakeEventSource);
     window.history.replaceState({}, '', '/');
-    TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
+    TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection(), { provide: WindowRoleService, useValue: { role: signal('main'), onMainChanged: () => {} } }] });
   });
 
   afterEach(() => {

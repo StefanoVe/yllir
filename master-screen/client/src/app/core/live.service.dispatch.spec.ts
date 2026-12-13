@@ -1,8 +1,9 @@
-import { provideZonelessChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MusicPlayback } from '@shared/types';
 import { LiveService } from './live.service';
+import { WindowRoleService } from './window-role.service';
 
 /** A minimal EventSource: records the listeners the service adds so a test can fire them. */
 class FakeEventSource {
@@ -25,7 +26,7 @@ describe('LiveService event dispatch', () => {
     vi.stubGlobal('EventSource', FakeEventSource);
     // The service opens no stream in a hidden tab, and a headless CI browser may report one: pin it visible.
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
-    TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
+    TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection(), { provide: WindowRoleService, useValue: { role: signal('main'), onMainChanged: () => {} } }] });
   });
 
   afterEach(() => {

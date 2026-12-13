@@ -197,7 +197,8 @@ export type LiveEvent =
   | { event: 'live'; data: { revision: string } }
   | { event: 'music'; data: { tracks: MusicTrack[]; reason?: string } }
   | { event: 'musicstate'; data: MusicPlayback }
-  | { event: 'settings'; data: ScreenSettings };
+  | { event: 'settings'; data: ScreenSettings }
+  | { event: 'window'; data: { mainId: string | null } }  // the main master screen window changed (server/src/presence.ts)
 
 // ---------------------------------------------------------------------------
 // Live session (phase 2). State files live in <campaign>/.campaign/state/live/.

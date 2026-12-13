@@ -16,6 +16,12 @@
 - Q: With several master screen tabs open, are they all equal? → A: no: one main tab; the others say "the screen is open in another tab" and offer to use it there instead. The projector always works alongside.
 - Added by the author: the master screen opens in a minimal app-like window (popup), not in an ordinary browser window with tabs and address bar.
 
+### Session 2026-12-13 (after the first implementation)
+
+- The author rejected two limits as success criteria: Firefox/Safari opening an ordinary window, and two different browsers both acting as main.
+- Q: How does the screen get a minimal window on a Mac without Chrome, Edge, Brave or Chromium? → A: the launcher opens its own minimal window built on the system WebKit (Safari engine); nothing to install. Windows always has Edge. Linux without a Chromium browser: open point.
+- Main window across browsers: decided by the server (technical choice recorded on #154), not by a per-browser lock.
+
 ## Context (from the report)
 
 - After a framework update, the master reloaded the master screen tab that was already open. The page showed only the background colour. The old server had stopped, and its lock file (with a dead process id) was still there. Starting the screen again fixed it.
@@ -89,7 +95,7 @@ When the master starts the master screen (from the Yllir icon, after an update, 
 **Acceptance Scenarios**:
 
 1. **Given** a browser that supports app-like windows is installed, **When** the screen starts, **Then** it opens in a minimal window of its own, without tabs or address bar.
-2. **Given** only a browser that cannot open such windows, **When** the screen starts, **Then** it opens in an ordinary browser window and works the same.
+2. **Given** a Mac with no Chromium-family browser (Safari only, or Firefox), **When** the screen starts, **Then** it opens in Yllir's own minimal window built on the system WebKit, without tabs or address bar, and the projector, links and downloads work from it.
 3. **Given** the screen restarts after an update, **When** the new screen opens, **Then** it uses the same kind of minimal window, and does not leave a second main window open next to the old one.
 4. **Given** the screen is already open in its window, **When** the master starts it again, **Then** the existing window comes back in front or the new one takes over as main window (User Story 2); never two working main windows.
 
@@ -123,7 +129,8 @@ When the master starts the master screen (from the Yllir icon, after an update, 
 - **FR-008**: When the pinned screen version cannot be obtained but an older one is saved, the launcher MUST run the older screen and the screen MUST show a visible notice, in plain words, that an older screen is running until the new one is available; the next start MUST run the pinned version as soon as it can be obtained.
 - **FR-009**: The screen MUST stop by itself only after every window of it has been closed for the grace time, never because the open windows are in the background or minimised.
 - **FR-010**: At most one master screen window per campaign MUST be the main window. Any other master screen window MUST show, in the campaign language, that the screen is open in another window, with a button to use it here; pressing it MUST make that window the main one and turn the former main window into a waiting one. The projector window is never counted as a master window and always works alongside the main one.
-- **FR-010a**: The master screen MUST open in a minimal app-like window of its own (no tabs, no address bar) whenever the master's computer has a browser that can do so, and in an ordinary browser window otherwise. The same applies to the window opened after an update restart.
+- **FR-010a**: The master screen MUST open in a minimal app-like window of its own (no tabs, no address bar): a Chromium-family app window when one is installed; on macOS otherwise Yllir's own window built on the system WebKit; on Windows Edge (always present). The same applies to the window opened after an update restart. Linux without a Chromium browser: open point on #154.
+- **FR-010b**: The main window MUST be unique per campaign across browsers: the server decides which window is main, so windows of two different browsers never both act as main.
 
 **Non-regression**
 
@@ -143,7 +150,8 @@ When the master starts the master screen (from the Yllir icon, after an update, 
 - **SC-002**: With the main window on the live table with a fight running, the projector and 2 extra master screen tabs open, 100% of actions in the main window (chat message, turn advance, opening a document, search, saving a setting) complete, and the projector shows the change within 2 seconds.
 - **SC-003**: With that same setup, opening a document or running a search takes no more than with the main window alone (within 20%).
 - **SC-003a**: In 10 out of 10 take-overs ("use it here"), exactly one window is the main one afterwards and it works at once.
-- **SC-003b**: On a computer with a browser that supports it, 100% of screen starts (icon, assistant, update restart) open a minimal window without tabs or address bar.
+- **SC-003b**: On macOS and Windows, 100% of screen starts (icon, assistant, update restart) open a minimal window without tabs or address bar, whatever browser is installed.
+- **SC-003c**: With the screen open in two different browsers at once, exactly one window is main in 10 out of 10 tries.
 - **SC-004**: With every window minimised or in the background for 5 minutes, the screen is still running when the master comes back, and every window shows the current state within 2 seconds of returning to the front.
 - **SC-005**: In 100% of starts where the pinned version is missing and an older one runs, the screen shows the notice of FR-008.
 
@@ -151,7 +159,7 @@ When the master starts the master screen (from the Yllir icon, after an update, 
 
 - The issue groups three problems (blank page after update, several windows, version fallback); they are specified together because the fallback version is a likely cause of the blank page, but they can be planned and delivered as separate slices.
 - Only one main window is ever fully live; extra windows wait (author decision, 2026-12-13), so the live table is never edited from two windows at once.
-- Common browsers on the master's computer (Chrome, Edge and similar) can open app-like windows; Safari and Firefox may not, and then an ordinary window is used (FR-010a).
+- Chrome, Edge and similar open app-like windows directly; for Safari-only or Firefox-only Macs Yllir provides its own WebKit window (FR-010a).
 - The browser's own "cannot connect" page, shown when no server answers at all on that address, is outside the screen's control; FR-001 applies whenever the screen's own page is loaded.
 - The master runs the screen on one computer with a desktop browser; phones and other devices on the network are out of scope.
 - The cause of the blank page and of the multi-window failure is to be confirmed in planning (likely candidates: a page from one build loading parts of another; too many long-lived connections from several windows to the same local address; the screen stopping when every window is in the background). This spec states only the outcomes.

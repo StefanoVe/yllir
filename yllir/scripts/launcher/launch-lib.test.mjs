@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import net from 'node:net';
+import { fileURLToPath } from 'node:url';
 import {
   browserCommand,
   buildChildEnv,
@@ -186,6 +187,29 @@ test('browserCommand finds Edge in Program Files (x86) on Windows', () => {
   const edge = path.win32.join('C:\\Program Files (x86)', 'Microsoft', 'Edge', 'Application', 'msedge.exe');
   const probe = fakeProbe({ files: [edge], env: { 'ProgramFiles(x86)': 'C:\\Program Files (x86)' } });
   assert.deepEqual(browserCommand('http://x/', 'win32', probe), { cmd: edge, args: ['--app=http://x/'] });
+});
+
+test('browserCommand opens a minimal WebKit window on macOS when only Safari or Firefox exist', () => {
+  const script = fileURLToPath(new URL('./mac-window.js', import.meta.url));
+  const probe = fakeProbe({ files: ['/usr/bin/osascript', script] });
+  const command = browserCommand('http://x/', 'darwin', probe);
+  assert.equal(command.cmd, '/usr/bin/osascript');
+  assert.deepEqual(command.args.slice(0, 2), ['-l', 'JavaScript']);
+  assert.ok(command.args[2].endsWith('mac-window.js'));
+  assert.equal(command.args[3], 'http://x/');
+});
+
+test('browserCommand keeps open on macOS when osascript or the window script is missing', () => {
+  const script = fileURLToPath(new URL('./mac-window.js', import.meta.url));
+  assert.deepEqual(browserCommand('http://x/', 'darwin', fakeProbe({ files: [script] })), { cmd: 'open', args: ['http://x/'] });
+  assert.deepEqual(browserCommand('http://x/', 'darwin', fakeProbe({ files: ['/usr/bin/osascript'] })), { cmd: 'open', args: ['http://x/'] });
+});
+
+test('browserCommand still prefers Chrome over the minimal WebKit window on macOS', () => {
+  const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  const script = fileURLToPath(new URL('./mac-window.js', import.meta.url));
+  const probe = fakeProbe({ files: [chrome, '/usr/bin/osascript', script] });
+  assert.deepEqual(browserCommand('http://x/', 'darwin', probe), { cmd: chrome, args: ['--app=http://x/'] });
 });
 
 test('browserCommand finds a Chromium browser on the PATH on Linux', () => {

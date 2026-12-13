@@ -133,7 +133,7 @@ All under `/api`, JSON, UTF-8. Errors: `{ "error": "<plain-language message>" }`
 | GET `/plot` | | `PlotResponse`: `mermaid` (the source of the plot flowchart from `Plot map.md`/`Mappa della trama.md`, plus server-side `classDef` and `class <id> played\|ready\|waiting` lines), `nodes` (`PlotFlowNode`: `id` = Mermaid node id, `path`, `title`, `kind`, `status` on sessions only; only nodes whose path is a sheet of the plot), `missing: true` with empty `mermaid` and `nodes` when there is no file; never a body. 503 when the framework has no plot module or no flowchart module, 500 on a failed build |
 | GET `/plot/sheets` | | `PlotSheetsResponse`: the plot sheets in navigator order (each session, then its scenes), `path`, `title`, `kind`, `session`; same 503/500 as `/plot` |
 | GET `/events` | `Last-Event-ID` header | SSE, 15 s heartbeat comment, ring buffer of 500 events for replay |
-| POST `/presence` | `{ windowId: string (1..64) }` | 204; invalid body = 400. A window sends it on load, every 30 s and when it becomes visible |
+| POST `/presence` | `{ windowId: string (1..64), claim?: 'auto' \| 'take' \| 'none' }` (missing claim = `auto`) | `200 { mainId: string \| null }`; invalid body or claim = 400. A window sends it on load, every 30 s and when it becomes visible |
 | POST `/presence/bye` | same body, JSON or `text/plain` (for `navigator.sendBeacon`) | 204 always, unknown id included. Sent on `pagehide` |
 | POST `/shutdown` | | `{ ok: true }`, then the process exits |
 
@@ -163,7 +163,7 @@ The live table (cockpit) has its own turn manager, `server/src/cockpit/turns.ts`
 ## Client rules
 
 - Angular standalone components, signals, lazy routes. Routes: `/` (chat + changes), `/doc/:path*` (reader), `/settings`, `/live` (the live table, see "Live table (cockpit)"), `/plot` (plot map), `/docs` (documents explorer).
-- One main window per campaign: it holds the Web Lock `yllir-main:<slug>` (`core/window-role.service.ts`). Only the main window opens `/api/events`, the cockpit session stream and the combat chat stream, reconnecting with backoff; it stays open while the tab is hidden. Other windows show "open in another window" with a "Use it here" button and hold no stream. A window opened with `?main=1` (the launcher) or reloaded takes over the main role.
+- One main window per campaign: the main window is decided by the server (`claim` auto/take/none, `mainId`), so it is unique across browsers. A window that is replaced learns it from the `window` event; waiting windows ask every 10 s. Only the main window opens `/api/events`, the cockpit session stream and the combat chat stream, reconnecting with backoff; it stays open while the tab is hidden. Other windows show "open in another window" with a "Use it here" button and hold no stream. A window opened with `?main=1` (the launcher) or reloaded takes over the main role.
 - The projector (`/projector`) is never main and never waiting; it only receives.
 - Every window sends presence beats (`POST /api/presence`) and a bye on `pagehide` (`/api/presence/bye`), so the server knows a window is still open.
 - A failed lazy chunk reloads the page once (`core/chunk-recovery.ts`, guarded by sessionStorage for 30 s); a second failure shows the fallback. `public/boot.js` replaces the plain fallback message of `index.html` when the app never started (CSP forbids inline scripts).

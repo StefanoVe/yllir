@@ -1,87 +1,48 @@
 import { EnvironmentInjector, Injector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiService } from './api.service';
-import { MAIN_FLAG, PRESENCE_EVERY_MS, WAIT_CHECK_MS, WindowRoleService } from './window-role.service';
+import { MAIN_FLAG, WindowRoleService } from './window-role.service';
 
-interface Holder {
-  token: object;
-  abort: (error: unknown) => void;
-}
+type Claim = 'auto' | 'take' | 'none';
 
-/** Minimal in-memory navigator.locks: ifAvailable, steal, and queued requests. */
-class FakeLocks {
-  readonly held = new Map<string, Holder>();
-  readonly requested: string[] = [];
-  private readonly queues = new Map<string, Array<() => void>>();
+/**
+ * In-memory stand-in for the server's presence route: it keeps one mainId for the campaign and
+ * answers each claim the way the server does. Several WindowRoleService instances share it.
+ */
+class FakeServer {
+  mainId: string | null = null;
+  routeMissing = false;
+  readonly claims: Array<{ windowId: string; claim: Claim }> = [];
 
-  query(): Promise<{ held: Array<{ name: string }>; pending: Array<{ name: string }> }> {
-    return Promise.resolve({ held: [...this.held.keys()].map((name) => ({ name })), pending: [] });
-  }
-
-  request(name: string, optionsOrCallback: unknown, maybeCallback?: unknown): Promise<unknown> {
-    const isFn = typeof optionsOrCallback === 'function';
-    const options = (isFn ? {} : (optionsOrCallback ?? {})) as { ifAvailable?: boolean; steal?: boolean };
-    const callback = (isFn ? optionsOrCallback : maybeCallback) as (lock: unknown) => unknown;
-    this.requested.push(name);
-
-    if (options.ifAvailable && this.held.has(name)) {
-      return Promise.resolve().then(() => callback(null));
-    }
-
-    return new Promise((resolve, reject) => {
-      const grant = (): void => {
-        const token = {};
-        const finish = (): void => {
-          if (this.held.get(name)?.token !== token) return;
-          this.held.delete(name);
-          this.queues.get(name)?.shift()?.();
-        };
-        this.held.set(name, { token, abort: reject });
-        let result: unknown;
-        try {
-          result = callback({ name });
-        } catch (error) {
-          finish();
-          reject(error);
-          return;
-        }
-        Promise.resolve(result).then(
-          (value) => {
-            finish();
-            resolve(value);
-          },
-          (error) => {
-            finish();
-            reject(error);
-          },
-        );
-      };
-
-      if (options.steal) {
-        const current = this.held.get(name);
-        if (current) {
-          this.held.delete(name);
-          current.abort(new DOMException('stolen', 'AbortError'));
-        }
-        grant();
-      } else if (this.held.has(name)) {
-        const queue = this.queues.get(name) ?? [];
-        queue.push(grant);
-        this.queues.set(name, queue);
-      } else {
-        grant();
-      }
+  presence(init?: RequestInit): Response {
+    if (this.routeMissing) return new Response(null, { status: 404 });
+    const { windowId, claim } = JSON.parse(String(init?.body)) as { windowId: string; claim: Claim };
+    this.claims.push({ windowId, claim });
+    if ((claim === 'auto' && this.mainId === null) || claim === 'take') this.mainId = windowId;
+    return new Response(JSON.stringify({ mainId: this.mainId }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
     });
   }
+
+  bye(windowId: string): void {
+    if (this.mainId === windowId) this.mainId = null;
+  }
 }
 
-const apiStub = { status: async () => ({ campaign: { slug: 's' } }) };
-
-let locks: FakeLocks;
+let server: FakeServer;
 let fetchMock: ReturnType<typeof vi.fn>;
 let beacon: ReturnType<typeof vi.fn>;
 let injectors: EnvironmentInjector[];
+
+function readBlob(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(blob);
+  });
+}
 
 /**
  * Creates one WindowRoleService in its own injector, so that it can be destroyed on its own.
@@ -99,16 +60,21 @@ function create(path: string, reload = false): { service: WindowRoleService; inj
   return { service: injector.get(WindowRoleService), injector };
 }
 
-const presenceBeats = (): number =>
-  fetchMock.mock.calls.filter((call) => call[0] === '/api/presence').length;
-
 beforeEach(() => {
-  TestBed.configureTestingModule({ providers: [{ provide: ApiService, useValue: apiStub }] });
-  locks = new FakeLocks();
-  Object.defineProperty(navigator, 'locks', { value: locks, configurable: true });
-  fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+  server = new FakeServer();
+  fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/presence/bye') {
+      server.bye((JSON.parse(String(init?.body)) as { windowId: string }).windowId);
+      return new Response(null, { status: 204 });
+    }
+    if (url !== '/api/presence') return new Response(null, { status: 404 });
+    return server.presence(init);
+  });
   vi.stubGlobal('fetch', fetchMock);
-  beacon = vi.fn().mockReturnValue(true);
+  beacon = vi.fn((url: string, data: Blob) => {
+    if (url === '/api/presence/bye') void readBlob(data).then((text) => server.bye((JSON.parse(text) as { windowId: string }).windowId));
+    return true;
+  });
   Object.defineProperty(navigator, 'sendBeacon', { value: beacon, configurable: true });
   injectors = [];
   sessionStorage.clear();
@@ -126,16 +92,16 @@ afterEach(() => {
   vi.useRealTimers();
   sessionStorage.clear();
   vi.unstubAllGlobals();
-  delete (navigator as unknown as { locks?: unknown }).locks;
   delete (navigator as unknown as { sendBeacon?: unknown }).sendBeacon;
   window.history.replaceState(null, '', '/');
 });
 
 describe('WindowRoleService', () => {
-  it('becomes main when the lock is free', async () => {
+  it('the first window becomes main when the server has no main', async () => {
     const { service } = create('/live');
-    await vi.waitFor(() => expect(service.role()).not.toBe('pending'));
-    expect(service.role()).toBe('main');
+    await vi.waitFor(() => expect(service.role()).toBe('main'));
+    expect(server.mainId).toBe(service.windowId);
+    expect(sessionStorage.getItem(MAIN_FLAG)).toBe('1');
   });
 
   it('a second window is waiting for the other window', async () => {
@@ -146,21 +112,10 @@ describe('WindowRoleService', () => {
     await vi.waitFor(() => expect(second.service.role()).toBe('waiting'));
     expect(second.service.waitingReason()).toBe('other-window');
     expect(first.service.role()).toBe('main');
+    expect(sessionStorage.getItem(MAIN_FLAG)).toBeNull();
   });
 
-  it('?main=1 steals the lock and removes the parameter', async () => {
-    const first = create('/live');
-    await vi.waitFor(() => expect(first.service.role()).toBe('main'));
-
-    const second = create('/live?main=1');
-    expect(window.location.search).not.toContain('main=1');
-    await vi.waitFor(() => expect(second.service.role()).toBe('main'));
-    await vi.waitFor(() => expect(first.service.role()).toBe('waiting'));
-    expect(first.service.waitingReason()).toBe('other-window');
-    expect(window.location.search).not.toContain('main=1');
-  });
-
-  it('useHere() on a waiting window makes it main and the former main waiting', async () => {
+  it('useHere() makes the waiting window main, and the former main waiting once the live event arrives', async () => {
     const first = create('/live');
     await vi.waitFor(() => expect(first.service.role()).toBe('main'));
 
@@ -169,74 +124,138 @@ describe('WindowRoleService', () => {
 
     second.service.useHere();
     await vi.waitFor(() => expect(second.service.role()).toBe('main'));
-    await vi.waitFor(() => expect(first.service.role()).toBe('waiting'));
+    expect(server.mainId).toBe(second.service.windowId);
+
+    first.service.onMainChanged(second.service.windowId);
+    expect(first.service.role()).toBe('waiting');
+    expect(first.service.waitingReason()).toBe('other-window');
   });
 
-  it('when the main window closes, the waiting one reports other-closed after the check and stays waiting', async () => {
+  it('when the main window closes, the waiting one learns other-closed on its next report and stays waiting', async () => {
+    vi.useFakeTimers();
+    const first = create('/live');
+    await vi.waitFor(() => expect(first.service.role()).toBe('main'));
+    const second = create('/live');
+    await vi.waitFor(() => expect(second.service.role()).toBe('waiting'));
+
+    window.dispatchEvent(new Event('pagehide'));
+    await vi.waitFor(() => expect(server.mainId).toBeNull());
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.waitFor(() => expect(second.service.waitingReason()).toBe('other-closed'));
+    expect(second.service.role()).toBe('waiting');
+  });
+
+  it('pagehide sends the bye by fetch with keepalive, not by sendBeacon', async () => {
+    const { service } = create('/live');
+    await vi.waitFor(() => expect(service.role()).toBe('main'));
+    fetchMock.mockClear();
+
+    window.dispatchEvent(new Event('pagehide'));
+    const byes = fetchMock.mock.calls.filter(([url]) => url === '/api/presence/bye');
+    expect(byes).toHaveLength(1);
+    expect(byes[0][1]).toMatchObject({ method: 'POST', keepalive: true });
+    expect(JSON.parse(String(byes[0][1]?.body))).toEqual({ windowId: service.windowId });
+    expect(beacon).not.toHaveBeenCalled();
+  });
+
+  it('pagehide then beforeunload sends only one bye', async () => {
+    const { service } = create('/live');
+    await vi.waitFor(() => expect(service.role()).toBe('main'));
+    fetchMock.mockClear();
+
+    window.dispatchEvent(new Event('pagehide'));
+    window.dispatchEvent(new Event('beforeunload'));
+    const byes = fetchMock.mock.calls.filter(([url]) => url === '/api/presence/bye');
+    expect(byes).toHaveLength(1);
+  });
+
+  it('a page restored from the back-forward cache reports again and can send a bye again', async () => {
+    const { service } = create('/live');
+    await vi.waitFor(() => expect(service.role()).toBe('main'));
+
+    window.dispatchEvent(new Event('pagehide'));
+    const restored = new Event('pageshow');
+    Object.defineProperty(restored, 'persisted', { value: true });
+    window.dispatchEvent(restored);
+    await vi.waitFor(() => expect(server.claims.at(-1)).toEqual({ windowId: service.windowId, claim: 'auto' }));
+
+    fetchMock.mockClear();
+    window.dispatchEvent(new Event('pagehide'));
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/presence/bye')).toHaveLength(1);
+  });
+
+  it('when fetch is missing, the bye goes by sendBeacon', async () => {
+    const { service } = create('/live');
+    await vi.waitFor(() => expect(service.role()).toBe('main'));
+    vi.stubGlobal('fetch', undefined);
+
+    window.dispatchEvent(new Event('pagehide'));
+    expect(beacon).toHaveBeenCalledTimes(1);
+    expect(beacon.mock.calls[0][0]).toBe('/api/presence/bye');
+    await vi.waitFor(() => expect(server.mainId).toBeNull());
+  });
+
+  it('a waiting window reports every 10 s and a main window every 30 s', async () => {
+    vi.useFakeTimers();
+    const first = create('/live');
+    await vi.waitFor(() => expect(first.service.role()).toBe('main'));
+    const second = create('/live');
+    await vi.waitFor(() => expect(second.service.role()).toBe('waiting'));
+    server.claims.length = 0;
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(server.claims).toEqual([{ windowId: second.service.windowId, claim: 'none' }]);
+
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(server.claims.filter((c) => c.claim === 'auto')).toEqual([{ windowId: first.service.windowId, claim: 'auto' }]);
+    expect(first.service.role()).toBe('main');
+  });
+
+  it('?main=1 takes main and removes the parameter at once', async () => {
     const first = create('/live');
     await vi.waitFor(() => expect(first.service.role()).toBe('main'));
 
-    const second = create('/live');
-    await vi.waitFor(() => expect(second.service.role()).toBe('waiting'));
-    await vi.waitFor(() => expect(locks.held.size).toBe(1));
+    const second = create('/live?main=1');
+    expect(window.location.search).not.toContain('main=1');
+    await vi.waitFor(() => expect(second.service.role()).toBe('main'));
+    expect(server.claims.at(-1)).toEqual({ windowId: second.service.windowId, claim: 'take' });
+    expect(window.location.search).not.toContain('main=1');
 
-    first.injector.destroy();
-    await vi.waitFor(() => expect(second.service.waitingReason()).toBe('other-closed'), { timeout: WAIT_CHECK_MS + 2000 });
-    expect(second.service.role()).toBe('waiting');
-  }, WAIT_CHECK_MS + 5000);
+    first.service.onMainChanged(second.service.windowId);
+    expect(first.service.role()).toBe('waiting');
+  });
 
-  it('a reloaded main window (session flag set) starts as main while another window holds the lock', async () => {
+  it('a reloaded main tab (session flag set) claims main with take', async () => {
     const other = create('/live');
     await vi.waitFor(() => expect(other.service.role()).toBe('main'));
 
     const reloaded = create('/live', true);
     await vi.waitFor(() => expect(reloaded.service.role()).toBe('main'));
-    await vi.waitFor(() => expect(other.service.role()).toBe('waiting'));
-    expect(other.service.waitingReason()).toBe('other-window');
+    expect(server.claims.at(-1)).toEqual({ windowId: reloaded.service.windowId, claim: 'take' });
+    expect(sessionStorage.getItem(MAIN_FLAG)).toBe('1');
   });
 
-  it('a waiting window keeps other-window when another window takes the lock within the check', async () => {
-    const first = create('/live');
-    await vi.waitFor(() => expect(first.service.role()).toBe('main'));
-
-    const second = create('/live');
-    await vi.waitFor(() => expect(second.service.role()).toBe('waiting'));
-
-    first.injector.destroy();
-    await vi.waitFor(() => expect(locks.held.size).toBe(0));
-    const third = create('/live');
-    await vi.waitFor(() => expect(third.service.role()).toBe('main'));
-
-    await new Promise((resolve) => setTimeout(resolve, WAIT_CHECK_MS + 200));
-    expect(second.service.role()).toBe('waiting');
-    expect(second.service.waitingReason()).toBe('other-window');
-  }, WAIT_CHECK_MS + 5000);
-
-  it('the projector window is never main or waiting and takes no lock', async () => {
+  it('the projector window is never main or waiting and only sends none claims', async () => {
+    vi.useFakeTimers();
     const { service } = create('/projector');
     await vi.waitFor(() => expect(service.role()).toBe('projector'));
-    expect(locks.requested).toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(server.claims.length).toBeGreaterThan(1);
+    expect(server.claims.every((c) => c.claim === 'none')).toBe(true);
+    expect(service.role()).toBe('projector');
   });
 
-  it('without navigator.locks the window is main', async () => {
-    Object.defineProperty(navigator, 'locks', { value: undefined, configurable: true });
+  it('an older server without the presence route makes the window main and stops reporting', async () => {
+    vi.useFakeTimers();
+    server.routeMissing = true;
     const { service } = create('/live');
     await vi.waitFor(() => expect(service.role()).toBe('main'));
-  });
 
-  it('reports presence at start, every interval, and says bye on pagehide', async () => {
-    vi.useFakeTimers();
-    const { service } = create('/live');
-    await vi.waitFor(() => expect(service.role()).not.toBe('pending'));
-
-    expect(fetchMock).toHaveBeenCalledWith('/api/presence', expect.objectContaining({ method: 'POST' }));
-    const beforeInterval = presenceBeats();
-    expect(beforeInterval).toBeGreaterThanOrEqual(1);
-
-    vi.advanceTimersByTime(PRESENCE_EVERY_MS);
-    expect(presenceBeats()).toBe(beforeInterval + 1);
-
-    window.dispatchEvent(new Event('pagehide'));
-    expect(beacon).toHaveBeenCalledWith('/api/presence/bye', expect.any(Blob));
+    const calls = fetchMock.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(fetchMock.mock.calls.length).toBe(calls);
+    expect(service.role()).toBe('main');
   });
 });

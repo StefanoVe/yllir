@@ -1,9 +1,10 @@
-import { provideZonelessChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HelloEvent, StatusResponse } from '@shared/types';
 import { ApiService } from './api.service';
 import { LiveService, reloadAsWaiting } from './live.service';
+import { WindowRoleService } from './window-role.service';
 import { MAIN_FLAG } from './window-role.service';
 
 /** A minimal EventSource: records the listeners the service adds so a test can fire them. */
@@ -46,7 +47,7 @@ describe('LiveService hello identity check', () => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
     window.history.replaceState({}, '', '/');
     TestBed.configureTestingModule({
-      providers: [provideZonelessChangeDetection(), { provide: ApiService, useValue: api }],
+      providers: [provideZonelessChangeDetection(), { provide: ApiService, useValue: api }, { provide: WindowRoleService, useValue: { role: signal('main'), onMainChanged: () => {} } }],
     });
   });
 

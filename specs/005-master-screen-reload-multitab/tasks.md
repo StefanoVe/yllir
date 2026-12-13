@@ -121,6 +121,13 @@ Types and texts that several stories read. Fields per [data-model.md](data-model
 - [X] T034 Versions in one commit (read `plugin.json` from HEAD first, parallel sessions commit too): `master-screen/VERSION` → `0.32.0`; `yllir/master-screen.json` version `0.32.0` and its release URL; `yllir/.claude-plugin/plugin.json` minor bump; news file `yllir/news/<framework version>.md` in the format of the existing files (what changes for the master: the screen opens in its own window, a second window offers "use it here", the screen no longer stops when minimised, reloads by itself after an update, a notice when an older screen runs; no decision needed; documents untouched)
 - [X] T035 Commit only the files of this task (never `git add -A`), message `Master screen: own window, one main window, reload after update, no stop when minimised; version <X.Y.Z> (master screen 0.32.0)` with `Refs #154` and the attribution line; mark this tasks.md; comment on #154 with what was done (close only when acceptance is met, on the author's push)
 
+## Phase 8: Author review 2026-12-13 (FR-010a Mac window, FR-010b main window across browsers)
+
+- [X] T036 [P] [US2] Server: main window in the presence registry (`master-screen/server/src/presence.ts`, `routes/presence.ts`, tests), SSE event `window { mainId }` in `master-screen/shared/src/types.ts`, contract in `master-screen/API.md` (research.md R11)
+- [X] T037 [US2] Client: `master-screen/client/src/app/core/window-role.service.ts` uses the server's `mainId` instead of the Web Lock; `core/live.service.ts` forwards the `window` event; specs (research.md R11); after T036
+- [X] T038 [P] [US4] Launcher: `yllir/scripts/launcher/mac-window.js` (JXA WebKit window) and the macOS fallback in `browserCommand` of `yllir/scripts/launcher/launch-lib.mjs`, tests (research.md R12)
+- [ ] T039 (partial, 2026-12-13: two browsers give one main, checked with Chrome + WebKit; the Mac window opened and became main; projector pop-up and a download inside the Mac window not yet checked) Check: two browsers at once give one main (headless Chrome + WebKit); the Mac window opens the screen, the projector pop-up and a download; versions, news, commit `Refs #154`
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies
