@@ -8,6 +8,14 @@
 
 **Input**: User description: "https://github.com/StefanoVe/yllir/issues/152": Cockpit toolbar: expand the tools to match what the agent can do through MCP. Author priority (2026-12-12): the main need is to add **music cards** and **sections of a document** to the board by hand; the rest of the toolbar expansion is secondary and follows an inventory.
 
+## Clarifications
+
+### Session 2026-12-13
+
+- Q: What does a card made from a heading hold? → A: the heading with its whole section, the same as today's section cards. Every other block gives just that block.
+- Q: When the source document changes later, does the card follow it? → A: it follows the live document, like section cards today. If the passage is gone, the card says so (FR-013).
+- Q: Which views offer the "add to board" icon? → A: only the document window opened from the board (cockpit). The standalone reader is out of scope.
+
 ## Context (from the issue and the current screen)
 
 - Author decision (2026-12-12): the goal is not full parity with the agent. Add a manual control only for an action that today only the assistant can do **and** that makes sense by hand. Read-only and research tools stay agent-only.
@@ -56,9 +64,9 @@ During a session the master reads a document in the screen (a place, a character
 
 1. **Given** a document open in the reader, **When** the master hovers or focuses a block (heading, paragraph, list item, checkbox, table row, quote), **Then** a small semi-transparent "add to board" icon appears next to that block only, and disappears when the pointer or focus leaves it.
 2. **Given** that icon, **When** the master clicks it (or presses Enter on it), **Then** a card with that block appears on the board within one second, shows which document it comes from, and the reader confirms it briefly in the campaign language.
-3. **Given** the icon of a heading, **When** the master clicks it, **Then** the card holds [NEEDS CLARIFICATION: block granularity: the heading line only, the heading with its whole section, or both, with a choice?].
+3. **Given** the icon of a heading, **When** the master clicks it, **Then** the card holds the heading with its whole section (up to the next heading of the same or a higher level), like today's section cards.
 4. **Given** a card made from a block, **When** the master opens it, **Then** the document opens at that block.
-5. **Given** a card made from a block, **When** the master or the agent later changes the source document, **Then** the card [NEEDS CLARIFICATION: follow the source or keep a snapshot? Today a heading-section card follows the live document].
+5. **Given** a card made from a block, **When** the master or the agent later changes the source document, **Then** the card shows the current text of that block the next time the board shows it (it follows the source, it keeps no snapshot).
 6. **Given** a card made from a block, **When** the agent reads the board, **Then** it sees that card as a card from that document and position, like one it placed itself, and can move, frame, link or remove it.
 
 ---
@@ -104,7 +112,7 @@ The master groups cards into a new frame by hand: they select cards and choose "
 - A document with two identical passages (for example two "Treasure" list items): each card points to its own one.
 - Very long blocks (a long table, a long paragraph): the card shows a summary and the whole block on open, like section cards today.
 - Blocks that are not text (images, embedded maps, horizontal rules): no icon, or the existing image path instead (to decide in planning).
-- The reader is opened from the board's document window and from the standalone reader: [NEEDS CLARIFICATION: which views offer the icon: the cockpit document window, the standalone reader, or both?].
+- The standalone reader (outside the cockpit) shows no icon: only the document window opened from the board offers it.
 - Touch screens (no hover): the icon is reachable by tapping the block, or is always visible, faintly.
 - The agent is working on the board at the same moment: the manual card and the agent's actions are both applied, and neither is lost.
 
@@ -112,8 +120,9 @@ The master groups cards into a new frame by hand: they select cards and choose "
 
 ### Functional Requirements
 
-- **FR-001**: The reader MUST show, for each addressable block of a document (heading, paragraph, list item, checkbox item, table row, quote), a small semi-transparent "add to board" control on hover and on keyboard focus, and only for that block.
+- **FR-001**: The document window opened from the board MUST show, for each addressable block of a document (heading, paragraph, list item, checkbox item, table row, quote), a small semi-transparent "add to board" control on hover and on keyboard focus, and only for that block.
 - **FR-002**: Using that control MUST put on the board one card made from that block, linked to its document and its position in the document, with the same kind of result as the agent placing a document section.
+- **FR-002a**: A card made from a heading MUST hold the heading with its whole section. A card made from any other block MUST hold only that block.
 - **FR-003**: A block card MUST open its document at that block.
 - **FR-004**: The board MUST be able to hold a card for any addressable block, not only for a heading's section, and the agent MUST be able to read, place, move, frame, link and remove such cards like any other card.
 - **FR-005**: The music library list, search results and the player MUST offer "add to board" for a track, which puts a music card for that track on the board. It MUST be hidden when the music library is not available.
@@ -128,7 +137,7 @@ The master groups cards into a new frame by hand: they select cards and choose "
 
 ### Key Entities *(include if feature involves data)*
 
-- **Block card**: a board card made from one block of a document. It knows its document, the block's position, whether the block is master-only, and its displayed text (followed or snapshot, per open question 6).
+- **Block card**: a board card made from one block of a document. It knows its document, the block's position, whether the block is master-only, and shows the current text of that block (it follows the source). A heading block covers its whole section.
 - **Block address**: a way to name one block of a document (heading, paragraph, list item, table row…) that is stable enough to find it again after small edits elsewhere in the document.
 - **Music card**: a board card for one track of the music library, with its title and a play control (it exists today. Only the manual way to make one is new).
 - **Frame**: a titled, optionally colored group of cards on the board (exists today. Only manual creation is new).

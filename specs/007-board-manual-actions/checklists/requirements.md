@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -32,5 +32,5 @@
 ## Notes
 
 - Agent tool names appear only in the Context inventory, which maps the agent's tools to the screen, as issue #152 asks. FRs and success criteria stay free of them.
-- 3 open markers (author's issue questions 5 and 6, plus which reader views get the icon) are waiting for the author's answers.
+- The 3 open markers were answered by the author on 2026-12-13 (see Clarifications in the spec): heading = whole section; the card follows the source; icon only in the cockpit document window.
 - Issue questions 1–4 are recorded as labeled proposals in Assumptions, not as decisions. Question 7 is a requirement (FR-008).
