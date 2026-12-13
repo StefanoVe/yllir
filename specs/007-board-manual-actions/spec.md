@@ -27,6 +27,7 @@
 - Q: How big are a card's action buttons on screen? → A: always the same size on screen, at every zoom.
 - Q: At the farthest zoom, are the action buttons shown on every card? → A: yes, always, on every card, at every zoom.
 - Q: Does the review cover only where the buttons sit, or also what the card shows at each zoom? → A: both: what a card shows at each zoom (title, summary, portrait, stats) is redesigned together with the buttons.
+- Q: What does a card show at each zoom level? → A: farthest = kind icon, title and the portrait if there is one; middle = also subtitle and a short summary; nearest = everything, stats included.
 
 ## Context (from the issue and the current screen)
 
@@ -178,7 +179,7 @@ Added by the author (2026-12-13): the card's look and its actions need a review.
 - **FR-013**: A block card MUST be linked to the heading its block sits under (or to the document, when there is no heading above it). It MUST stay valid as long as that heading exists, and find its block under it by place and mostly-same text, falling back to the heading's section when the block is not found. When the heading no longer exists, the card MUST say so in the campaign language and still open its document.
 - **FR-014**: The actions of a card (today "fight" and "play", plus any added by this feature) MUST be placed relative to the card itself, not in the flow of its text. They MUST be shown on every card at every zoom level the board allows, fully visible and usable, at the same size on screen whatever the zoom.
 - **FR-015**: When zooming changes how much text a card shows, the text MUST give way (cut or shortened), never the card's actions.
-- **FR-016**: What a card shows at each zoom level (kind icon, title, subtitle, summary, portrait, stats) MUST be redesigned together with its actions, and decided per level, so the card stays readable and its actions stay visible at every level. Proposal, to confirm: farthest zoom = kind icon, title and the portrait if there is one; middle = also subtitle and a short summary; nearest = everything, stats included.
+- **FR-016**: What a card shows at each zoom level (kind icon, title, subtitle, summary, portrait, stats) MUST be redesigned together with its actions, and decided per level, so the card stays readable and its actions stay visible at every level. Decided (author, 2026-12-13): farthest zoom = kind icon, title and the portrait if there is one; middle = also subtitle and a short summary; nearest = everything, stats included.
 
 ### Key Entities *(include if feature involves data)*
 
