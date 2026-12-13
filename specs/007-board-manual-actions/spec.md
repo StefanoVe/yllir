@@ -1,0 +1,159 @@
+# Feature Specification: Put document blocks and music on the board by hand
+
+**Feature Branch**: `007-board-manual-actions`
+
+**Created**: 2026-12-13
+
+**Status**: Draft
+
+**Input**: User description: "https://github.com/StefanoVe/yllir/issues/152": Cockpit toolbar: expand the tools to match what the agent can do through MCP. Author priority (2026-12-12): the main need is to add **music cards** and **sections of a document** to the board by hand; the rest of the toolbar expansion is secondary and follows an inventory.
+
+## Context (from the issue and the current screen)
+
+- Author decision (2026-12-12): the goal is not full parity with the agent. Add a manual control only for an action that today only the assistant can do **and** that makes sense by hand. Read-only and research tools stay agent-only.
+- The cockpit already sends the master's manual board actions through the same board actions the agent tools use (for example, "add note" and "arrange" send the same actions as `board_place` and `board_arrange`). New controls must keep doing that.
+- Today a document card can show a whole document or one heading's section. No other block of a document (paragraph, list item, checkbox, table row) can be shown as a card, by the agent or by hand.
+- A document card is read from the live document every time it is shown, so today a section card follows later edits of its source.
+- The projector only shows images and the players' view of a fight. Text cards from the board never reach it.
+
+### Inventory: agent tool → manual entry point (proposal, to confirm on #152)
+
+| Agent tool | Manual entry point today | Proposal |
+|---|---|---|
+| `search_docs`, `read_doc`, `plot_neighbors`, `list_maps`, `find_images`, `search_music`, `session_outline`, `get_board`, `find_battle_map` | n/a (read-only or research) | Agent-only (author decision) |
+| `board_place` / `board_stage`, whole document | Toolbar "add sheet" | Already there |
+| `board_place` / `board_stage`, document section | None | **Missing → reader block icon (Story 1)** |
+| `board_place`, music card | None | **Missing → "add to board" on music (Story 2)** |
+| `board_place`, note | Toolbar "add note" | Already there |
+| `board_place`, image or map | Drop an image file on the board | Already there (archive images: out of scope) |
+| `board_remove` | Selection bar "delete", Delete key | Already there |
+| `board_highlight` | Selection bar, H key | Already there |
+| `board_pin` | Selection bar, P key | Already there |
+| `board_link` | Selection bar "link" | Already there |
+| `board_frame` (create a frame, put cards in it) | None (titles can be renamed in place; cards can be dropped into an existing frame) | **Missing → toolbar or selection bar (Story 3)** |
+| `board_frame` (rename, recolor) | Rename in place; color from the selection bar (to verify for frames) | Already there |
+| `board_arrange` | Toolbar "arrange" | Already there |
+| `board_move`, `board_position` | Drag, resize | Already there |
+| `board_reorder` | Drag inside the frame (to verify) | Already there if verified, else Story 3 |
+| `sheet_create`, `sheet_update` | None | Agent-only: they write campaign canon, which goes through the assistant's write cycle |
+| `scene_set` | Session window (to verify) | Already there if verified |
+| `ledger_note`, `ledger_update`, `ledger_remove` | Ledger panel on the board | Already there |
+| `combat_*`, `battle_map_set`, `battle_move`, `combat_card_set` | "Fight" button on a card, combat panel and battle screen | Stay in the combat panel (proposal, open question 3) |
+| `music_play`, `music_stop` | Music player, play button on a music card | Already there |
+| `open_source` | Selection bar "open" | Already there |
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - A block of a document becomes a board card (Priority: P1)
+
+During a session the master reads a document in the screen (a place, a character, a session scene) and wants one passage on the board: the description of a room, one line of dialogue, an item in a list, a row of a loot table. They hover the passage, see a small faint icon next to it, click it, and the passage appears on the board as a card that names its document and its position. Clicking "open" on the card brings back the document at that passage. They did not type a request.
+
+**Why this priority**: It is the author's main need. Asking the agent for a passage costs time and words during play; doing it by hand is one click.
+
+**Independent Test**: Open a test campaign document in the reader, click the icon of a paragraph, a heading, a list item and a table row; each time one card appears on the board with that passage and a link back to it.
+
+**Acceptance Scenarios**:
+
+1. **Given** a document open in the reader, **When** the master hovers or focuses a block (heading, paragraph, list item, checkbox, table row, quote), **Then** a small semi-transparent "add to board" icon appears next to that block only, and disappears when the pointer or focus leaves it.
+2. **Given** that icon, **When** the master clicks it (or presses Enter on it), **Then** a card with that block appears on the board within one second, shows which document it comes from, and the reader confirms it briefly in the campaign language.
+3. **Given** the icon of a heading, **When** the master clicks it, **Then** the card holds [NEEDS CLARIFICATION: block granularity: the heading line only, the heading with its whole section, or both, with a choice?].
+4. **Given** a card made from a block, **When** the master opens it, **Then** the document opens at that block.
+5. **Given** a card made from a block, **When** the master or the agent later changes the source document, **Then** the card [NEEDS CLARIFICATION: follow the source or keep a snapshot? Today a heading-section card follows the live document].
+6. **Given** a card made from a block, **When** the agent reads the board, **Then** it sees that card as a card from that document and position, like one it placed itself, and can move, frame, link or remove it.
+
+---
+
+### User Story 2 - Music goes on the board by hand (Priority: P1)
+
+While looking for a track for the next scene, the master finds the right one in the music library or in the player and puts it on the board with one click, as a music card they can start from the board later. The agent gets the same card as if it had placed it.
+
+**Why this priority**: The second half of the author's main need: music cards are today made only by the agent.
+
+**Independent Test**: With the music library available in a test campaign, use "add to board" on a search result and on the track that is playing; each time one music card appears on the board and plays from its button.
+
+**Acceptance Scenarios**:
+
+1. **Given** a track in the music library list or in search results, **When** the master uses its "add to board" control, **Then** a music card for that track appears on the board, with its title.
+2. **Given** the track that is playing in the player, **When** the master uses "add to board" in the player, **Then** a music card for that track appears on the board.
+3. **Given** a music card added by hand, **When** the master presses its play button, **Then** the track plays, exactly as with a music card placed by the agent.
+4. **Given** the music library is not available (not installed or not set up), **When** the master looks at the player and the reader, **Then** no "add to board" control for music is shown, and nothing fails.
+
+---
+
+### User Story 3 - The few board actions still missing by hand (Priority: P3)
+
+The master groups cards into a new frame by hand: they select cards and choose "new frame", or create an empty frame from the toolbar, and give it a title. Any other action that the inventory finds missing gets a control in the same place and style. The toolbar stays short: related controls are grouped, and the less frequent ones sit in a menu.
+
+**Why this priority**: The author calls it secondary. The inventory shows that most of the agent's board actions are already reachable by hand.
+
+**Independent Test**: Select three cards, choose "new frame", type a title: the three cards are in a new frame with that title; the agent's board read shows the same frame as if it had made it.
+
+**Acceptance Scenarios**:
+
+1. **Given** one or more selected cards, **When** the master chooses "new frame", **Then** a frame is created around those cards, its title is ready to type, and the cards are inside it.
+2. **Given** no selection, **When** the master chooses "new frame" from the toolbar, **Then** an empty frame appears in the middle of the view with its title ready to type.
+3. **Given** every new control, **When** the master uses only the keyboard, **Then** they can reach it, read its name (aloud with a screen reader too) and use it, in Italian and in English.
+
+---
+
+### Edge Cases
+
+- A block inside the master-only part of a document: the card is marked master-only and never leaves the master's board (FR-008).
+- The same block is added twice: the board shows the existing card (brought into view and briefly highlighted) instead of a duplicate.
+- The source block no longer exists (deleted or rewritten beyond recognition): the card says its source passage is no longer in the document and still opens the document. It does not fail or disappear without notice.
+- A document with two identical passages (for example two "Treasure" list items): each card points to its own one.
+- Very long blocks (a long table, a long paragraph): the card shows a summary and the whole block on open, like section cards today.
+- Blocks that are not text (images, embedded maps, horizontal rules): no icon, or the existing image path instead (to decide in planning).
+- The reader is opened from the board's document window and from the standalone reader: [NEEDS CLARIFICATION: which views offer the icon: the cockpit document window, the standalone reader, or both?].
+- Touch screens (no hover): the icon is reachable by tapping the block, or is always visible, faintly.
+- The agent is working on the board at the same moment: the manual card and the agent's actions are both applied, and neither is lost.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001**: The reader MUST show, for each addressable block of a document (heading, paragraph, list item, checkbox item, table row, quote), a small semi-transparent "add to board" control on hover and on keyboard focus, and only for that block.
+- **FR-002**: Using that control MUST put on the board one card made from that block, linked to its document and its position in the document, with the same kind of result as the agent placing a document section.
+- **FR-003**: A block card MUST open its document at that block.
+- **FR-004**: The board MUST be able to hold a card for any addressable block, not only for a heading's section, and the agent MUST be able to read, place, move, frame, link and remove such cards like any other card.
+- **FR-005**: The music library list, search results and the player MUST offer "add to board" for a track, which puts a music card for that track on the board. It MUST be hidden when the music library is not available.
+- **FR-006**: Every manual action MUST change the board through the same board action the matching agent tool uses, so a manual card and an agent card for the same content are the same card, and the board state is the same whichever path made it.
+- **FR-007**: Adding a block or track that already has a card on the board MUST bring the existing card into view instead of making a duplicate.
+- **FR-008**: A card made from a block of the master-only part of a document MUST carry that mark, MUST stay on the master's board only, and MUST never be sent to the projector, a player view, the public encyclopedia, an image service, a web search or a reviewer of player-facing text.
+- **FR-009**: The master MUST be able to create a frame by hand, around the selected cards or empty, and title it at once.
+- **FR-010**: Any other agent board action that the confirmed inventory marks "missing and makes sense by hand" MUST get a manual control in the toolbar or the selection bar.
+- **FR-011**: The toolbar MUST stay readable: related controls grouped with separators, and the less frequent ones moved into a menu, rather than one long row.
+- **FR-012**: Every new control MUST have a tooltip and an accessible name in Italian and English, MUST be reachable and usable with the keyboard alone, and MUST follow the look of the master screen.
+- **FR-013**: When a block card's source passage can no longer be found, the card MUST say so in the campaign language and still open its document.
+
+### Key Entities *(include if feature involves data)*
+
+- **Block card**: a board card made from one block of a document. It knows its document, the block's position, whether the block is master-only, and its displayed text (followed or snapshot, per open question 6).
+- **Block address**: a way to name one block of a document (heading, paragraph, list item, table row…) that is stable enough to find it again after small edits elsewhere in the document.
+- **Music card**: a board card for one track of the music library, with its title and a play control (it exists today. Only the manual way to make one is new).
+- **Frame**: a titled, optionally colored group of cards on the board (exists today. Only manual creation is new).
+- **Inventory**: the table agent tool → manual entry point → decision, recorded on issue #152.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: The master puts any passage of an open document on the board in one click (or one key press), with no request typed to the assistant.
+- **SC-002**: The master puts a track from the music library or the player on the board in one click.
+- **SC-003**: For each manual action in this feature, the board after the manual action and the board after the matching agent action on a copy of the same campaign are identical, apart from ids and positions.
+- **SC-004**: In a test campaign with seeded master-only blocks, 0 master-only cards or texts reach the projector or any player-facing view.
+- **SC-005**: 100% of new controls have an Italian and an English name and tooltip, and can be reached and used with the keyboard alone.
+- **SC-006**: The toolbar shows no more always-visible controls than today plus three.
+- **SC-007**: The inventory with a decision for every agent tool is recorded on issue #152 and confirmed by the author before the toolbar work (Story 3) starts.
+
+## Assumptions
+
+- The inventory above is a proposal built from the current screen. Rows marked "to verify" are checked during planning. The author confirms it on #152 (issue acceptance item 1). It answers open question 1 of the issue, pending that confirmation.
+- Proposal (open question 2): new board controls act on the current selection, as the selection bar already does. A picker opens only when no selection makes sense (for example "new frame" with nothing selected makes an empty frame).
+- Proposal (open question 3): fight actions stay in the combat panel and on the card's "fight" button. They do not appear in the toolbar.
+- Proposal (open question 4): this story stays separate from #54 (parity between master screen and terminal operations). This story covers only board, reader and music entry points in the cockpit.
+- `sheet_create` and `sheet_update` stay agent-only: they write campaign canon, which goes through the assistant's write cycle with its checks. A block card is a view of a document, not a copy into the canon.
+- A place's music entry (the verified links that the music search writes in the master-only part of a sheet) is a block like any other: its icon makes a master-only block card. Turning such a link into a playable music card is out of scope unless the link is a track of the music library.
+- Archive images (portraits, maps) already have their own path onto the board. Adding them from the reader is out of scope.
+- Tests: client specs for each new control (click or key → expected board action) and a server test that the manual path and the agent path give the same board state, both run before release on a copy of a testbench campaign. Neither needs a published release.
+- The master-screen UI work follows the `frontend-design` and `dashboard-design` skills.
