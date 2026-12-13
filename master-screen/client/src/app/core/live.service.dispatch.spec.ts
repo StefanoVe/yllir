@@ -23,11 +23,14 @@ describe('LiveService event dispatch', () => {
   beforeEach(() => {
     FakeEventSource.instances = [];
     vi.stubGlobal('EventSource', FakeEventSource);
+    // The service opens no stream in a hidden tab, and a headless CI browser may report one: pin it visible.
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
     TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    delete (document as unknown as { visibilityState?: unknown }).visibilityState;
     TestBed.resetTestingModule();
   });
 
