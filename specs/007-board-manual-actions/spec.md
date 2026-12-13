@@ -19,7 +19,7 @@
 - Q: Where on the board does a card added by hand appear? → A: always in the middle of the current view, like "add note" today.
 - Q: After adding a passage, does the document window stay open? → A: yes; a short "added to the board" message confirms each click, so several passages can be added in a row.
 - Q: Where do the remaining board controls (such as "new frame") take their cards from? → A: from the cards already selected on the board, like pin, link and delete today; with nothing selected they do the empty version (for example an empty frame in the middle of the view). No picker. (Answers issue open question 2.)
-- Q: Do fight actions stay in the combat panel or also go on the board? → A: starting a fight stays where it is (the card's "fight" button and the combat panel), not in the toolbar. But adding a creature to the fight from its card on the board, by hand, is wanted. (Answers issue open question 3.)
+- Q: Do fight actions stay in the combat panel or also go on the board? → A: starting a fight stays where it is (the card's "fight" button and the combat panel), not in the toolbar. No "add to the fight" control is needed (author, 2026-12-13, correcting an earlier reading). What is needed: a creature or character added by hand must become a creature or character card, with its "fight" button, from which a fight can start. Today it comes out as a generic card. (Answers issue open question 3.)
 - Q: Does this story stay separate from #54 (master screen parity with terminal operations)? → A: #54 is not needed and the author is closing it. This story stands alone. (Answers issue open question 4.)
 - Q: On a touch screen (no hover), how does the "add to board" icon appear? → A: always visible, very faint, next to every block.
 - Q: What happens with images and maps inside a document? → A: they get the icon too, and it puts on the board an image card, the same card the agent places for an archive image.
@@ -38,7 +38,7 @@
 | Agent tool | Manual entry point today | Decision |
 |---|---|---|
 | `search_docs`, `read_doc`, `plot_neighbors`, `list_maps`, `find_images`, `search_music`, `session_outline`, `get_board`, `find_battle_map` | n/a (read-only or research) | Agent-only (author decision) |
-| `board_place` / `board_stage`, whole document | Toolbar "add sheet" | Already there |
+| `board_place` / `board_stage`, whole document | Toolbar "add sheet" | There, but **broken for creatures and characters**: the card kind is guessed from fixed English folder names, so in a campaign whose folders are named otherwise a creature comes out as a generic card without the "fight" button → fix (Story 3) |
 | `board_place` / `board_stage`, document section | None | **Missing → reader block icon (Story 1)** |
 | `board_place`, music card | None | **Missing → "add to board" on music (Story 2)** |
 | `board_place`, note | Toolbar "add note" | Already there |
@@ -55,7 +55,6 @@
 | `sheet_create`, `sheet_update` | None | Agent-only: they write campaign canon, which goes through the assistant's write cycle |
 | `scene_set` | Session window (to verify) | Already there if verified |
 | `ledger_note`, `ledger_update`, `ledger_remove` | Ledger panel on the board | Already there |
-| `combat_add` from a card on the board, while a fight is running | None found (the combat panel can add a combatant, but not from a board card) | **Missing → "add to the fight" on the selected creature cards (Story 3)** |
 | `combat_start`, other `combat_*`, `battle_map_set`, `battle_move`, `combat_card_set` | "Fight" button on a card, combat panel and battle screen | Stay where they are (author, 2026-12-13) |
 | `music_play`, `music_stop` | Music player, play button on a music card | Already there |
 | `open_source` | Selection bar "open" | Already there |
@@ -100,7 +99,7 @@ While looking for a track for the next scene, the master finds the right one in 
 
 ### User Story 3 - The few board actions still missing by hand (Priority: P3)
 
-The master groups cards into a new frame by hand, and during a fight adds a creature that is on the board to it: they select cards and choose "new frame", or create an empty frame from the toolbar, and give it a title. Any other action that the inventory finds missing gets a control in the same place and style. The toolbar stays short: related controls are grouped, and the less frequent ones sit in a menu.
+The master groups cards into a new frame by hand, and a creature they add by hand comes out as a creature card from which they can start a fight: they select cards and choose "new frame", or create an empty frame from the toolbar, and give it a title. Any other action that the inventory finds missing gets a control in the same place and style. The toolbar stays short: related controls are grouped, and the less frequent ones sit in a menu.
 
 **Why this priority**: The author calls it secondary. The inventory shows that most of the agent's board actions are already reachable by hand.
 
@@ -110,8 +109,8 @@ The master groups cards into a new frame by hand, and during a fight adds a crea
 
 1. **Given** one or more selected cards, **When** the master chooses "new frame", **Then** a frame is created around those cards, its title is ready to type, and the cards are inside it.
 2. **Given** no selection, **When** the master chooses "new frame" from the toolbar, **Then** an empty frame appears in the middle of the view with its title ready to type.
-3. **Given** a fight is running and a creature card is on the board, **When** the master selects that card and chooses "add to the fight", **Then** the creature joins the running fight from its sheet, as when the agent adds it, and the combat panel shows it.
-4. **Given** no fight is running, **When** the master selects a creature card, **Then** "add to the fight" is not offered.
+3. **Given** a campaign whose creature folder is not named "Enemies" (for example a campaign in Italian), **When** the master adds a creature sheet with "add sheet", **Then** the card is a creature card with its "fight" button, the same card the agent would place, and pressing "fight" starts a fight with that creature.
+4. **Given** a character (non-player) sheet added by hand, **When** it appears on the board, **Then** it is a character card with its "fight" button, as when the agent places it.
 5. **Given** every new control, **When** the master uses only the keyboard, **Then** they can reach it, read its name (aloud with a screen reader too) and use it, in Italian and in English.
 
 ---
@@ -150,7 +149,7 @@ The master groups cards into a new frame by hand, and during a fight adds a crea
 - **FR-008**: A card made from a block of the master-only part of a document MUST carry that mark, MUST stay on the master's board only, and MUST never be sent to the projector, a player view, the public encyclopedia, an image service, a web search or a reviewer of player-facing text.
 - **FR-009**: The master MUST be able to create a frame by hand, around the selected cards or empty, and title it at once.
 - **FR-009a**: New board controls MUST act on the cards currently selected. With nothing selected they MUST do their empty version, and MUST NOT open a picker.
-- **FR-009b**: While a fight is running, the master MUST be able to add the selected character or creature cards of the board to that fight by hand, with the same result as the agent adding a combatant from that document. With no fight running, the control is not offered (starting a fight stays with the card's "fight" button).
+- **FR-009b**: A document added by hand (from "add sheet" or from the document window) MUST become the same kind of card the agent would place for it, decided by the document's category in the campaign and not by fixed folder names. In particular a creature or character MUST become a creature or character card with its "fight" button, from which a fight can start.
 - **FR-010**: Any other agent board action that the confirmed inventory marks "missing and makes sense by hand" MUST get a manual control in the toolbar or the selection bar.
 - **FR-011**: The toolbar MUST stay readable: related controls grouped with separators, and the less frequent ones moved into a menu, rather than one long row.
 - **FR-012**: Every new control MUST have a tooltip and an accessible name in Italian and English, MUST be reachable and usable with the keyboard alone, and MUST follow the look of the master screen.
@@ -180,7 +179,7 @@ The master groups cards into a new frame by hand, and during a fight adds a crea
 
 - The inventory above was confirmed by the author on 2026-12-13 and answers open question 1 of the issue. Rows marked "to verify" are checked during planning; any that turn out missing become Story 3 controls.
 - Decided (author, 2026-12-13, open question 2): new board controls act on the current selection, as the selection bar already does. With nothing selected they do the empty version (for example "new frame" makes an empty frame). There is no picker.
-- Decided (author, 2026-12-13, open question 3): starting a fight and the other fight actions stay in the combat panel and on the card's "fight" button, not in the toolbar. Adding a creature to a running fight from its board card is in scope (FR-009b).
+- Decided (author, 2026-12-13, open question 3): starting a fight and the other fight actions stay in the combat panel and on the card's "fight" button, not in the toolbar. There is no "add to the fight" control. A creature or character added by hand must be a creature or character card with its "fight" button (FR-009b).
 - Decided (author, 2026-12-13, open question 4): #54 is not needed and is being closed by the author. This story covers only the board, the document window and music entry points in the cockpit.
 - `sheet_create` and `sheet_update` stay agent-only: they write campaign canon, which goes through the assistant's write cycle with its checks. A block card is a view of a document, not a copy into the canon.
 - A place's music entry (the verified links that the music search writes in the master-only part of a sheet) is a block like any other: its icon makes a master-only block card. Turning such a link into a playable music card is out of scope unless the link is a track of the music library.
