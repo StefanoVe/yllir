@@ -18,6 +18,14 @@ All findings come from reading the master screen code on 2026-12-13 (master scre
   1. If the anchor no longer exists, the card is `missing`. This is the existing flag; the card says so and still opens the document.
   2. Under the anchor, take block `n` if its fingerprint is similar enough to `text` (word overlap ≥ 0.6). Otherwise take the block under the anchor with the best similarity ≥ 0.6.
   3. Otherwise show the heading's whole section, with `fallback: true` in the card content (no warning: the card is still valid, as the author decided).
+- **Which elements are blocks** (one rule, for the renderer and the resolver):
+  - `p`, `li`, `tr` and `blockquote` are blocks;
+  - a `p` inside an `li` or a `blockquote` is not a block (its container is);
+  - a `p` whose only content is one image is the image block (one icon, fingerprint = the image path);
+  - an image inside text is also a block, after its paragraph;
+  - header rows (`thead tr`) are not blocks; body rows are;
+  - nested list items are blocks, each on its own;
+  - headings are not numbered: they are addressed by `anchor` alone.
 - **Numbering scope**: blocks are numbered over the document as the master view renders it, with the parts in order and the master markers removed. The count is continuous across the public and master parts under the same heading. The public view is never numbered for cards.
 - **A heading block** is `anchor` with no `block`: the whole section. That is today's section card, so FR-002a needs no new data.
 - **Rationale**: the author tied validity to the heading, not to the passage text. The position and the fingerprint together survive rewordings and edits elsewhere in the section.
@@ -39,12 +47,18 @@ All findings come from reading the master screen code on 2026-12-13 (master scre
   - With a mouse, the icon shows on hover and on keyboard focus of the block.
   - With touch (`(hover: none)`), every icon is always visible, very faint.
   - Clicking the icon sends `module.show` with the card at the board's current view centre, read from a small root service that the canvas updates (`BoardViewService`).
-  - The window stays open. A toast says "added to the board", or "already on the board" when the board already has a card with the same reference. In that case the existing card is centred when the window closes.
+  - The window stays open. A toast says "added to the board", or "already on the board" when the board already has a card with the same reference.
+  - **Duplicates**: `module.show` on an existing card applies the incoming x and y (`actions.ts`), so a second click would move the card. The client therefore compares **by reference only** (the kind is the server's) against the board it holds. When the card is already there, it sends nothing, shows "already on the board", and centres the existing card when the window closes. The same applies to music (R6).
 - **Rationale**: the window already sits over the live board, and the cockpit service already sends actions. A server-side duplicate check already exists (`findExistingCard`: same kind and reference); the client only needs the board state it already holds to choose the message.
 
-## R5. Images inside a document (FR-001a)
+## R5. Images inside a document (FR-001a, FR-008)
 
-- **Decision**: an image whose source is a campaign image file gets the icon. It sends `module.show` with `kind: "map"` and `ref: { type: "asset", path }`, the same card `board_place` makes for an archive image. Images whose source is not a campaign image get no icon.
+- **Decision**: an image whose source is a campaign image file gets the icon. It sends `module.show` with `ref: { type: "asset", path }`; the server sets the kind (`map` or `battlemap`, R7), so the card is the one `board_place` makes for that image. Images whose source is not a campaign image get no icon.
+- **Master-only images**: today a board image card can be opened fullscreen, and the fullscreen viewer can send it to the projector. Any campaign image is allowed: "the master's click is the check".
+  - Decision: the image index gains `inPublicText`, true when a public part of a document that is not master-only embeds the image. This is a new flag; `shownToPlayers` stays as it is, so image search does not change.
+  - The resolver sets `master: true` on an asset card whose image has `inPublicText` false.
+  - The fullscreen viewer opened from a card with `master` hides "project". The projector server cannot know where a request comes from, so this is a client rule, covered by a client spec.
+  - Projecting the same image from elsewhere (reader, image search) is unchanged and outside this story.
 
 ## R6. Music on the board by hand (Story 2, FR-005)
 
@@ -52,10 +66,13 @@ All findings come from reading the master screen code on 2026-12-13 (master scre
   - The button is hidden when music is off or no cockpit session is open.
   - When the board is not on screen (for example on the `/music` page), the card goes to the last known view centre and the toast says "added to the board".
 
-## R7. Creature cards added by hand (FR-009b)
+## R7. Card kinds of cards added by hand (FR-009b, SC-003)
 
 - **Cause**: `board.ts` `docKind()` maps only the fixed folder names `NPCs`, `Players`, `Enemies`, `Items`, `World`, `Lore` and `Plot`. Any other folder falls back to `plot`, so the card has no "fight" button. The agent instead checks `categories.kindOf(path)`.
-- **Decision**: the actions endpoint normalizes the kind of every `module.show` with a `doc` reference that comes from the client. It uses the same category-to-kind rule the agent's `board_place` accepts (`ACCEPTED_KINDS`, inverted, in one shared helper). The client may keep sending its guess, because the server corrects it. `docKind()` is deleted from the client.
+- **Decision**: the actions endpoint normalizes the kind of every `module.show` that comes from the client, in one shared helper (`doc-kind.ts`) used by the endpoint and by `board_place`:
+  - `doc` reference: by `categories.kindOf(path)`. `npc`, `enemy`, `item`, `location`, `lore`, `pc` and `plot` map to the same kind. `session` maps to `plot` (`ACCEPTED_KINDS` lets a session be both `pc` and `plot`; `plot` is the tie-break). `other` maps to `plot`, as the client does today.
+  - `asset` reference: `battlemap` when the image's category is Battlemap (the rule `board_place` applies), otherwise `map`.
+  - The client may keep sending its guess, because the server corrects it. `docKind()` is deleted from the client.
 - **Rationale**: the campaign's categories live on the server; one rule, one place.
 
 ## R8. Rows of the inventory marked "to verify"

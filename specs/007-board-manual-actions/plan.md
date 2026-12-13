@@ -89,6 +89,7 @@ master-screen/server/src/cockpit/resolvers.ts (+ test)    # block resolution: fo
 master-screen/server/src/cockpit/doc-kind.ts (new, + test) # category → module kind, shared by api.ts and tools.ts
 master-screen/server/src/cockpit/api.ts (+ test)          # normalize kind of client doc module.show
 master-screen/server/src/cockpit/tools.ts (+ test)        # board_place quote → block; get_board block line
+master-screen/server/src/cockpit-host/refs.ts (+ test)    # inPublicText per image
 master-screen/server/src/routes/projector.test.ts         # projection never holds card text or master content
 master-screen/client/src/app/cockpit/board-view.service.ts (new, + spec) # view centre
 master-screen/client/src/app/reader/doc-body.ts, doc-body.css (+ spec)    # boardIcons input, icons, touch
@@ -112,10 +113,10 @@ master-screen/VERSION 0.35.0, yllir/master-screen.json, yllir/.claude-plugin/plu
 
 Parallel executors never share a file:
 
-1. **Shared types + server blocks**: `types.ts`, `markdown.ts`, `actions.ts`, `resolvers.ts`, `routes/projector.test.ts`. Covers R2, R3 and FR-008. Goes first, because the other slices use its types.
+1. **Shared types + server blocks**: `types.ts`, `markdown.ts`, `actions.ts`, `resolvers.ts`, `cockpit-host/refs.ts`, `routes/projector.test.ts`. Covers R2, R3, the server part of R5 and FR-008. Goes first, because the other slices use its types.
 2. **Server kind + agent tools**: `doc-kind.ts`, `api.ts`, `tools.ts`. Covers R7 and the agent part of R2. Starts after 1.
 3. **Client i18n scaffold**: the new parts files with every key of slices 4–7, and their registration in `it.ts` and `en.ts`. Goes before 4–7, so those slices never touch the shared i18n files.
-4. **Client document window**: `board-view.service.ts`, `doc-body.*`, `document-modal.ts`. Covers R4 and R5. Starts after 1 and 3.
+4. **Client document window**: `board-view.service.ts`, `doc-body.*`, `document-modal.ts`, and the fullscreen viewer in `cockpit/support/cockpit-viewer.ts` (no "project" for master cards). Covers R4 and R5. Starts after 1 and 3.
 5. **Client music**: `music-result.*`, `music-dock.*`. Covers R6. Starts after 3 and 4 (it needs `BoardViewService`).
 6. **Client board controls**: `board.{ts,html}` (drop `docKind`, scene edit). Covers R7 on the client, R8 and the "new frame" handler wiring. Starts after 3.
 7. **Client canvas**: `canvas.*` and `geometry.ts` (toolbar groups, new frame, card action layer, per-zoom content, writing the view centre). Covers R9 and R10. Starts after 3 and 4. It edits files that slice 6 does not.

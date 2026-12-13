@@ -52,12 +52,12 @@
 | `board_pin` | Selection bar, P key | Already there |
 | `board_link` | Selection bar "link" | Already there |
 | `board_frame` (create a frame, put cards in it) | None (titles can be renamed in place; cards can be dropped into an existing frame) | **Missing → toolbar or selection bar (Story 3)** |
-| `board_frame` (rename, recolor) | Rename in place; color from the selection bar (to verify for frames) | Already there |
+| `board_frame` (rename, recolor) | Rename in place; color from the selection bar (verified 2026-12-13) | Already there |
 | `board_arrange` | Toolbar "arrange" | Already there |
 | `board_move`, `board_position` | Drag, resize | Already there |
-| `board_reorder` | Drag inside the frame (to verify) | Already there if verified, else Story 3 |
+| `board_reorder` | Dragging moves a card, but the frame's order (used by "arrange") does not change (verified 2026-12-13) | Missing → Story 3; proposal pending: "arrange" keeps the order the master dragged |
 | `sheet_create`, `sheet_update` | None | Agent-only: they write campaign canon, which goes through the assistant's write cycle |
-| `scene_set` | Session window (to verify) | Already there if verified |
+| `scene_set` | None: the scene strip and the session window only show the scene (verified 2026-12-13) | **Missing → edit control on the scene strip (Story 3)** |
 | `ledger_note`, `ledger_update`, `ledger_remove` | Ledger panel on the board | Already there |
 | `combat_start`, other `combat_*`, `battle_map_set`, `battle_move`, `combat_card_set` | "Fight" button on a card, combat panel and battle screen | Stay where they are (author, 2026-12-13) |
 | `music_play`, `music_stop` | Music player, play button on a music card | Already there |
@@ -173,6 +173,7 @@ Added by the author (2026-12-13): the card's look and its actions need a review.
 - **FR-009**: The master MUST be able to create a frame by hand, around the selected cards or empty, and title it at once.
 - **FR-009a**: New board controls MUST act on the cards currently selected. With nothing selected they MUST do their empty version, and MUST NOT open a picker.
 - **FR-009b**: A document added by hand (from "add sheet" or from the document window) MUST become the same kind of card the agent would place for it, decided by the document's category in the campaign and not by fixed folder names. In particular a creature or character MUST become a creature or character card with its "fight" button, from which a fight can start.
+- **FR-010a**: The master MUST be able to edit the scene (place, moment, summary) by hand from the scene strip of the board.
 - **FR-010**: Any other agent board action that the confirmed inventory marks "missing and makes sense by hand" MUST get a manual control in the toolbar or the selection bar.
 - **FR-011**: The toolbar MUST stay readable: related controls grouped with separators, and the less frequent ones moved into a menu, rather than one long row.
 - **FR-012**: Every new control MUST have a tooltip and an accessible name in Italian and English, MUST be reachable and usable with the keyboard alone, and MUST follow the look of the master screen.

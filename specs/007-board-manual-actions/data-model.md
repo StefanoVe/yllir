@@ -35,7 +35,7 @@ fallback/missing ──(text or heading restored)──────────�
 
 ## Addressable block (rendered HTML)
 
-Each addressable element (`p`, `li`, `tr`, `blockquote`, `img`) carries:
+Which elements are blocks: see research R2, "Which elements are blocks" (`p` not inside `li` or `blockquote`, `li`, body `tr`, `blockquote`, image-only `p` as the image block, images inside text). Each one carries:
 
 - `data-block-anchor`: the heading id, or empty;
 - `data-block`: `n`.
@@ -48,7 +48,7 @@ They are written by the server renderer, kept by the sanitizer, and read by the 
 |---|---|---|
 | document block | kind of the document's category (server rule) | `doc` with `anchor` and `block` |
 | heading | kind of the document's category | `doc` with `anchor` |
-| image in a document | `map` | `asset` with the image path |
+| image in a document | `map` or `battlemap` (server rule, R7) | `asset` with the image path; card content `master` when no public text embeds the image |
 | music track | `music` | `track` with `trackId` and `title` |
 | "add sheet" | kind of the document's category (server rule, R7) | `doc` |
 

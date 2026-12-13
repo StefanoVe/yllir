@@ -11,12 +11,13 @@ Every control has a tooltip and an `aria-label` from i18n parts in Italian and E
 - Click sends one `module.show`, at the centre given by `BoardViewService`:
   - heading → `doc{path, anchor}`;
   - block → `doc{path, anchor, block}`;
-  - image → `map` with `asset{path}`.
-- After the click the window stays open and shows a toast, "Aggiunto alla scrivania" or "Già sulla scrivania". When it was already there, the existing card is centred after the window closes.
+  - image → `asset{path}` (the server sets `map` or `battlemap`).
+- Before sending, the client looks for a card with the same reference (reference only) on the board it holds. If there is one, it sends nothing, shows "Già sulla scrivania", and centres that card after the window closes. Otherwise it sends, and the window stays open with "Aggiunto alla scrivania".
+- The fullscreen viewer opened from a card whose content is `master` shows no "project" button.
 
 ## Music
 
-- `ms-music-result` (all variants) and `ms-music-dock` (now playing): "add to board" button, shown only when music is on and a cockpit session is open. It sends `module.show` with `music` and `track{trackId, title}`, and shows the same toast.
+- `ms-music-result` (all variants) and `ms-music-dock` (now playing): "add to board" button, shown only when music is on and a cockpit session is open. It sends `module.show` with `music` and `track{trackId, title}`, with the same duplicate check and toast.
 
 ## Canvas
 

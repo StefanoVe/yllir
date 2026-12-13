@@ -3,7 +3,7 @@
 ## Board actions (shared by the master and the agent)
 
 - `module.show` accepts `ref.block` on `doc` references (see data-model). It is rejected when the document does not exist, as today. It is accepted when the anchor or block cannot be found, because resolution is done at show time.
-- `module.show` with a `doc` reference sent by the client: the actions endpoint (`POST /api/cockpit/sessions/:id/actions`) **replaces `kind`** with the kind of the document's category (one shared helper, the same rule that `board_place` validates). The response and the board state are the same as for the agent placing that document.
+- `module.show` with a `doc` or `asset` reference sent by the client: the actions endpoint (`POST /api/cockpit/sessions/:id/actions`) **replaces `kind`** following research R7, in one shared helper that `board_place` also uses. The response and the board state are the same as for the agent placing that document or image.
 - Duplicate: `module.show` without `id`, whose kind and reference match an existing card, updates that card and does not add one (existing behavior).
 
 ## Card resolution (`cockpit/resolvers.ts`)
@@ -29,6 +29,10 @@ The order of checks for a `doc` reference with a `block`:
 - `get_board`: a block card shows `path#anchor ¶n "first 60 chars"`, so the agent can move, frame, link and remove it by id like any card.
 - Tool descriptions and field descriptions stay in Italian, as today.
 
+## Image index
+
+`inPublicText` is new on each image: true when a public part of a document that is not master-only embeds the image. An asset card's content gets `master: true` when it is false.
+
 ## Projector
 
-Unchanged. A test asserts that the projection never contains a board card, a block card or `master` content.
+Unchanged on the server: it cannot tell where a projection request comes from. The client hides "project" for `master` cards (client contract). A test asserts that the projection never contains a board card, a block card or `master` content.
