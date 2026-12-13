@@ -271,16 +271,27 @@ describe("CockpitCanvas new frame", () => {
     expect(component.editing()).toBeNull();
   });
 
-  it("toolbar has three groups split by exactly two separators: 5 view, 3 add, 2 layout", () => {
+  function toolbarGroups(): number[] {
     const toolbar = el().querySelector("nav.toolbar") as HTMLElement;
     expect(toolbar.querySelectorAll(":scope > .sep")).toHaveLength(2);
 
     const groups: number[] = [0];
     for (const child of Array.from(toolbar.children)) {
       if (child.classList.contains("sep")) groups.push(0);
-      else if (child.tagName === "BUTTON") groups[groups.length - 1] += 1;
+      else if (child.tagName === "BUTTON" || child.classList.contains("kinds-menu"))
+        groups[groups.length - 1] += 1;
     }
-    expect(groups).toEqual([5, 3, 2]);
+    return groups;
+  }
+
+  it("toolbar has three groups split by exactly two separators: 5 view, 7 add (music off), 2 layout", () => {
+    expect(toolbarGroups()).toEqual([5, 7, 2]);
+  });
+
+  it("toolbar add group gains the music kind when musicOn is set", () => {
+    fixture.componentRef.setInput("musicOn", true);
+    fixture.detectChanges();
+    expect(toolbarGroups()).toEqual([5, 8, 2]);
   });
 
   it("both new frame buttons carry the aria-label", () => {

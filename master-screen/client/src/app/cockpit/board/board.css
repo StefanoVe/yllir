@@ -426,6 +426,12 @@ cockpit-canvas {
   color: var(--color-text);
   font-size: var(--font-size-sm);
 }
+/* Under the list, when the kind has no document yet: secondary text, the same size. */
+.add-doc > .add-empty {
+  margin: 0;
+  padding: 0 12px 12px;
+  color: var(--color-text-muted);
+}
 
 /* Errors: a thin danger frame, no tint. */
 .error-pill {

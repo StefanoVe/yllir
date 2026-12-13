@@ -479,6 +479,52 @@
   >
     <ui-icon name="file" [size]="16" />
   </button>
+  @for (entry of visibleKinds; track entry.kind) { @if (entry.kind !== "music" || musicOn()) {
+  <button
+    type="button"
+    [msTooltip]="i18n.t(entry.label)"
+    [attr.aria-label]="i18n.t(entry.label)"
+    (click)="addOfKind(entry.kind)"
+  >
+    <ui-icon [name]="kindIconOf(entry.kind)" [size]="16" />
+  </button>
+  } }
+  <span class="kinds-menu" #kindsWrap>
+    <button
+      #kindsButton
+      type="button"
+      [msTooltip]="i18n.t('boardManual.moreKinds')"
+      [attr.aria-label]="i18n.t('boardManual.moreKinds')"
+      aria-haspopup="menu"
+      [attr.aria-expanded]="kindsMenuOpen()"
+      [class.active]="kindsMenuOpen()"
+      (click)="toggleKindsMenu()"
+    >
+      <ui-icon name="more" [size]="16" />
+    </button>
+    @if (kindsMenuOpen()) {
+    <div
+      #kindsMenu
+      class="kinds-popup"
+      role="menu"
+      [attr.aria-label]="i18n.t('boardManual.moreKinds')"
+      (keydown)="onKindsMenuKey($event)"
+    >
+      @for (entry of menuKinds; track entry.kind) {
+      <button
+        type="button"
+        role="menuitem"
+        [attr.aria-label]="i18n.t(entry.label)"
+        [attr.data-kind]="entry.kind"
+        (click)="addOfKind(entry.kind)"
+      >
+        <ui-icon [name]="kindIconOf(entry.kind)" [size]="16" />
+        <span>{{ i18n.t(entry.label) }}</span>
+      </button>
+      }
+    </div>
+    }
+  </span>
   <button
     type="button"
     [msTooltip]="i18n.t('liveAgent.canvas.addNote')"

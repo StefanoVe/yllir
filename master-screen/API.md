@@ -212,6 +212,7 @@ A refusal of the game system's combat rules (409 from an action) also carries `c
 | POST `/api/cockpit/sessions/:id/files` | raw image body, `Content-Type` `image/png`, `image/jpeg`, `image/webp` or `image/gif` | 201 `{ name }` |
 | GET `/api/cockpit/sessions/:id/files/:name` | | the image (cached, immutable) |
 | GET `/api/cockpit/runtime?sessionId=` | | status of the Claude provider and, when `sessionId` is given, of that session's turn |
+| GET `/api/cockpit/images?q=&kind=` | `kind`: `map`, `battlemap` or `image` (required); `q` up to 300 chars | `{ images: [{ path, title, kind, area, audience }] }`, at most 30: by title when `q` is empty, else in image-search order; `image` includes item cards; 400 on a bad `kind` or a long `q`. For the master's image picker on the board. |
 
 A combat thread accepts the ordinary session routes (GET, events, messages, cancel, PATCH model, DELETE); `actions`, `files` upload, `undo` and `layout` answer 409. A message to a thread whose fight is over is refused with 409 "Lo scontro è finito: la sua chat è chiusa". Threads are not listed by `GET /api/cockpit/sessions`, and deleting a table session deletes its threads.
 

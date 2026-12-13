@@ -146,6 +146,7 @@
     (fullscreen)="openFullscreen($event)"
     (play)="play($event)"
     (addDoc)="startAddDoc($event)"
+    (addKind)="startAddKind($event)"
     (upload)="uploadImage($event)"
   />
   @if(panel()){
@@ -169,13 +170,13 @@
     </div>
   </aside>
   } @if(addAt()){
-  <div class="add-doc" role="dialog" [attr.aria-label]="i18n.t('liveAgent.addSheet')">
+  <div class="add-doc" role="dialog" [attr.aria-label]="addTitle()">
     <div class="add-search">
       <ui-icon name="search" [size]="16" />
       <input
         #addInput
         type="text"
-        [placeholder]="i18n.t('liveAgent.searchSheet')"
+        [placeholder]="addPlaceholder()"
         [attr.aria-label]="i18n.t('liveAgent.searchSheet')"
         autocomplete="off"
         [value]="addQuery()"
@@ -192,22 +193,48 @@
       </button>
     </div>
     <ul class="add-results" role="listbox">
-      @for(doc of addResults(); track doc.path; let i = $index){
+      @for(row of addRows(); track $index; let i = $index){
       <li role="option" [attr.aria-selected]="i === addIndex()">
         <button
           [class.active]="i === addIndex()"
           (mouseenter)="addIndex.set(i)"
-          (click)="chooseDoc(doc)"
+          (click)="chooseResult(i)"
         >
-          <ui-icon [name]="docIcon(doc)" [size]="15" />
-          <span class="add-title">{{doc.title}}</span>
-          <small>{{doc.path}}</small>
+          @switch (row.type) {
+            @case ("doc") {
+              <ui-icon [name]="docIcon(row.doc)" [size]="15" />
+              <span class="add-title">{{row.doc.title}}</span>
+              <small>{{row.doc.path}}</small>
+            }
+            @case ("track") {
+              <ui-icon [name]="kindIcon('music')" [size]="15" />
+              <span class="add-title">{{row.track.title}}</span>
+              @if(trackMeta(row.track)){<small>{{trackMeta(row.track)}}</small>}
+            }
+            @case ("image") {
+              <ui-icon [name]="kindIcon(row.image.kind)" [size]="15" />
+              <span class="add-title">{{row.image.title}}</span>
+              @if(row.image.area){<small>{{row.image.area}}</small>}
+            }
+            @case ("upload") {
+              <ui-icon name="folder" [size]="15" />
+              <span class="add-title">{{ i18n.t("boardManual.uploadImage") }}</span>
+            }
+          }
         </button>
       </li>
       } @empty {
-      <li class="add-empty">{{ i18n.t("liveAgent.noSheet") }}</li>
+      @if(!addNoneOfKind() && !addLoading()){<li class="add-empty">{{ i18n.t("liveAgent.noSheet") }}</li>}
       }
     </ul>
+    @if(addNoneOfKind()){<p class="add-empty">{{ i18n.t("boardManual.noneOfKind") }}</p>}
+    <input
+      #uploadInput
+      type="file"
+      accept="image/*"
+      hidden
+      (change)="onUploadPicked($event)"
+    />
   </div>
   }
 </div>

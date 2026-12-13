@@ -3,6 +3,9 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  HostListener,
+  Injector,
+  afterNextRender,
   computed,
   effect,
   inject,
@@ -24,6 +27,7 @@ import type {
 } from "@shared/cockpit-types";
 import { Icon } from "../support/icon";
 import { BoardViewService } from "../board-view.service";
+import { ADD_KINDS, type AddKind } from "../board/add-kinds";
 import { MODULE_KINDS } from "../board/module-kinds";
 import { CombatOverlayService } from "../combat/combat-overlay.service";
 import { I18n } from "../../i18n";
@@ -170,6 +174,8 @@ export class CockpitCanvas {
   fullscreen = output<BoardModuleView>();
   play = output<string>();
   addDoc = output<{ x: number; y: number }>();
+  /** A card of a kind picked from the toolbar; the picker of that kind opens at the point. */
+  addKind = output<{ kind: AddKind["kind"]; x: number; y: number }>();
   upload = output<{ file: File; x: number; y: number }>();
 
   /** Selected card/frame ids. */
@@ -558,6 +564,97 @@ export class CockpitCanvas {
 
   protected addNote(): void {
     this.emitNoteAt(this.viewportCenterCanvas());
+  }
+
+  /** Toolbar kinds shown as buttons, then the kinds in the "more kinds" menu. */
+  protected readonly visibleKinds = ADD_KINDS.filter((entry) => entry.visible);
+  protected readonly menuKinds = ADD_KINDS.filter((entry) => !entry.visible);
+  protected readonly kindsMenuOpen = signal(false);
+  private readonly kindsWrap = viewChild<ElementRef<HTMLElement>>("kindsWrap");
+  private readonly kindsButton = viewChild<ElementRef<HTMLButtonElement>>("kindsButton");
+  private readonly kindsMenu = viewChild<ElementRef<HTMLElement>>("kindsMenu");
+  private readonly injector = inject(Injector);
+
+  protected kindIconOf(kind: AddKind["kind"]): string {
+    return MODULE_KINDS[kind].icon;
+  }
+
+  protected addOfKind(kind: AddKind["kind"]): void {
+    const point = this.viewportCenterCanvas();
+    this.kindsMenuOpen.set(false);
+    this.addKind.emit({ kind, x: Math.round(point.x), y: Math.round(point.y) });
+  }
+
+  protected toggleKindsMenu(): void {
+    if (this.kindsMenuOpen()) {
+      this.closeKindsMenu(false);
+      return;
+    }
+    this.kindsMenuOpen.set(true);
+    // The popup renders after this turn; focus its first item once it is in the DOM.
+    afterNextRender(() => this.focusKindItem(0), { injector: this.injector });
+  }
+
+  /** Menu keys: arrows move (wrapping), Home and End jump, Enter picks, Escape and Tab close. */
+  protected onKindsMenuKey(event: KeyboardEvent): void {
+    const items = this.kindItems();
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    switch (event.key) {
+      case "ArrowDown":
+        event.preventDefault();
+        this.focusKindItem(current < 0 ? 0 : (current + 1) % items.length);
+        break;
+      case "ArrowUp":
+        event.preventDefault();
+        this.focusKindItem(current <= 0 ? items.length - 1 : current - 1);
+        break;
+      case "Home":
+        event.preventDefault();
+        this.focusKindItem(0);
+        break;
+      case "End":
+        event.preventDefault();
+        this.focusKindItem(items.length - 1);
+        break;
+      case "Enter": {
+        const entry = this.menuKinds[current];
+        if (!entry) break;
+        // Prevent the native click so the kind is added once.
+        event.preventDefault();
+        this.addOfKind(entry.kind);
+        break;
+      }
+      case "Escape":
+        event.preventDefault();
+        this.closeKindsMenu(true);
+        break;
+      case "Tab":
+        this.closeKindsMenu(false);
+        break;
+    }
+  }
+
+  @HostListener("document:pointerdown", ["$event"])
+  protected onDocumentPointerDown(event: Event): void {
+    const wrap = this.kindsWrap()?.nativeElement;
+    if (this.kindsMenuOpen() && wrap && !wrap.contains(event.target as Node)) {
+      this.closeKindsMenu(false);
+    }
+  }
+
+  private closeKindsMenu(returnFocus: boolean): void {
+    if (!this.kindsMenuOpen()) return;
+    this.kindsMenuOpen.set(false);
+    if (returnFocus) this.kindsButton()?.nativeElement.focus();
+  }
+
+  private kindItems(): HTMLElement[] {
+    const menu = this.kindsMenu()?.nativeElement;
+    return menu ? Array.from(menu.querySelectorAll<HTMLElement>("[role=menuitem]")) : [];
+  }
+
+  private focusKindItem(index: number): void {
+    this.kindItems()[index]?.focus();
   }
 
   /** Whether at least one card (not only frames) is selected. */

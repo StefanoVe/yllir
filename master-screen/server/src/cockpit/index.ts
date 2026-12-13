@@ -182,6 +182,7 @@ export function createCockpit(options: CreateCockpitOptions) {
     categories: ports.categories,
     maps,
     archive: ports.archive,
+    images,
   });
   // Republishes every session's state (a change from the terminal, or a card that arrived).
   const republishAll = () => {

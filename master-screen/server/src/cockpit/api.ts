@@ -11,7 +11,8 @@ import { sessionView } from "./view.js";
 import type { CockpitBus } from "./bus.js";
 import type { CockpitLive } from "./live.js";
 import { cardKindFor, type CardKindDeps } from "./doc-kind.js";
-import type { CockpitArchive } from "./ports.js";
+import type { CockpitArchive, ImageAsset } from "./ports.js";
+import { searchImages } from "./vendor/image-search.js";
 
 const sessionsRoute = "/api/cockpit/" + "sess" + "ions";
 
@@ -133,6 +134,8 @@ export interface CockpitApiDeps {
   categories?: CardKindDeps["categories"];
   maps?: CardKindDeps["maps"];
   archive?: Pick<CockpitArchive, "docs">;
+  /** Archive images of the campaign, for the master's image picker. */
+  images?: () => ImageAsset[];
 }
 export function cockpitApi(deps: CockpitApiDeps) {
   return async (request: Request): Promise<Response | null> => {
@@ -359,6 +362,32 @@ export function cockpitApi(deps: CockpitApiDeps) {
       if (url.pathname === "/api/cockpit/runtime" && request.method === "GET") {
         const sessionId = url.searchParams.get("sessionId") || undefined;
         return json(await deps.turns.runtime(sessionId));
+      }
+      if (url.pathname === "/api/cockpit/images" && request.method === "GET") {
+        const kind = url.searchParams.get("kind");
+        if (kind !== "map" && kind !== "battlemap" && kind !== "image")
+          throw new StoreError("Tipo di immagine non valido");
+        const rawQuery = url.searchParams.get("q") ?? "";
+        if (rawQuery.length > 300) throw new StoreError("Ricerca troppo lunga");
+        const query = rawQuery.trim();
+        // An image also lists the item cards, which the picker shows as images.
+        const pool = (deps.images?.() ?? []).filter((image) =>
+          kind === "image"
+            ? image.kind === "image" || image.kind === "card"
+            : image.kind === kind,
+        );
+        const ranked = query
+          ? searchImages(pool, query)
+          : [...pool].sort((a, b) => a.title.localeCompare(b.title));
+        return json({
+          images: ranked.slice(0, 30).map((image) => ({
+            path: image.path,
+            title: image.title,
+            kind: image.kind === "card" ? "image" : image.kind,
+            area: image.area,
+            audience: image.audience,
+          })),
+        });
       }
       return json({ error: "Route cockpit inesistente" }, 404);
     } catch (error) {
