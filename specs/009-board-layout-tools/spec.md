@@ -39,6 +39,8 @@
 - Q: One spec for all eight requests plus the bug, with these priorities (P1: bug, targeted reads, verifiable results, digest; P2: layout, relative placement, group moves, size limits; P3: undo and named layouts)? → A: yes, all in one spec with these priorities (author, 2026-12-16).
 - Q: On a collision, does `near` + `side` place exactly and report (new default), or keep today's avoidance? → A: today's collision avoidance stays the default. Exact edge placement, with `align` and `push`, happens only when the assistant asks for it (author, 2026-12-16).
 - Q: What may `board_undo` undo, and how long do named layouts last? → A: the last board change of anyone, master or assistant; named layouts are kept with the campaign, across sessions (author, 2026-12-16).
+- Q: A hand drag or resize creates no undo step today, so `board_undo` cannot undo it. How do hand moves become undoable? → A: each drop or resize becomes an undo step in the same history the screen's undo uses; consecutive hand moves of the same elements within a few seconds merge into one step (author, 2026-12-16, during planning).
+- Note (planning, 2026-12-16): the assistant's board changes in one turn already form one undo step. "One undo step" below means: part of the turn's single undo step for the assistant's tools, one step for a hand move or a toolbar action.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -129,7 +131,7 @@ The master asks "put the Tavern cards in two columns" or "stack these three fram
 3. **Given** mode "tree", **When** the target's elements are joined by links (arrows), **Then** they are placed in levels that follow the arrows, from the ones with no incoming arrow. Elements with no arrow go after the tree. A loop does not hang or fail.
 4. **Given** cardSize "keep", "uniform" or "fit", **When** the layout runs, **Then** cards keep their size, all take the size of the largest, or are sized to their content.
 5. **Given** a layout of frames, **When** it runs, **Then** each frame moves with its cards inside it.
-6. **Given** a layout, **When** it ends, **Then** the answer is the final state (Story 3) and the result is one undo step.
+6. **Given** a layout, **When** it ends, **Then** the answer is the final state (Story 3) and the result is part of the turn's undo step.
 
 ---
 
@@ -194,7 +196,7 @@ The master says "no, put it back as it was". The assistant undoes its last board
 
 1. **Given** a board change, **When** the assistant calls `board_undo`, **Then** the board returns to the state before that change, through the same undo the master uses on the screen, whether the master or the assistant made that change.
 2. **Given** a board, **When** the assistant saves a layout under a name, **Then** it is kept with the campaign, available in later sessions, and the positions, sizes and frame membership of all cards and frames are kept under that name, and saving again under the same name replaces it.
-3. **Given** a saved layout, **When** the assistant restores it, **Then** each card and frame still on the board takes its saved place, cards added after the save keep theirs, and the answer lists cards of the layout that are no longer on the board. A restore is one undo step.
+3. **Given** a saved layout, **When** the assistant restores it, **Then** each card and frame still on the board takes its saved place, cards added after the save keep theirs, and the answer lists cards of the layout that are no longer on the board. A restore is part of the turn's undo step.
 4. **Given** the saved layouts, **When** the assistant lists them, **Then** it gets their names and when they were saved.
 
 ---
@@ -268,11 +270,11 @@ The master says "no, put it back as it was". The assistant undoes its last board
 **Undo and named layouts**
 
 - **FR-023**: A new `board_undo` tool MUST undo a board change through the same undo groups the master uses on the screen. It MUST undo the last board change, whoever made it (master or assistant), and say in its answer what it undid and who had made it.
-- **FR-024**: The assistant MUST be able to save the current board layout under a name, kept with the campaign across sessions, list the saved layouts, and restore one. A restore moves only cards and frames still on the board, leaves cards added later where they are, lists what is missing, and is one undo step.
+- **FR-024**: The assistant MUST be able to save the current board layout under a name, kept with the campaign across sessions, list the saved layouts, and restore one. A restore moves only cards and frames still on the board, leaves cards added later where they are, lists what is missing, and is part of the turn's undo step.
 
 **Cross-cutting**
 
-- **FR-025**: Every new or changed tool MUST change the board through the same board actions the manual controls use, so a result is the same whichever path made it, and each call MUST be one undo step.
+- **FR-025**: Every new or changed tool MUST change the board through the same board actions the manual controls use, so a result is the same whichever path made it, and each call MUST be part of the turn's single undo step. Hand moves (drag, resize) MUST become undo steps too.
 - **FR-026**: The assistant's instructions MUST describe the new tools and when to prefer each one over `board_position` with absolute coordinates.
 - **FR-027**: Master-only cards MUST keep their mark through every new tool and MUST never reach the projector or a player view.
 - **FR-028**: New tools are for the assistant. Manual controls for them on the screen are out of scope (the master already drags, resizes, arranges and undoes by hand).
