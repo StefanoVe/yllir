@@ -406,8 +406,9 @@ async function undoLatest(deps: CockpitToolsDeps, context: ToolContext) {
 /**
  * Restores a saved layout onto the current board. Pinned cards are skipped; a frame that holds
  * a pinned card stays put, as in board_layout. Frame membership changes only for cards that
- * move. Cards added after the save are not touched; elements no longer on the board are listed
- * in missing.
+ * move. A card whose saved frame is no longer on the board stays where it is and is listed in
+ * skipped (riquadro mancante). Cards added after the save are not touched; elements no longer
+ * on the board are listed in missing.
  */
 async function restoreLayout(
   deps: CockpitToolsDeps,
@@ -422,10 +423,19 @@ async function restoreLayout(
   const match = LayoutsStore.match(layout, board, context.sessionId);
 
   const skipped: { id: string; reason: string }[] = [];
-  const skip = (cardId: string) => {
+  const skip = (cardId: string, reason = "pinned") => {
     if (!skipped.some((entry) => entry.id === cardId))
-      skipped.push({ id: cardId, reason: "pinned" });
+      skipped.push({ id: cardId, reason });
   };
+  // Cards whose saved frame was not matched: the frame is not recreated, so they stay put.
+  // A card with no saved frame is not in this set and moves as before.
+  const orphanCards = new Set<string>();
+  for (const lc of layout.cards) {
+    if (lc.frameTitle === undefined || !match.missing.frames.includes(lc.frameTitle)) continue;
+    const single = LayoutsStore.match({ ...layout, cards: [lc] }, board, context.sessionId);
+    const hit = single.frameOf[0];
+    if (hit && hit.frameId === null) orphanCards.add(hit.cardId);
+  }
   const pinnedCards = new Set(board.modules.filter((m) => m.pinned).map((m) => m.id));
   const items = match.items.filter((item) => {
     const card = board.modules.find((m) => m.id === item.id);
@@ -434,7 +444,7 @@ async function restoreLayout(
         skip(card.id);
         return false;
       }
-      return true;
+      return !orphanCards.has(card.id);
     }
     const pinnedInside = board.modules.filter(
       (m) => m.frameId === item.id && m.pinned,
@@ -443,8 +453,9 @@ async function restoreLayout(
     for (const pinned of pinnedInside) skip(pinned.id);
     return false;
   });
+  for (const cardId of orphanCards) skip(cardId, "riquadro mancante");
   const updates = match.frameOf.filter((entry) => {
-    if (pinnedCards.has(entry.cardId)) return false;
+    if (pinnedCards.has(entry.cardId) || orphanCards.has(entry.cardId)) return false;
     const card = board.modules.find((m) => m.id === entry.cardId);
     return (card?.frameId ?? null) !== entry.frameId;
   });
@@ -563,7 +574,7 @@ export function boardTools(deps: CockpitToolsDeps, helpers: Helpers): CockpitToo
     ),
     helpers.tool(
       "board_layout_restore",
-      "Ripristina una disposizione salvata: carte e riquadri tornano alle posizioni salvate. Le carte aggiunte dopo il salvataggio restano dove sono; gli elementi non più sulla scrivania sono elencati in missing. Le carte fissate non si spostano (skipped). Usalo solo quando il master lo chiede.",
+      "Ripristina una disposizione salvata: carte e riquadri tornano alle posizioni salvate. Le carte aggiunte dopo il salvataggio restano dove sono; gli elementi non più sulla scrivania sono elencati in missing. Le carte fissate non si spostano (skipped). Se il riquadro di una carta non c'è più, la carta resta dov'è ed è elencata in skipped. Usalo solo quando il master lo chiede.",
       layoutNameSchema,
       (args, context) =>
         restoreLayout(deps, helpers, String(args.name), context),

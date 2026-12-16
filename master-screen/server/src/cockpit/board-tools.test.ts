@@ -903,6 +903,47 @@ test("board_layout_restore si annulla con board_undo in una chiamata successiva"
   await h.close();
 });
 
+test("board_layout_restore lascia dove sono le carte il cui riquadro salvato non c'è più, e le elenca in skipped", async () => {
+  const docs = new Map(
+    ["NPCs/Alfa.md", "NPCs/Beta.md"].map((p) => [p, plainDoc(p)] as const),
+  );
+  const h = await setup(docs);
+  const frame = await frameAt(h, "Taverna", 100, 100);
+  const placed = h.json(
+    await h.call("board_place", {
+      cards: [
+        { kind: "npc", path: "NPCs/Alfa.md", reason: "test", frame },
+        { kind: "npc", path: "NPCs/Beta.md", reason: "test" },
+      ],
+    }),
+  ).items as { id: string }[];
+  const [alfa, beta] = placed.map((p) => p.id);
+  newTurn(h, "turn-2");
+  await withSavedLayouts(h, "board_layout_save", { name: "Serata" });
+  const savedBoard = await h.board();
+
+  newTurn(h, "turn-3");
+  await apply(h.deps, { type: "frame.remove", id: frame, withCards: false }, h.context);
+  await group(h, "board_offset", { ids: [alfa, beta], dx: 300, dy: 200 });
+  const other = await frameAt(h, "Mercato", 600, 600);
+  await apply(h.deps, { type: "module.update", id: alfa!, patch: { frameId: other } }, h.context);
+  const before = await h.board();
+  const alfaBefore = cardOf(before, alfa!);
+  expect(alfaBefore.frameId).toBe(other);
+
+  newTurn(h, "turn-4");
+  const restored = h.json(await withSavedLayouts(h, "board_layout_restore", { name: "Serata" }));
+  expect(restored.skipped).toContainEqual({ id: alfa, reason: "riquadro mancante" });
+  expect(restored.missing.frames).toEqual(["Taverna"]);
+  const after = await h.board();
+  expect(cardOf(after, alfa!).x).toBe(alfaBefore.x);
+  expect(cardOf(after, alfa!).y).toBe(alfaBefore.y);
+  expect(cardOf(after, alfa!).frameId).toBe(other);
+  expect(cardOf(after, beta!).x).toBe(cardOf(savedBoard, beta!).x);
+  expect(cardOf(after, beta!).y).toBe(cardOf(savedBoard, beta!).y);
+  await h.close();
+});
+
 test("i tool delle disposizioni senza il servizio danno errore", async () => {
   const h = await setup();
   for (const [name, args] of [
