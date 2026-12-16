@@ -17,6 +17,7 @@ import {
   languageName,
 } from "./prompt.js";
 import { emptyState } from "./actions.js";
+import type { Resolver } from "./view.js";
 
 test("il digest elimina i messaggi vecchi e preserva posizione, registro e nuovo messaggio", () => {
   const session = {
@@ -360,4 +361,156 @@ test("il prompt di sistema della scheda nomina combat_card_set e la lingua della
   expect(prompt).toContain("Italian");
   expect(prompt).toContain("unspecified");
   expect(buildCardSystemPrompt({ language: "en", systemName: "Prova" })).toContain("Prova");
+});
+
+/** A card on the board for the digest tests: id, frame (if any), position. */
+function digestModule(id: string, frameId: string | undefined, x: number, y: number) {
+  return {
+    id,
+    kind: "creature",
+    ref: {},
+    frameId,
+    x,
+    y,
+    w: 260,
+    h: 160,
+    pinned: false,
+    reason: "",
+    addedBy: "agent",
+    addedAt: "",
+    updatedAt: "",
+  } as unknown as CockpitState["board"]["modules"][number];
+}
+
+/** Resolver that gives each card the title in the map (by card id). */
+function titledBy(titles: Record<string, string>): Resolver {
+  return ((module: { id: string }) => ({ title: titles[module.id] ?? "module" })) as unknown as Resolver;
+}
+
+function digestSession(board: CockpitState["board"]): CockpitSession {
+  const state = emptyState();
+  state.board = board;
+  return {
+    id: "s",
+    title: "Test",
+    provider: "claude",
+    model: "m",
+    createdAt: "",
+    updatedAt: "",
+    revision: 0,
+    state,
+    history: [],
+    messages: [],
+    turns: [],
+  } as unknown as CockpitSession;
+}
+
+const digestMessage: ChatMessage = {
+  id: "current-id",
+  role: "dm",
+  text: "Ciao",
+  at: "",
+  turnId: "t",
+  status: "complete",
+};
+
+test("il digest elenca le carte di un riquadro in ordine di slot, non nell'ordine dell'array", () => {
+  const board = {
+    frames: [
+      { id: "f1", title: "Scena", x: 0, y: 0, w: 960, h: 300, addedBy: "agent", addedAt: "", updatedAt: "" },
+    ],
+    modules: [
+      digestModule("c", "f1", 600, 48),
+      digestModule("a", "f1", 0, 48),
+      digestModule("b", "f1", 300, 48),
+    ],
+    links: [],
+    highlightId: null,
+  } as unknown as CockpitState["board"];
+  const digest = buildUserPrompt(digestSession(board), digestMessage, {
+    resolve: titledBy({ a: "Alfa", b: "Beta", c: "Gamma" }),
+  });
+  const line = digest.split("\n").find((item) => item.startsWith("- f1 · frame «Scena»")) ?? "";
+  expect(line.indexOf("a Alfa")).toBeGreaterThan(-1);
+  expect(line.indexOf("a Alfa")).toBeLessThan(line.indexOf("b Beta"));
+  expect(line.indexOf("b Beta")).toBeLessThan(line.indexOf("c Gamma"));
+});
+
+test("il digest troppo lungo dice quante carte mancano e dove, con la riga finale nel budget", () => {
+  const frames = [
+    { id: "fa", title: "Riquadro A" },
+    { id: "fb", title: "Riquadro B" },
+  ];
+  const modules = [
+    ...frames.flatMap((frame) =>
+      Array.from({ length: 12 }, (_, i) =>
+        digestModule(`${frame.id}-${i}`, frame.id, (i % 3) * 300, Math.floor(i / 3) * 240),
+      ),
+    ),
+    ...Array.from({ length: 12 }, (_, i) =>
+      digestModule(`lo-${i}`, undefined, (i % 3) * 300, 1000 + Math.floor(i / 3) * 240),
+    ),
+  ];
+  const titles: Record<string, string> = {};
+  for (const module of modules) titles[module.id] = `Carta ${module.id} ${"x".repeat(100)}`;
+  const board = {
+    frames: frames.map((frame) => ({
+      ...frame,
+      x: 0,
+      y: 0,
+      w: 960,
+      h: 300,
+      addedBy: "agent",
+      addedAt: "",
+      updatedAt: "",
+    })),
+    modules,
+    links: [],
+    highlightId: null,
+  } as unknown as CockpitState["board"];
+  const digest = buildUserPrompt(digestSession(board), digestMessage, {
+    resolve: titledBy(titles),
+  });
+  const lines = digest.split("\n");
+  const deskStart = lines.findIndex((item) => item.startsWith("DESK:"));
+  const deskEnd = lines.indexOf("ACTIVE LOG:");
+  const deskLines = lines.slice(deskStart, deskEnd);
+  const deskText = deskLines.join("\n");
+  expect(deskText.length).toBeLessThanOrEqual(4000);
+  const moreLine = deskLines[deskLines.length - 1] ?? "";
+  const match = /^- (\d+) more cards not shown(?: \((.*)\))?$/.exec(moreLine);
+  expect(match).toBeTruthy();
+  const count = Number(match?.[1]);
+  const places = match?.[2] ?? "";
+  const shown = (id: string) => deskText.includes(`${id} `);
+  const missing = modules.map((module) => module.id).filter((id) => !shown(id));
+  expect(count).toBeGreaterThan(0);
+  expect(count).toBe(missing.length);
+  const namedFrames = [...places.matchAll(/«([^»]+)»/g)].map((m) => m[1]);
+  const framesWithDrops = frames
+    .filter((frame) => missing.some((id) => id.startsWith(`${frame.id}-`)))
+    .map((frame) => frame.title);
+  expect(namedFrames).toEqual(framesWithDrops);
+  expect(places.includes("outside frames")).toBe(
+    missing.some((id) => id.startsWith("lo-")),
+  );
+});
+
+test("il prompt di sistema dice che le righe DESK sono la plancia all'inizio del messaggio", () => {
+  const prompt = buildSystemPrompt({ language: "it", systemName: null });
+  expect(prompt).toContain(
+    "The DESK lines of the digest show the board at the start of the message; within a turn, the answers of your board tools carry the current positions.",
+  );
+});
+
+test("il prompt di sistema descrive il layout con board_layout, board_offset, board_align e board_undo", () => {
+  const prompt = buildSystemPrompt({ language: "it", systemName: null });
+  expect(prompt).toContain("use board_layout");
+  expect(prompt).toContain("board_offset");
+  expect(prompt).toContain("Prefer these over board_position");
+  expect(prompt).toContain("Call board_undo only when the master asks");
+  expect(prompt).toContain("board_layout_restore");
+  expect(prompt).toContain(
+    "The DESK lines of the digest show the board at the start of the message; within a turn, the answers of your board tools carry the current positions.",
+  );
 });

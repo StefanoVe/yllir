@@ -40,6 +40,9 @@ import { defaultSize, fitFrame, moveFrame, placeCard } from "./layout.js";
 
 const MAX_UNDO_GROUPS = 50;
 const MAX_HISTORY_GROUPS = 200;
+/** Consecutive hand moves of the same ids within this time share one undo step. */
+const HAND_MOVE_MERGE_MS = 5000;
+const HAND_MOVE_LABEL = "Spostamento a mano";
 const MAX_COMPLETED_TURNS = 20;
 const MAX_SESSION_BYTES = 8 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
@@ -188,16 +191,46 @@ function layoutCard(
 }
 
 /**
- * Undo restores the snapshot's content but keeps the DM's current geometry
- * (position, size and frame) for every card and frame that still exists.
+ * Ids of cards and frames whose geometry (x, y, w, h) or card frame differs between two boards.
  */
-function keepDmLayout(snapshot: CockpitState, current: Board): CockpitState {
+function movedIds(before: Board, after: Board): string[] {
+  const moved = new Set<string>();
+  const differs = (
+    a: Rect,
+    b: Rect,
+    frameA: string | undefined,
+    frameB: string | undefined,
+  ) =>
+    a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h || frameA !== frameB;
+  const beforeCards = new Map(before.modules.map((m) => [m.id, m]));
+  for (const m of after.modules) {
+    const prev = beforeCards.get(m.id);
+    if (prev && differs(prev, m, prev.frameId, m.frameId)) moved.add(m.id);
+  }
+  const beforeFrames = new Map(before.frames.map((f) => [f.id, f]));
+  for (const f of after.frames) {
+    const prev = beforeFrames.get(f.id);
+    if (prev && differs(prev, f, undefined, undefined)) moved.add(f.id);
+  }
+  return [...moved];
+}
+
+/**
+ * Undo restores the snapshot's content but keeps the DM's current geometry
+ * (position, size and frame) for every card and frame that still exists, except the ids
+ * in `restore`, which take their snapshot geometry and frame.
+ */
+function keepDmLayout(
+  snapshot: CockpitState,
+  current: Board,
+  restore: ReadonlySet<string> = new Set(),
+): CockpitState {
   const currentCards = new Map(current.modules.map((m) => [m.id, m]));
   const currentFrames = new Map(current.frames.map((f) => [f.id, f]));
   const snapshotFrameIds = new Set(snapshot.board.frames.map((f) => f.id));
   const modules = snapshot.board.modules.map((m): BoardModule => {
     const now = currentCards.get(m.id);
-    if (!now) return m;
+    if (!now || restore.has(m.id)) return m;
     const next: BoardModule = {
       ...m,
       x: now.x,
@@ -212,10 +245,19 @@ function keepDmLayout(snapshot: CockpitState, current: Board): CockpitState {
   });
   const frames = snapshot.board.frames.map((f) => {
     const now = currentFrames.get(f.id);
-    return now ? { ...f, x: now.x, y: now.y, w: now.w, h: now.h } : f;
+    return now && !restore.has(f.id)
+      ? { ...f, x: now.x, y: now.y, w: now.w, h: now.h }
+      : f;
   });
   return { ...snapshot, board: { ...snapshot.board, modules, frames } };
 }
+
+const isHandMove = (g: ActionGroup) =>
+  g.origin === "dm" &&
+  g.actions.length === 1 &&
+  g.actions[0]!.label === HAND_MOVE_LABEL;
+const sameIds = (a: string[], b: string[]) =>
+  a.length === b.length && b.every((id) => a.includes(id));
 
 /** Ledger and combat metadata that the framework libraries do not keep (evidence, sources, titles). */
 export interface LedgerMeta {
@@ -540,14 +582,22 @@ export class CockpitStore {
       prevGroup?.id ||
       (meta.groupId && !requestedGroup ? meta.groupId : randomUUID());
     if (!prevGroup) undo[groupId] = structuredClone(s.state);
+    const movedAll = [
+      ...new Set([
+        ...(prevGroup?.moved ?? []),
+        ...movedIds(s.state.board, nextState.board),
+      ]),
+    ];
+    const moved = movedAll.length ? { moved: movedAll } : {};
     const group: ActionGroup = prevGroup
-      ? { ...prevGroup, actions: [...prevGroup.actions, ...summaries] }
+      ? { ...prevGroup, actions: [...prevGroup.actions, ...summaries], ...moved }
       : {
           id: groupId,
           at: new Date().toISOString(),
           origin: meta.origin,
           ...(meta.turnId ? { turnId: meta.turnId } : {}),
           actions: summaries,
+          ...moved,
           undone: false,
         };
     s.state = nextState;
@@ -599,10 +649,16 @@ export class CockpitStore {
     }
   }
   /**
-   * Geometry-only change from the canvas: persisted and broadcast, but it adds
-   * no history group and no undo snapshot.
+   * Geometry-only change from the canvas (a hand drag or resize). It is an undo step
+   * (author decision 2026-12-16): consecutive hand moves of the same ids within
+   * HAND_MOVE_MERGE_MS share one group, which keeps the snapshot of its first call.
+   * A change that moves nothing records no group.
    */
-  async layout(id: string, items: LayoutItem[]): Promise<CockpitSession> {
+  async layout(
+    id: string,
+    items: LayoutItem[],
+    now = new Date(),
+  ): Promise<CockpitSession> {
     const parsed = layoutSchema.safeParse(items);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
@@ -615,11 +671,38 @@ export class CockpitStore {
       const s = await this.read(dir);
       let board = s.state.board;
       for (const item of parsed.data) board = applyLayoutItem(board, item);
-      s.state.board = board;
-      s.revision++;
-      await this.commit(dir, s);
-      this.onChange?.(s, { kind: "state" });
-      return s;
+      const moved = movedIds(s.state.board, board);
+      if (moved.length === 0) {
+        s.state.board = board;
+        s.revision++;
+        await this.commit(dir, s);
+        this.onChange?.(s, { kind: "state" });
+        return s;
+      }
+      const last = [...s.history].reverse().find((g) => !g.undone);
+      const merge =
+        last !== undefined &&
+        isHandMove(last) &&
+        sameIds(last.moved ?? [], moved) &&
+        now.getTime() - Date.parse(last.at) < HAND_MOVE_MERGE_MS;
+      const summaries: ActionSummary[] = merge
+        ? []
+        : [
+            {
+              // "board.geometry" is the action that moves several items at once.
+              type: "board.geometry",
+              label: HAND_MOVE_LABEL,
+              targetId: parsed.data[0]!.id,
+            },
+          ];
+      const { session } = await this.persistGroup(
+        dir,
+        s,
+        { ...s.state, board },
+        summaries,
+        { origin: "dm", ...(merge ? { groupId: last.id } : {}) },
+      );
+      return session;
     });
   }
   async undo(id: string, groupId: string) {
@@ -635,8 +718,9 @@ export class CockpitStore {
       const undo = await this.undoMap(dir);
       if (!undo[groupId]) throw new StoreError("Snapshot undo assente", 409);
       // Undo restores board, position and party only: ledger and combat are never in the snapshot.
+      // Ids the group moved go back to their snapshot geometry; the rest keep the DM's current one.
       s.state = {
-        ...keepDmLayout(undo[groupId], s.state.board),
+        ...keepDmLayout(undo[groupId], s.state.board, new Set(g.moved ?? [])),
         ledger: s.state.ledger,
         combat: s.state.combat,
       };

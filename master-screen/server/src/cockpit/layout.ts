@@ -9,6 +9,7 @@ import type {
   Frame,
   ModuleKind,
   NearSide,
+  PlacementAlign,
   Rect,
 } from "../../../shared/src/cockpit-types.js";
 
@@ -17,6 +18,8 @@ export const FRAME_PAD = 24;
 export const FRAME_HEADER = 48;
 export const FRAME_COLUMNS = 3;
 export const MIN_FRAME = { w: 320, h: 200 };
+/** Largest width or height of a frame in board units; cards stay capped at 4000. */
+export const MAX_FRAME_SIZE = 20000;
 
 /**
  * Width a frame needs so its title fits on one line at TITLE_FONT canvas px
@@ -129,6 +132,139 @@ export function placeFrame(
 }
 
 /**
+ * Position for an element of `size` that touches `target` on `side` at GAP. `align` sets the
+ * cross-axis position: start (top or left edges equal), center, or end (bottom or right edges equal).
+ */
+export function placeNearExact(
+  target: Rect,
+  size: Size,
+  side: NearSide,
+  align: PlacementAlign = "start",
+): { x: number; y: number } {
+  const horizontal = side === "left" || side === "right";
+  const along =
+    side === "right"
+      ? target.x + target.w + GAP
+      : side === "left"
+        ? target.x - size.w - GAP
+        : side === "below"
+          ? target.y + target.h + GAP
+          : target.y - size.h - GAP;
+  const cross = horizontal
+    ? alignAcross(target.y, target.h, size.h, align)
+    : alignAcross(target.x, target.w, size.w, align);
+  return horizontal
+    ? { x: Math.round(along), y: Math.round(cross) }
+    : { x: Math.round(cross), y: Math.round(along) };
+}
+
+/** Offset of an element of `size` inside a span of `span` for the given alignment. */
+function alignAcross(
+  start: number,
+  span: number,
+  size: number,
+  align: PlacementAlign,
+): number {
+  if (align === "center") return start + (span - size) / 2;
+  if (align === "end") return start + span - size;
+  return start;
+}
+
+/**
+ * Moves every top-level element (a frame, or a card outside any frame) that overlaps `placed`
+ * away along `side` until a GAP separates them. Elements the moved ones then hit are pushed the
+ * same way, in rounds, bounded by the number of cards and frames. Frames move with their cards.
+ * Ids in `excludeIds` stay put, and so does the frame of an excluded card. Returns the new board
+ * and the ids pushed, each once, in push order.
+ */
+export function pushAway(
+  board: Board,
+  placed: Rect,
+  side: NearSide,
+  excludeIds: string[],
+): { board: Board; pushed: string[] } {
+  const excluded = new Set(excludeIds);
+  const pinnedFrames = new Set<string>();
+  for (const m of board.modules) {
+    if (excluded.has(m.id) && m.frameId) pinnedFrames.add(m.frameId);
+  }
+  let current = board;
+  const pushed: string[] = [];
+  // Elements that moved in the previous round (or the placed rect); `id` is undefined for `placed`.
+  let frontier: Array<{ id?: string; rect: Rect }> = [{ rect: placed }];
+  const rounds = board.modules.length + board.frames.length;
+  for (let round = 0; round < rounds && frontier.length > 0; round++) {
+    const next: Array<{ id?: string; rect: Rect }> = [];
+    for (const id of movableTopIds(current, excluded, pinnedFrames)) {
+      const rect = topRect(current, id);
+      if (!rect) continue;
+      const hit = frontier.find(
+        (o) => o.id !== id && overlaps(rect, o.rect),
+      );
+      if (!hit) continue;
+      const to = pushTarget(rect, hit.rect, side);
+      current = moveTop(current, id, to.x, to.y);
+      if (!pushed.includes(id)) pushed.push(id);
+      next.push({ id, rect: topRect(current, id)! });
+    }
+    frontier = next;
+  }
+  return { board: current, pushed };
+}
+
+/** Ids of the top-level elements that pushAway may move: frames and loose cards, not excluded. */
+function movableTopIds(
+  board: Board,
+  excluded: Set<string>,
+  pinnedFrames: Set<string>,
+): string[] {
+  const frames = board.frames
+    .map((f) => f.id)
+    .filter((id) => !excluded.has(id) && !pinnedFrames.has(id));
+  const cards = board.modules
+    .filter((m) => !frameExists(board, m.frameId) && !excluded.has(m.id))
+    .map((m) => m.id);
+  return [...frames, ...cards];
+}
+
+/** Rectangle of a top-level element by id (a frame or a loose card), or undefined. */
+function topRect(board: Board, id: string): Rect | undefined {
+  const frame = findFrame(board, id);
+  if (frame) return rectOf(frame);
+  const card = board.modules.find((m) => m.id === id);
+  return card ? rectOf(card) : undefined;
+}
+
+/** Moves a top-level element to (x, y): a frame with its cards, a loose card alone. */
+function moveTop(board: Board, id: string, x: number, y: number): Board {
+  if (findFrame(board, id)) return moveFrame(board, id, x, y);
+  return {
+    ...board,
+    modules: board.modules.map((m) =>
+      m.id === id ? { ...m, x: Math.round(x), y: Math.round(y) } : m,
+    ),
+  };
+}
+
+/** Where `rect` must go to clear `obstacle` on the push side at GAP. */
+function pushTarget(
+  rect: Rect,
+  obstacle: Rect,
+  side: NearSide,
+): { x: number; y: number } {
+  switch (side) {
+    case "right":
+      return { x: obstacle.x + obstacle.w + GAP, y: rect.y };
+    case "left":
+      return { x: obstacle.x - rect.w - GAP, y: rect.y };
+    case "below":
+      return { x: rect.x, y: obstacle.y + obstacle.h + GAP };
+    case "above":
+      return { x: rect.x, y: obstacle.y - rect.h - GAP };
+  }
+}
+
+/**
  * Where the next card of the frame would land: the first free grid slot, row-major.
  * Unknown frame: the origin.
  */
@@ -136,6 +272,14 @@ export function freeSlot(board: Board, frameId: string): { x: number; y: number 
   const frame = findFrame(board, frameId);
   if (!frame) return { x: 0, y: 0 };
   return placeInFrame(board, frame, { w: 0, h: 0 });
+}
+
+/**
+ * The card ids of a frame in slot order: reading order (rows top to bottom with a ROW_TOLERANCE,
+ * left to right). The one definition of "slot" for reads, write answers and the digest.
+ */
+export function slotOrder(board: Board, frameId: string): string[] {
+  return sortByReadingOrder(cardsIn(board, frameId)).map((c) => c.id);
 }
 
 /**
@@ -666,7 +810,7 @@ function gridSlots<T extends Item>(
 }
 
 /** Lays items out with dagre (LR) and shifts the result so its top-left is the origin. */
-function runDagre<T extends Item>(
+export function runDagre<T extends Item>(
   items: T[],
   edges: Edge[],
   flow: { nodesep: number; ranksep: number },

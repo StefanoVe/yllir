@@ -152,6 +152,8 @@ Rendered document HTML (`DocBlock.html`): each addressable block carries `data-b
 
 A change group is a git commit made by the engine. Undo of group G runs `git revert --no-edit G` on the campaign (adds one commit, never rewrites history), refuses with 409 when the working tree has uncommitted changes in canon files, and then publishes `changes` and `files`. The undo commit's message starts with `Undo: ` so `isUndo` is derivable. Turns store `fromSha` (HEAD when the turn started) and `toSha` (HEAD when it ended); a group belongs to the message of the turn whose range contains it.
 
+The cockpit board has its own undo, outside git (see "Undo" under "Live table (cockpit)"). Board undo never runs `git revert` and never touches canon files.
+
 ## Agent (turn) rules
 
 - One turn at a time per campaign, FIFO queue; idle timeout 120 s, hard limit 10 min; cancellable. While a step of kind `image` is running the limits are 480 s idle and 20 min hard (`IMAGE_IDLE_TIMEOUT_MS`, `IMAGE_HARD_LIMIT_MS` in `server/src/chat/turns.ts`); the hard limit is extended once, when an image is still being made at 10 min.
@@ -206,8 +208,8 @@ A refusal of the game system's combat rules (409 from an action) also carries `c
 | POST `/api/cockpit/sessions/:id/messages` | `{ text: 1..8000 chars, clientId?: string }` | 202 `{ turnId, messageId }`; a repeated `clientId` returns the same turn |
 | POST `/api/cockpit/sessions/:id/turns/:turnId/cancel` | | `{ ok: true }` |
 | POST `/api/cockpit/sessions/:id/combat/thread` | | `{ threadId }`: the thread of the active fight, created when missing (default model Haiku); 409 when no fight is active; 400 when `:id` is itself a thread |
-| POST `/api/cockpit/sessions/:id/actions` | `{ actions: 1..20 CockpitAction }` | `{ revision, group }`; the master's own board edits, one undo group for the whole request |
-| POST `/api/cockpit/sessions/:id/layout` | `{ items: 1..300 }` (geometry only) | `{ revision }`; no undo group |
+| POST `/api/cockpit/sessions/:id/actions` | `{ actions: 1..20 CockpitAction }` | `{ revision, group }`; the master's own board edits, one undo group for the whole request. Action `board.geometry`: `{ type: "board.geometry", items: { id, x?, y?, w?, h? }[] }` moves cards and frames in one step; frames carry their cards, cards stay in their frame and the frame is fitted, pinned cards are never sent (the tools list them as skipped). The layout tools send one per call |
+| POST `/api/cockpit/sessions/:id/layout` | `{ items: 1..300 }` (geometry only) | `{ revision }`; one undo group, merged into the latest one when it is a hand move of the same ids within 5 s (see "Undo") |
 | POST `/api/cockpit/sessions/:id/undo` | `{ groupId }`, must be the newest group not yet undone | `{ revision }`; 409 otherwise |
 | POST `/api/cockpit/sessions/:id/files` | raw image body, `Content-Type` `image/png`, `image/jpeg`, `image/webp` or `image/gif` | 201 `{ name }` |
 | GET `/api/cockpit/sessions/:id/files/:name` | | the image (cached, immutable) |
@@ -280,6 +282,40 @@ Music:
 
 Among the combat tools the table agent has only `combat_start`, so it can start a fight when the master declares one (creatures are given with their sheet path as source, initiative only when the master gives it). It has none of the other combat tools (`combat_*`) nor the battle-screen tools (`find_battle_map`, `battle_map_set`, `battle_move`): damage, turns and conditions go in the combat chat. The swords button of the overlay still starts a fight too, and the master's stop button ends it.
 
+#### Board reads and write results
+
+- `get_board` takes filters, combined with AND: `frames` (frame ids, up to 60; their cards are included), `ids` (card or frame ids, up to 300), `kind` (module kinds) and `area` (`{x, y, w, h}`, elements that intersect it). Unknown ids come back in `unknown`. A filtered read returns `cards`, `frames` (each with `cardIds`) and the `overlaps` that involve the matches, and ignores `compact`. An empty match gives empty lists and a note. Above 120 matching elements it returns no elements, only a note with the count and how to narrow the filter. Without filters the answer is as before, except that `cardIds` is in slot order.
+- Every board write tool (`board_place`, `board_stage`, `board_move`, `board_position`, `board_reorder`, `board_frame`, `board_arrange` and the layout tools below) returns a `WriteResult`: `changed` (the elements named in the call, plus every card or frame whose geometry, frame or slot changed, so a frame that grew is reported), `failed` (`id` and `error` for each element not applied), `skipped` (ids left out, with a reason such as `pinned`), `items` (the per-item results, an array; a single-object tool puts its object as its only element) and `note` when there is one. Each element in `changed` carries `id`, `type` (`card` or `frame`), `kind` (cards), `title`, `x`, `y`, `w`, `h` (rounded), `frameId` (cards inside a frame), `slot`, `pinned` (only when true) and `overlaps` (ids it intersects, not counting its own frame or cards). The per-item results of earlier versions (`id`, `title`, `frameId`, `error`) are kept in `items`; items with an error are also listed in `failed`.
+- `slot` is the 0-based position in reading order inside its frame (cards inside a frame only). It is the same order as `cardIds`, the start-of-message digest and `board_layout` use.
+
+#### Layout tools
+
+- `board_layout` lays out a set of cards, a set of frames, or the cards of one frame. Exactly one of `frame`, `cards` (2–60 ids, in order) or `frames` (2–60 ids, in order) is required; mixing cards and frames is refused. `mode` is `row`, `column`, `grid` (`cols`, 1–20, default 3), `flow` (`width`, required) or `tree`. `tree` ranks the elements by the links among them; unlinked elements go after the tree in a row, and the answer carries a note when there are no links. Other inputs: `ids` (with `frame`, the order of its cards; the others follow in slot order), `gap` (0–400, default 24), `align` (`start`, `center` or `end` on the cross axis, default `start`), `cardSize` (`keep`, `uniform` for the largest card, or `fit` for the kind's default size; cards only, default `keep`) and `origin` (`keep`, or `{x, y}`; default `keep`). For a set of frames, each frame moves with its cards and is fitted afterwards. A computed extent above the frame size limit is refused before anything changes.
+- `board_offset` (`ids` 1–60, `dx`, `dy`) shifts elements. `board_align` (`ids` 2–60, `edge`: `left`, `center`, `right`, `top`, `middle` or `bottom`) aligns them to the bounding box of the set. `board_distribute` (`ids` 3–60, `axis`: `horizontal` or `vertical`) keeps the first and last element and equalizes the gaps between them.
+- Pinned cards are skipped by all four tools and listed in `skipped` with reason `pinned`.
+- Each call sends one `board.geometry` action.
+
+#### Exact placement
+
+- `board_place` (per item), `board_move` and `board_frame` (on creation) accept `exact` (boolean), `align` (`start`, `center` or `end`) and `push` (boolean). Without `exact` placement is unchanged: the element goes to a free spot near its reference, avoiding overlaps.
+- `exact: true` puts the element at the first candidate on the requested side (`near` + `side`); `align` sets its position on the cross axis (default `start`). Overlaps are reported in `overlaps`.
+- `push: true` (needs `exact`) shifts each element it overlaps, and a frame's cards with it, along the side by the smallest distance that clears it, repeating when it then hits another element.
+- `align` or `push` without `exact` is an error: "align e push richiedono exact".
+
+#### Size limits
+
+- Cards: `w` and `h` up to 4000.
+- Frames: `w` and `h` up to 20000, in `board_frame`, `board_position` and the extent computed by `board_layout`.
+- A larger size is refused before anything changes. The error gives the size needed, the limit and the alternatives: smaller cards (`cardSize`), more columns, or a split of the frame.
+
+#### Undo and named layouts
+
+- `board_undo`: see "Undo" above for the rules. It answers `{ undone: { groupId, origin, at, labels }, changed }`, where `origin` is `agent` or `dm`.
+- `board_layout_save` (`name`, 1–80 characters) stores the positions, sizes and frame membership of the board under that name. Names are unique, case-insensitive; saving an existing name replaces it. Notes are not saved (`notesSkipped` counts them), and no document or note text is stored. The store keeps 50 layouts; a save beyond that drops the oldest and names it in `dropped`.
+- `board_layout_list` (no input) lists the saved layouts with name, save time and counts.
+- `board_layout_restore` (`name`) puts the saved positions back on the current board, as one `board.geometry` action plus frame membership. Frames match by id (same session) or by title; cards by id (same session) or by source. Elements the board does not have are listed in `missing` (`frames`, `cards`); cards on the board that the layout does not name stay where they are. The answer is a `WriteResult` with `missing`.
+- Storage: `.campaign/state/live/cockpit/layouts.json`, at campaign level next to the session folders, git-ignored with the rest of `.campaign/state/`. A card is keyed by its source (`doc:<path>#<anchor>`, `asset:<path>`, `track:<id>`, `image:<path>`); a document block adds a short hash of its block fingerprint, so no document text is stored. Layouts are local like the boards: they are not in the campaign's git history and are not backed up by git.
+
 #### Combat thread tools
 
 A combat thread has these tools and no others. Their changes go to the parent table session (log entries and combat), with the combat system prompt and a digest of the place, the party, the combat line and the thread's last messages.
@@ -292,8 +328,11 @@ A combat thread has these tools and no others. Their changes go to the parent ta
 
 ### Undo
 
-- A turn or a request from the screen makes one undo group. `POST .../undo` reverts the newest group not yet undone; the other groups cannot be reached.
+- A turn, a request from the screen or a hand move (a drag or a resize through the layout route) makes one undo group. `POST .../undo` reverts the newest group not yet undone; only the latest step can be undone, and pressing again walks back one step at a time.
+- A group records the ids whose geometry or frame it changed (`moved`). Undo restores the geometry and the frame of those elements and keeps the current geometry of the others, so later moves of other elements survive.
+- Consecutive hand moves of the same elements within 5 s merge into the latest group, so one drag and its nudges are one step.
 - The undo covers the board and the position only: the scene (place, time, section, group of characters) and the board. It does not touch the log, the combat or the sheets.
+- `board_undo` (assistant tool, no input) undoes the latest group not yet undone, whoever made it, through the same history. It fails with "niente da annullare" when there is nothing to undo, and with "board_undo va chiamato prima di altre modifiche della scrivania in questo turno" when the current turn has already changed the board, so it never undoes part of its own open step.
 - The log and the combat are corrected by talking to the assistant, not with the undo button.
 - A sheet created or changed at the table is an ordinary change of the campaign: it appears in "what changed" and can be undone there.
 - The battle screen (chips, battle map) has no undo group.

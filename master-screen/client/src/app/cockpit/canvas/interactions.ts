@@ -27,6 +27,8 @@ export interface CanvasPort {
   zoom(): number;
   pan(): Point;
   setPan(x: number, y: number): void;
+  /** Gives the board keyboard focus, without scrolling the page. */
+  focusSurface(): void;
   /** Client (screen) point to canvas coordinates. */
   toCanvas(clientX: number, clientY: number): Point;
   scene(): Scene;
@@ -193,6 +195,18 @@ export class CanvasPointer {
         return;
       }
       if (hit.kind !== "background") return;
+    }
+
+    // A press on the board drags items; the browser's own selection gesture (shift+press
+    // extends it) must not fight with that. Editing fields keep their own behaviour.
+    if (hit.kind === "item" || hit.kind === "background") {
+      const target = event.target as Element | null;
+      if (!target?.closest?.("input, textarea, [contenteditable]")) {
+        event.preventDefault();
+        window.getSelection()?.removeAllRanges();
+        // The press default would have focused the surface; keep keyboard shortcuts working.
+        this.port.focusSurface();
+      }
     }
 
     const base = {

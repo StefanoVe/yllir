@@ -312,7 +312,7 @@ test("a session file in the old format is migrated when read", async () => {
   expect(read.state.board.modules[0]).not.toHaveProperty("zone");
 });
 
-test("layout moves a frame and its cards without adding a history group", async () => {
+test("layout moves a frame and its cards and records one hand-move group", async () => {
   const { store } = await makeStore();
   const s = await store.create({ title: "T", provider: "claude", model: "m" });
   const framed = await store.apply(
@@ -345,7 +345,8 @@ test("layout moves a frame and its cards without adding a history group", async 
   const frameBefore = before.state.board.frames[0]!;
   const cardBefore = before.state.board.modules[0]!;
   const moved = await store.layout(s.id, [{ id: frameId, x: 500, y: 300 }]);
-  expect(moved.history).toHaveLength(before.history.length);
+  // Author decision 2026-12-16: hand moves are undo steps.
+  expect(moved.history).toHaveLength(before.history.length + 1);
   expect(moved.revision).toBe(before.revision + 1);
   const frame = moved.state.board.frames[0]!;
   const card = moved.state.board.modules[0]!;
@@ -357,7 +358,7 @@ test("layout moves a frame and its cards without adding a history group", async 
     y: cardBefore.y + dy,
     frameId,
   });
-  expect((await store.get(s.id)).history).toHaveLength(before.history.length);
+  expect((await store.get(s.id)).history).toHaveLength(before.history.length + 1);
 });
 
 test("layout updates a card, detaches it from its frame and rejects unknown ids", async () => {
@@ -436,4 +437,132 @@ test("undo keeps the DM's layout for cards that existed before the undone group"
     adaId,
   ]);
   expect(undone.state.board.modules[0]).toMatchObject({ x: 1000, y: 1000 });
+});
+
+// ───────────────────────── undo of geometry (2026-12-16) ─────────────────────────
+
+const cardAt = (session: { state: CockpitState }, id: string) => {
+  const card = session.state.board.modules.find((m) => m.id === id);
+  if (!card) throw new Error(`card ${id} missing`);
+  return card;
+};
+const showNote = (text: string) =>
+  ({
+    type: "module.show",
+    module: { kind: "note", ref: { type: "note", text }, reason: "" },
+  }) as const;
+
+test("undo puts a card moved by an agent group back where it was", async () => {
+  const { store } = await makeStore();
+  const s = await store.create({ title: "T", provider: "claude", model: "m" });
+  const shown = await store.apply(s.id, [showNote("A")], { origin: "dm" });
+  const cardId = shown.session.state.board.modules[0]!.id;
+  const beforeX = cardAt(shown.session, cardId).x;
+  const moved = await store.apply(
+    s.id,
+    [{ type: "board.position", id: cardId, x: 500 }],
+    { origin: "agent", groupId: "agent-move" },
+  );
+  expect(cardAt(moved.session, cardId).x).toBe(500);
+  expect(moved.group.moved).toEqual([cardId]);
+  const undone = await store.undo(s.id, "agent-move");
+  expect(cardAt(undone, cardId).x).toBe(beforeX);
+});
+
+test("hand moves are undone one step at a time, latest first", async () => {
+  const { store } = await makeStore();
+  const s = await store.create({ title: "T", provider: "claude", model: "m" });
+  const shown = await store.apply(s.id, [showNote("A"), showNote("B")], {
+    origin: "dm",
+  });
+  const [a, b] = shown.session.state.board.modules.map((m) => m.id);
+  const aStart = cardAt(shown.session, a!).x;
+  const bStart = cardAt(shown.session, b!).x;
+  const agent = await store.apply(
+    s.id,
+    [{ type: "board.position", id: a!, x: 500 }],
+    { origin: "agent", groupId: "agent-move" },
+  );
+  const hand = await store.layout(s.id, [{ id: b!, x: 900, y: 900 }]);
+  const handGroup = hand.history.at(-1)!;
+  expect(handGroup.origin).toBe("dm");
+  expect(handGroup.moved).toEqual([b]);
+  await expect(store.undo(s.id, agent.group.id)).rejects.toMatchObject({
+    status: 409,
+  });
+  const afterHand = await store.undo(s.id, handGroup.id);
+  expect(cardAt(afterHand, b!)).toMatchObject({ x: bStart, y: cardAt(shown.session, b!).y });
+  expect(cardAt(afterHand, a!).x).toBe(500);
+  const afterAgent = await store.undo(s.id, agent.group.id);
+  expect(cardAt(afterAgent, a!).x).toBe(aStart);
+  expect(cardAt(afterAgent, b!).x).toBe(bStart);
+});
+
+test("two hand moves of the same ids within 5 seconds share one group; later or other ids do not", async () => {
+  const { store } = await makeStore();
+  const s = await store.create({ title: "T", provider: "claude", model: "m" });
+  const shown = await store.apply(s.id, [showNote("A"), showNote("B")], {
+    origin: "dm",
+  });
+  const [a, b] = shown.session.state.board.modules.map((m) => m.id);
+  const base = new Date();
+  const at = (ms: number) => new Date(base.getTime() + ms);
+  const historyLength = () => store.get(s.id).then((x) => x.history.length);
+  const start = await historyLength();
+
+  await store.layout(s.id, [{ id: a!, x: 100, y: 100 }], at(0));
+  await store.layout(s.id, [{ id: a!, x: 120, y: 100 }], at(1000));
+  expect(await historyLength()).toBe(start + 1);
+
+  await store.layout(s.id, [{ id: a!, x: 140, y: 100 }], at(7000));
+  expect(await historyLength()).toBe(start + 2);
+
+  await store.layout(s.id, [{ id: b!, x: 300, y: 300 }], at(7500));
+  expect(await historyLength()).toBe(start + 3);
+});
+
+test("a hand move keeps the snapshot of the first call in its group", async () => {
+  const { store } = await makeStore();
+  const s = await store.create({ title: "T", provider: "claude", model: "m" });
+  const shown = await store.apply(s.id, [showNote("A")], { origin: "dm" });
+  const a = shown.session.state.board.modules[0]!.id;
+  const aStart = cardAt(shown.session, a).x;
+  const base = new Date();
+  await store.layout(s.id, [{ id: a, x: 100, y: 100 }], base);
+  const second = await store.layout(
+    s.id,
+    [{ id: a, x: 300, y: 100 }],
+    new Date(base.getTime() + 1000),
+  );
+  const undone = await store.undo(s.id, second.history.at(-1)!.id);
+  expect(cardAt(undone, a).x).toBe(aStart);
+});
+
+test("undo keeps the current geometry of cards the undone group did not move", async () => {
+  const { store } = await makeStore();
+  const s = await store.create({ title: "T", provider: "claude", model: "m" });
+  const shown = await store.apply(s.id, [showNote("A"), showNote("C")], {
+    origin: "dm",
+  });
+  const [a, c] = shown.session.state.board.modules.map((m) => m.id);
+  await store.layout(s.id, [{ id: c!, x: 700, y: 700 }]);
+  const aStart = cardAt(shown.session, a!).x;
+  const agent = await store.apply(
+    s.id,
+    [{ type: "board.position", id: a!, x: 500 }],
+    { origin: "agent", groupId: "agent-move" },
+  );
+  expect(agent.group.moved).toEqual([a]);
+  const undone = await store.undo(s.id, "agent-move");
+  expect(cardAt(undone, c!)).toMatchObject({ x: 700, y: 700 });
+  expect(cardAt(undone, a!).x).toBe(aStart);
+});
+
+test("a layout that changes nothing records no history group", async () => {
+  const { store } = await makeStore();
+  const s = await store.create({ title: "T", provider: "claude", model: "m" });
+  const shown = await store.apply(s.id, [showNote("A")], { origin: "dm" });
+  const a = shown.session.state.board.modules[0]!;
+  const after = await store.layout(s.id, [{ id: a.id, x: a.x, y: a.y }]);
+  expect(after.history).toHaveLength(shown.session.history.length);
 });

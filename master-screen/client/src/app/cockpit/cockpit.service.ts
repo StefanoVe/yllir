@@ -314,7 +314,7 @@ export class CockpitService implements ChatSource {
       body: JSON.stringify({ actions }),
     });
   }
-  /** Geometry only: persisted without an undo group. */
+  /** Hand move: persisted as an undo step (consecutive moves of the same elements merge). */
   async layout(items: LayoutItem[]) {
     const s = this.session();
     if (!s) return;

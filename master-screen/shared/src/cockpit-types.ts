@@ -223,6 +223,9 @@ export interface CockpitStateView extends Omit<CockpitState, "board"> {
 /** Side of a target card or frame where a new one is placed. */
 export type NearSide = "left" | "right" | "above" | "below";
 
+/** Alignment on the cross axis of a placement (top/left = start, bottom/right = end). */
+export type PlacementAlign = "start" | "center" | "end";
+
 export type ModuleInput = {
   /** Omit to create; reuse to update. A `show` with the same kind+ref updates the existing card. */
   id?: string;
@@ -236,6 +239,12 @@ export type ModuleInput = {
   near?: string;
   /** Side of `near` to try first; the other sides are the fallback. Ignored without `near`. */
   side?: NearSide;
+  /** Place exactly against the side of `near`; an overlap is reported instead of avoided. */
+  exact?: boolean;
+  /** Cross-axis alignment against `near`. Needs `exact`. */
+  align?: PlacementAlign;
+  /** Move the overlapping elements away. Needs `exact`. */
+  push?: boolean;
   /** 0-based slot in the frame's grid: the card takes it and the later cards shift one slot. Ignored without a frame. Wins over x/y. */
   index?: number;
   /** Explicit geometry (DM drops). Missing values come from the layout engine. */
@@ -253,6 +262,12 @@ export type FrameInput = {
   near?: string;
   /** Side of `near` to try first; the other sides are the fallback. Ignored without `near`. */
   side?: NearSide;
+  /** Place exactly against the side of `near`; an overlap is reported instead of avoided. */
+  exact?: boolean;
+  /** Cross-axis alignment against `near`. Needs `exact`. */
+  align?: PlacementAlign;
+  /** Move the overlapping elements away. Needs `exact`. */
+  push?: boolean;
   x?: number;
   y?: number;
   w?: number;
@@ -272,6 +287,83 @@ export interface LayoutItem {
   w?: number;
   h?: number;
   frameId?: string | null;
+}
+
+/**
+ * One element as the assistant reads it (board read and write answers).
+ * Produced only by `elementStates` on the server.
+ */
+export interface ElementState {
+  id: string;
+  type: "card" | "frame";
+  /** Cards only. */
+  kind?: ModuleKind;
+  /** Resolved title (card) or frame title. */
+  title: string;
+  /** Final geometry, rounded. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Cards inside a frame: the frame id. */
+  frameId?: string;
+  /** 0-based position in the frame's slot order (cards in a frame). */
+  slot?: number;
+  /** Present only when true. */
+  pinned?: boolean;
+  /** Ids this element intersects, excluding its own frame or its own cards. */
+  overlaps: string[];
+  /** Frames only: the frame's cards in slot order. */
+  cardIds?: string[];
+}
+
+/** Filter for `get_board`; all given fields combine with AND. No filter returns every element. */
+export interface BoardFilter {
+  /** Frame ids; includes their cards. */
+  frames?: string[];
+  /** Card or frame ids. */
+  ids?: string[];
+  kind?: ModuleKind[];
+  /** Elements that intersect this area. Needs `w > 0` and `h > 0`. */
+  area?: Rect;
+}
+
+/** Answer of every board write tool. */
+export interface WriteResult {
+  /** Elements named in the call, plus those whose geometry, frame or slot changed. */
+  changed: ElementState[];
+  failed: { id: string; error: string }[];
+  /** Elements not changed on purpose, with the reason (e.g. `"pinned"`). */
+  skipped?: { id: string; reason: string }[];
+  note?: string;
+}
+
+/** How `board_layout` arranges its elements. */
+export type LayoutMode = "row" | "column" | "grid" | "flow" | "tree";
+
+/** Request of `board_layout`: exactly one of `frame`, `cards` or `frames` selects the elements. */
+export interface LayoutRequest {
+  /** Re-flow the cards of this frame. */
+  frame?: string;
+  /** Cards to arrange, in order (2 to 60). */
+  cards?: string[];
+  /** Frames to arrange, in order (2 to 60). */
+  frames?: string[];
+  /** With `frame`: the order of its cards; other elements follow in slot order. */
+  ids?: string[];
+  mode: LayoutMode;
+  /** `grid` only. */
+  cols?: number;
+  /** `flow` only, required there. */
+  width?: number;
+  /** Space between elements. */
+  gap?: number;
+  /** Cross-axis alignment. */
+  align?: PlacementAlign;
+  /** Cards only: keep their sizes, make them equal, or fit their content. */
+  cardSize?: "keep" | "uniform" | "fit";
+  /** Top-left of the result: keep the first element's place, or a fixed point. */
+  origin?: "keep" | { x: number; y: number };
 }
 
 export type LedgerInput = {
@@ -330,6 +422,14 @@ export type CockpitAction =
       w?: number;
       h?: number;
     }
+  /**
+   * Moves and/or resizes several cards and frames in one action. Frames move with their
+   * cards; cards stay in their frame and the frame is fitted.
+   */
+  | {
+      type: "board.geometry";
+      items: { id: string; x?: number; y?: number; w?: number; h?: number }[];
+    }
   /** Remove every unpinned card, every frame without pinned cards and dangling links. */
   | { type: "board.clear" }
   | { type: "position.set"; patch: Partial<Position> }
@@ -387,6 +487,8 @@ export interface ActionGroup {
   origin: "agent" | "dm";
   turnId?: string;
   actions: ActionSummary[];
+  /** Ids whose geometry or frame this group changed; undo restores their geometry. */
+  moved?: string[];
   undone: boolean;
 }
 

@@ -37,6 +37,17 @@
   outline-offset: -2px;
   /* The page colour: frames (a quiet band) and cards (surface) stand out from it. */
   background: var(--color-bg);
+  /* Pressing and shift-pressing the board drags items; it must not select page text. */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Editing fields inside the board keep their own selection and caret. */
+.surface input,
+.surface textarea,
+.surface [contenteditable] {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .surface.dragging {

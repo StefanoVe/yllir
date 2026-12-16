@@ -998,3 +998,336 @@ describe("cockpit doc block addresses", () => {
     expect(state.board.modules).toHaveLength(2);
   });
 });
+
+describe("board.geometry", () => {
+  /** A frame at (0, 0) of 400×300 holding one note at (40, 80), plus one loose note. */
+  function setup() {
+    let state = apply(emptyState(), {
+      type: "frame.add",
+      frame: { title: "Scena", x: 0, y: 0, w: 400, h: 300 },
+    }).state;
+    const frame = state.board.frames[0]!.id;
+    state = apply(state, moduleAction("note", "A", { frameId: frame, x: 40, y: 80 })).state;
+    const card = state.board.modules[0]!.id;
+    state = apply(state, moduleAction("note", "B", { x: 900, y: 900 })).state;
+    const loose = state.board.modules[1]!.id;
+    return { state, frame, card, loose };
+  }
+
+  test("a loose card moves to the given x and y", () => {
+    const { state, loose } = setup();
+    const moved = apply(state, {
+      type: "board.geometry",
+      items: [{ id: loose, x: 120, y: 340 }],
+    });
+    expect(moved.summary.label).toBe("Disposizione di 1 elementi");
+    expect(moved.summary.targetId).toBe(loose);
+    const c = cardOf(moved.state, loose);
+    expect(c.x).toBe(120);
+    expect(c.y).toBe(340);
+  });
+
+  test("a frame moved by x and y moves its cards by the same delta", () => {
+    const { state, frame, card } = setup();
+    const before = frameOf(state, frame);
+    const cardBefore = cardOf(state, card);
+    const moved = apply(state, {
+      type: "board.geometry",
+      items: [{ id: frame, x: 1000, y: 500 }],
+    }).state;
+    const f = frameOf(moved, frame);
+    expect(f.x).toBe(1000);
+    expect(f.y).toBe(500);
+    const c = cardOf(moved, card);
+    expect(c.x - cardBefore.x).toBe(1000 - before.x);
+    expect(c.y - cardBefore.y).toBe(500 - before.y);
+  });
+
+  test("a card moved beyond its frame's right edge keeps its frame and the frame grows to contain it", () => {
+    const { state, frame, card } = setup();
+    const moved = apply(state, {
+      type: "board.geometry",
+      items: [{ id: card, x: 1200 }],
+    }).state;
+    const c = cardOf(moved, card);
+    expect(c.frameId).toBe(frame);
+    const f = frameOf(moved, frame);
+    expect(f.x + f.w).toBeGreaterThanOrEqual(c.x + c.w);
+    expect(f.x + f.w).toBeGreaterThanOrEqual(c.x + c.w + FRAME_PAD);
+  });
+
+  test("a card resized to width 5000 is refused", () => {
+    const { state, loose } = setup();
+    expect(() =>
+      apply(state, { type: "board.geometry", items: [{ id: loose, w: 5000 }] }),
+    ).toThrow(ActionError);
+    expect(() =>
+      apply(state, { type: "board.geometry", items: [{ id: loose, w: 5000 }] }),
+    ).toThrow("Una carta non può superare 4000 di lato");
+  });
+
+  test("a card resized beyond 4000 through board.position is refused", () => {
+    const { state, loose } = setup();
+    expect(() =>
+      apply(state, { type: "board.position", id: loose, h: 4500 }),
+    ).toThrow("Una carta non può superare 4000 di lato");
+  });
+
+  test("an unknown id is refused with the id in the message", () => {
+    const { state } = setup();
+    expect(() =>
+      apply(state, { type: "board.geometry", items: [{ id: "nope", x: 1 }] }),
+    ).toThrow(ActionError);
+    expect(() =>
+      apply(state, { type: "board.geometry", items: [{ id: "nope", x: 1 }] }),
+    ).toThrow("Carta o riquadro non trovato: nope");
+  });
+
+  test("several items apply in order in one action with one summary", () => {
+    const { state, frame, loose } = setup();
+    const result = apply(state, {
+      type: "board.geometry",
+      items: [
+        { id: loose, x: 10, y: 20 },
+        { id: frame, x: 300, y: 300 },
+      ],
+    });
+    expect(result.summary.label).toBe("Disposizione di 2 elementi");
+    expect(cardOf(result.state, loose)).toMatchObject({ x: 10, y: 20 });
+    expect(frameOf(result.state, frame)).toMatchObject({ x: 300, y: 300 });
+  });
+
+  test("geometry items parse, and an item with no coordinate or size is refused", () => {
+    expect(
+      parseAction({ type: "board.geometry", items: [{ id: "m1", x: 1, w: 200 }] }),
+    ).toEqual({ type: "board.geometry", items: [{ id: "m1", x: 1, w: 200 }] });
+    expect(() =>
+      parseAction({ type: "board.geometry", items: [{ id: "m1" }] }),
+    ).toThrow(ActionError);
+    expect(() => parseAction({ type: "board.geometry", items: [] })).toThrow(
+      ActionError,
+    );
+  });
+});
+
+describe("frame sizes above a card's limit", () => {
+  test("board.position resizes a frame to height 4500 and refuses 25000", () => {
+    let state = apply(emptyState(), {
+      type: "frame.add",
+      frame: { title: "Mappa", x: 0, y: 0, w: 400, h: 300 },
+    }).state;
+    const frame = state.board.frames[0]!.id;
+    const tall = apply(state, { type: "board.position", id: frame, h: 4500 }).state;
+    expect(frameOf(tall, frame).h).toBe(4500);
+    expect(
+      parseAction({ type: "board.position", id: frame, h: 4500 }),
+    ).toEqual({ type: "board.position", id: frame, h: 4500 });
+    expect(() =>
+      parseAction({ type: "board.position", id: frame, h: 25000 }),
+    ).toThrow(ActionError);
+  });
+
+  test("frame.add accepts a frame 6000 wide", () => {
+    const state = apply(emptyState(), {
+      type: "frame.add",
+      frame: { title: "Largo", x: 0, y: 0, w: 6000, h: 300 },
+    }).state;
+    expect(state.board.frames[0]!.w).toBe(6000);
+    expect(() =>
+      parseAction({ type: "frame.add", frame: { title: "Largo", w: 6000 } }),
+    ).not.toThrow();
+  });
+
+  test("module.show still refuses a card wider than 4000", () => {
+    expect(() =>
+      apply(emptyState(), moduleAction("note", "Enorme", { w: 5000 })),
+    ).toThrow(ActionError);
+  });
+});
+
+describe("exact placement", () => {
+  const run = (state: CockpitState, action: CockpitAction) =>
+    apply(state, action).state;
+  /** The error thrown by `fn`, or undefined when it does not throw. */
+  function errorOf(fn: () => unknown): ActionError | undefined {
+    try {
+      fn();
+    } catch (error) {
+      return error as ActionError;
+    }
+    return undefined;
+  }
+  /** Board with one note card "A" at a known spot. */
+  function withTarget(): { state: CockpitState; targetId: string } {
+    const built = run(
+      emptyState(),
+      moduleAction("note", "A", { x: 100, y: 100, w: 240, h: 150 }),
+    );
+    return { state: built, targetId: built.board.modules[0].id };
+  }
+  const rectOfCard = (card: { x: number; y: number; w: number; h: number }) => ({
+    x: card.x,
+    y: card.y,
+    w: card.w,
+    h: card.h,
+  });
+  const noteOf = (state: CockpitState, text: string) =>
+    state.board.modules.find(
+      (m) => m.ref.type === "note" && m.ref.text === text,
+    )!;
+
+  test("exact right, align center: vertical centre of the target, x at its right edge plus GAP", () => {
+    const { state, targetId } = withTarget();
+    const next = run(
+      state,
+      moduleAction("note", "B", {
+        near: targetId,
+        side: "right",
+        exact: true,
+        align: "center",
+        w: 200,
+        h: 100,
+      }),
+    );
+    const card = noteOf(next, "B");
+    expect(card.x).toBe(100 + 240 + GAP);
+    expect(card.y + card.h / 2).toBe(100 + 150 / 2);
+  });
+
+  test("exact places the card on top of an obstacle (overlap is reported, not avoided)", () => {
+    const { state, targetId } = withTarget();
+    const withObstacle = run(
+      state,
+      moduleAction("note", "Obstacle", { x: 364, y: 125, w: 200, h: 100 }),
+    );
+    const next = run(
+      withObstacle,
+      moduleAction("note", "B", {
+        near: targetId,
+        side: "right",
+        exact: true,
+        align: "center",
+        w: 200,
+        h: 100,
+      }),
+    );
+    const card = noteOf(next, "B");
+    expect(card.x).toBe(364);
+    expect(card.y).toBe(125);
+    expect(overlaps(rectOfCard(card), rectOfCard(noteOf(next, "Obstacle")))).toBe(true);
+  });
+
+  test("exact with push moves the obstacle right, clear of the new card", () => {
+    const { state, targetId } = withTarget();
+    const withObstacle = run(
+      state,
+      moduleAction("note", "Obstacle", { x: 364, y: 125, w: 200, h: 100 }),
+    );
+    const next = run(
+      withObstacle,
+      moduleAction("note", "B", {
+        near: targetId,
+        side: "right",
+        exact: true,
+        align: "center",
+        push: true,
+        w: 200,
+        h: 100,
+      }),
+    );
+    const card = noteOf(next, "B");
+    const obstacle = noteOf(next, "Obstacle");
+    expect(card.x).toBe(364);
+    expect(card.y).toBe(125);
+    expect(overlaps(rectOfCard(card), rectOfCard(obstacle), GAP)).toBe(false);
+    expect(obstacle.x).toBeGreaterThanOrEqual(364 + 200 + GAP);
+    expect(obstacle.y).toBe(125);
+  });
+
+  test("align without exact is refused", () => {
+    const { state, targetId } = withTarget();
+    const error = errorOf(() =>
+      run(
+        state,
+        moduleAction("note", "B", { near: targetId, side: "right", align: "center" }),
+      ),
+    );
+    expect(error).toBeInstanceOf(ActionError);
+    expect(error!.message).toContain("align e push richiedono exact");
+    expect(error!.status).toBe(400);
+  });
+
+  test("push without exact is refused", () => {
+    const { state, targetId } = withTarget();
+    const error = errorOf(() =>
+      run(
+        state,
+        moduleAction("note", "B", { near: targetId, side: "right", push: true }),
+      ),
+    );
+    expect(error!.message).toContain("align e push richiedono exact");
+  });
+
+  test("exact without near is refused", () => {
+    const error = errorOf(() =>
+      run(emptyState(), moduleAction("note", "B", { side: "right", exact: true })),
+    );
+    expect(error).toBeInstanceOf(ActionError);
+    expect(error!.message).toContain("exact richiede near e side");
+    expect(error!.status).toBe(400);
+  });
+
+  test("exact without side is refused", () => {
+    const { state, targetId } = withTarget();
+    const error = errorOf(() =>
+      run(state, moduleAction("note", "B", { near: targetId, exact: true })),
+    );
+    expect(error!.message).toContain("exact richiede near e side");
+  });
+
+  test("a card cannot be placed exactly next to itself", () => {
+    const { state, targetId } = withTarget();
+    const error = errorOf(() =>
+      run(
+        state,
+        moduleAction("note", "A", { id: targetId, near: targetId, side: "right", exact: true }),
+      ),
+    );
+    expect(error!.message).toContain("near non può indicare l'elemento stesso");
+  });
+
+  test("frame.add exact below: top at the target's bottom plus GAP, left edges equal", () => {
+    const { state, targetId } = withTarget();
+    const withObstacle = run(
+      state,
+      moduleAction("note", "Obstacle", { x: 100, y: 274, w: 240, h: 150 }),
+    );
+    const next = run(withObstacle, {
+      type: "frame.add",
+      frame: { title: "Frame", near: targetId, side: "below", exact: true },
+    });
+    const frame = next.board.frames[0];
+    expect(frame.y).toBe(100 + 150 + GAP);
+    expect(frame.x).toBe(100);
+    expect(overlaps(rectOfCard(frame), rectOfCard(noteOf(next, "Obstacle")))).toBe(true);
+  });
+
+  test("without exact, the card and the frame avoid an obstacle at the spot (today's behaviour)", () => {
+    const { state, targetId } = withTarget();
+    const withObstacle = run(
+      state,
+      moduleAction("note", "Obstacle", { x: 364, y: 125, w: 200, h: 100 }),
+    );
+    const next = run(
+      withObstacle,
+      moduleAction("note", "B", { near: targetId, side: "right", w: 200, h: 100 }),
+    );
+    const card = noteOf(next, "B");
+    expect(overlaps(rectOfCard(card), rectOfCard(noteOf(next, "Obstacle")))).toBe(false);
+    const framed = run(withObstacle, {
+      type: "frame.add",
+      frame: { title: "Frame", near: targetId, side: "below" },
+    });
+    expect(overlaps(rectOfCard(framed.board.frames[0]), rectOfCard(noteOf(framed, "Obstacle")))).toBe(false);
+  });
+});

@@ -179,6 +179,18 @@ export class Board {
     return !this.addLoading() && !this.addQuery() && !this.fetched().length;
   });
 
+  /** Labels of the last undo group, joined for the undo tooltip; the server's Italian hand-move label is translated. */
+  undoLabel(): string {
+    const group = this.api.lastGroup();
+    const labels =
+      group?.actions?.map((a) =>
+        a.label === "Spostamento a mano"
+          ? this.i18n.t("liveAgent.movedByHand")
+          : a.label,
+      ) ?? [];
+    return labels.join(", ") || this.i18n.t("liveAgent.noAction");
+  }
+
   /** The icon of a sheet in the add list: its card kind's icon, as on the canvas; the file icon when the kind is unknown. */
   docIcon(doc: DocSummary): string {
     return MODULE_KINDS[doc.kind as keyof typeof MODULE_KINDS]?.icon ?? "file";

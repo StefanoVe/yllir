@@ -30,6 +30,7 @@ export const liveAgentEn = {
   'liveAgent.sessionsTitle': 'Sessions: open, create, delete',
   'liveAgent.undoTitle': 'Undo last group: {label}',
   'liveAgent.noAction': 'no action',
+  'liveAgent.movedByHand': 'Moved by hand',
   'liveAgent.undoLast': 'Undo last group',
   'liveAgent.party': 'Party',
   'liveAgent.openPlot': 'Open the plot section',

@@ -385,6 +385,8 @@ export class CockpitCanvas {
       this.panX.set(x);
       this.panY.set(y);
     },
+    focusSurface: () =>
+      this.host.querySelector<HTMLElement>(".surface")?.focus({ preventScroll: true }),
     toCanvas: (clientX, clientY) => this.screenToCanvas(clientX, clientY),
     scene: () => this.buildScene(),
     selection: () => this.selection(),

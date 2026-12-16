@@ -11,6 +11,8 @@ import type {
   Link,
   ModuleInput,
   ModuleKind,
+  NearSide,
+  PlacementAlign,
   SourceRef,
 } from "../../../shared/src/cockpit-types.js";
 import {
@@ -21,9 +23,12 @@ import {
   insertInFrame,
   MIN_FRAME,
   minFrameWidth,
+  MAX_FRAME_SIZE,
   moveFrame,
   placeCard,
   placeFrame,
+  placeNearExact,
+  pushAway,
   reorderFrame,
 } from "./layout.js";
 
@@ -60,9 +65,29 @@ const BOARD_ACTION = /^(module|frame|link|board)\./;
 
 const id = z.string().min(1).max(200);
 export const coordinateSchema = z.number().finite().min(-1e6).max(1e6);
-export const dimensionSchema = z.number().finite().min(40).max(4000);
+/** Card sides: a card never exceeds this, whatever the action. */
+const MAX_CARD_SIZE = 4000;
+const CARD_TOO_LARGE = "Una carta non può superare 4000 di lato";
+export const dimensionSchema = z.number().finite().min(40).max(MAX_CARD_SIZE);
+/** Frame sides and the frame part of board.position: up to the board's own limit. */
+const frameDimensionSchema = z.number().finite().min(40).max(MAX_FRAME_SIZE);
+const geometryItemSchema = z
+  .object({
+    id,
+    x: coordinateSchema.optional(),
+    y: coordinateSchema.optional(),
+    w: frameDimensionSchema.optional(),
+    h: frameDimensionSchema.optional(),
+  })
+  .strict()
+  .refine(
+    (item) =>
+      [item.x, item.y, item.w, item.h].some((value) => value !== undefined),
+    { message: "Indica almeno una tra x, y, w e h" },
+  );
 const colorSchema = z.enum(CARD_COLORS);
 const sideSchema = z.enum(["left", "right", "above", "below"]);
+const alignSchema = z.enum(["start", "center", "end"]);
 const indexSchema = z.number().int().min(0).max(MAX_CARDS);
 
 const blockAddressSchema = z.object({ n: z.number().int().min(0).max(499), text: z.string().max(120) }).strict();
@@ -107,6 +132,9 @@ export const moduleInputSchema = z
     frameId: id.optional(),
     near: id.optional(),
     side: sideSchema.optional(),
+    exact: z.boolean().optional(),
+    align: alignSchema.optional(),
+    push: z.boolean().optional(),
     index: indexSchema.optional(),
     x: coordinateSchema.optional(),
     y: coordinateSchema.optional(),
@@ -130,10 +158,13 @@ const frameInputSchema = z
     color: colorSchema.optional(),
     near: id.optional(),
     side: sideSchema.optional(),
+    exact: z.boolean().optional(),
+    align: alignSchema.optional(),
+    push: z.boolean().optional(),
     x: coordinateSchema.optional(),
     y: coordinateSchema.optional(),
-    w: dimensionSchema.optional(),
-    h: dimensionSchema.optional(),
+    w: frameDimensionSchema.optional(),
+    h: frameDimensionSchema.optional(),
   })
   .strict();
 const frameUpdateSchema = z
@@ -230,8 +261,14 @@ export const actionSchema = z.discriminatedUnion("type", [
       id,
       x: coordinateSchema.optional(),
       y: coordinateSchema.optional(),
-      w: dimensionSchema.optional(),
-      h: dimensionSchema.optional(),
+      w: frameDimensionSchema.optional(),
+      h: frameDimensionSchema.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("board.geometry"),
+      items: z.array(geometryItemSchema).min(1).max(300),
     })
     .strict(),
   z.object({ type: z.literal("board.clear") }).strict(),
@@ -454,6 +491,42 @@ function assertKindMatchesRef(kind: ModuleKind, ref: BoardModule["ref"]) {
     throw new ActionError("Tipo di riferimento incoerente con il modulo");
 }
 
+/** Validates the exact-placement options: align and push need exact, exact needs near and side. */
+function checkPlacement(input: {
+  exact?: boolean;
+  near?: string;
+  side?: NearSide;
+  align?: PlacementAlign;
+  push?: boolean;
+}): void {
+  if (!input.exact && (input.align !== undefined || input.push !== undefined))
+    throw new ActionError("align e push richiedono exact");
+  if (input.exact && (input.near === undefined || input.side === undefined))
+    throw new ActionError("exact richiede near e side");
+}
+
+/**
+ * Exact placement against `near` on `side`: the element touches the target at GAP and overlaps
+ * are not avoided. Undefined when exact does not apply (no exact, or the target is gone); the
+ * usual placement then runs.
+ */
+function exactSpot(
+  board: Board,
+  input: { exact?: boolean; near?: string; side?: NearSide; align?: PlacementAlign },
+  size: { w: number; h: number },
+): { x: number; y: number; side: NearSide } | undefined {
+  if (!input.exact || input.near === undefined || input.side === undefined)
+    return undefined;
+  const target =
+    board.modules.find((m) => m.id === input.near) ??
+    board.frames.find((f) => f.id === input.near);
+  if (!target) return undefined;
+  return {
+    ...placeNearExact(target, size, input.side, input.align ?? "start"),
+    side: input.side,
+  };
+}
+
 // ───────────────────────────── cards ─────────────────────────────
 
 function showModule(
@@ -462,8 +535,13 @@ function showModule(
   ctx: ActionContext,
 ): Outcome {
   assertKindMatchesRef(input.kind, input.ref);
+  checkPlacement(input);
+  if ((input.w ?? 0) > MAX_CARD_SIZE || (input.h ?? 0) > MAX_CARD_SIZE)
+    throw new ActionError(CARD_TOO_LARGE);
   const board = state.board;
   const old = findExistingCard(board, input);
+  if (input.exact && old !== undefined && input.near === old.id)
+    throw new ActionError("near non può indicare l'elemento stesso");
   if (!old && board.modules.length >= MAX_CARDS)
     throw capError("Troppe carte sulla scrivania");
   if (input.frameId !== undefined) frameOrThrow(board, input.frameId);
@@ -477,22 +555,36 @@ function showModule(
   };
   const relocated =
     !old || (input.frameId !== undefined && input.frameId !== old.frameId);
+  // Exact placement is not used inside a frame: the frame's grid decides there, so exact is ignored.
+  const exact = frameId === undefined ? exactSpot(board, input, size) : undefined;
   const spot =
-    old && !relocated && slot === undefined
+    exact ??
+    (old && !relocated && slot === undefined
       ? { x: old.x, y: old.y }
       : placeCard(withoutCard(board, old?.id), size, {
           frameId,
           near: input.near,
           side: input.side,
           index: slot,
-        });
+        }));
+  const x = Math.round(input.x ?? spot.x);
+  const y = Math.round(input.y ?? spot.y);
+  const cardId = old?.id ?? ctx.newId("m");
+  // Push moves the overlapping elements away from the exact spot; the card itself stays put.
+  if (exact && input.push)
+    state.board = pushAway(
+      state.board,
+      { x, y, ...size },
+      exact.side,
+      [cardId],
+    ).board;
   const color = input.color ?? old?.color;
   const card: BoardModule = {
-    id: old?.id ?? ctx.newId("m"),
+    id: cardId,
     kind: input.kind,
     ref: structuredClone(input.ref),
-    x: Math.round(input.x ?? spot.x),
-    y: Math.round(input.y ?? spot.y),
+    x,
+    y,
     ...size,
     ...(frameId ? { frameId } : {}),
     ...(color ? { color } : {}),
@@ -598,23 +690,31 @@ function addFrame(
   const board = state.board;
   if (board.frames.length >= MAX_FRAMES)
     throw capError("Troppi riquadri sulla scrivania");
+  checkPlacement(input);
   const size = {
     w: Math.round(input.w ?? minFrameWidth(input.title)),
     h: Math.round(input.h ?? MIN_FRAME.h),
   };
-  const spot = placeFrame(board, size, { near: input.near, side: input.side });
+  const exact = exactSpot(board, input, size);
+  const spot =
+    exact ?? placeFrame(board, size, { near: input.near, side: input.side });
+  const x = Math.round(input.x ?? spot.x);
+  const y = Math.round(input.y ?? spot.y);
+  const frameId = ctx.newId("f");
+  if (exact && input.push)
+    state.board = pushAway(board, { x, y, ...size }, exact.side, [frameId]).board;
   const frame: Frame = {
-    id: ctx.newId("f"),
+    id: frameId,
     title: input.title,
-    x: Math.round(input.x ?? spot.x),
-    y: Math.round(input.y ?? spot.y),
+    x,
+    y,
     ...size,
     ...(input.color ? { color: input.color } : {}),
     addedBy: ctx.origin ?? "agent",
     addedAt: ctx.now,
     updatedAt: ctx.now,
   };
-  board.frames = [...board.frames, frame];
+  state.board.frames = [...state.board.frames, frame];
   return { label: `Riquadro · ${input.title}`, targetId: frame.id };
 }
 
@@ -755,13 +855,23 @@ function positionItem(
   action: Extract<CockpitAction, { type: "board.position" }>,
   ctx: ActionContext,
 ): Outcome {
-  const { id: itemId, x, y, w, h } = action;
-  if ([x, y, w, h].every((value) => value === undefined))
+  if ([action.x, action.y, action.w, action.h].every((value) => value === undefined))
     throw new ActionError("Indica almeno una tra x, y, w e h");
+  placeOne(state, action, ctx);
+  return { label: "Posiziona", targetId: action.id };
+}
+
+/** Moves or resizes one card or frame (shared by board.position and board.geometry). */
+function placeOne(
+  state: CockpitState,
+  item: { id: string; x?: number; y?: number; w?: number; h?: number },
+  ctx: ActionContext,
+): void {
+  const { id: itemId, x, y, w, h } = item;
   const board = state.board;
   const card = findCard(board, itemId);
   const frame = card ? undefined : findFrame(board, itemId);
-  if (!card && !frame) throw new ActionError("Carta o riquadro non trovato", 404);
+  if (!card && !frame) throw new ActionError(`Carta o riquadro non trovato: ${itemId}`, 404);
   if (frame) {
     let next = board;
     if (x !== undefined || y !== undefined)
@@ -783,8 +893,10 @@ function positionItem(
     }
     state.board = next;
     findFrame(state.board, itemId)!.updatedAt = ctx.now;
-    return { label: "Posiziona", targetId: itemId };
+    return;
   }
+  if ((w ?? 0) > MAX_CARD_SIZE || (h ?? 0) > MAX_CARD_SIZE)
+    throw new ActionError(CARD_TOO_LARGE);
   const moved: BoardModule = {
     ...card!,
     x: x === undefined ? card!.x : Math.round(x),
@@ -794,7 +906,23 @@ function positionItem(
     updatedAt: ctx.now,
   };
   storeCard(state, moved);
-  return { label: "Posiziona", targetId: itemId };
+}
+
+/**
+ * Applies several moves or resizes in order, in one action. Each item is handled as
+ * board.position would handle it; a card that ends up outside its frame is not refused,
+ * its frame grows (see storeCard).
+ */
+function geometryItems(
+  state: CockpitState,
+  action: Extract<CockpitAction, { type: "board.geometry" }>,
+  ctx: ActionContext,
+): Outcome {
+  for (const item of action.items) placeOne(state, item, ctx);
+  return {
+    label: `Disposizione di ${action.items.length} elementi`,
+    targetId: action.items[0]!.id,
+  };
 }
 
 /** Keeps pinned cards, the frames still holding one, and the links between survivors. */
@@ -849,6 +977,8 @@ function applyBoardAction(
       return arrangeBoard(state, action.frameId);
     case "board.position":
       return positionItem(state, action, ctx);
+    case "board.geometry":
+      return geometryItems(state, action, ctx);
     case "board.clear":
       return clearBoard(state);
   }

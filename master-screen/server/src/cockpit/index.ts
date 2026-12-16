@@ -6,6 +6,7 @@ import { CockpitStore } from "./store.js";
 import { createResolver, type TrackCache } from "./resolvers.js";
 import { createAssetIndex } from "./asset-index.js";
 import { createCockpitTools } from "./tools.js";
+import { LayoutsStore } from "./layouts-store.js";
 import { TurnTokens, mcpHandler } from "./mcp.js";
 import { TurnManager } from "./turns.js";
 import { cockpitApi } from "./api.js";
@@ -63,6 +64,7 @@ export function createCockpit(options: CreateCockpitOptions) {
       })
       .catch((error: unknown) => console.error("[cockpit] stato:", error));
   };
+  const layouts = new LayoutsStore(options.root, { sessionsRoot: options.sessionsRoot });
   const store = new CockpitStore(options.root, {
     sessionsRoot: options.sessionsRoot,
     onChange(session, change) {
@@ -144,6 +146,7 @@ export function createCockpit(options: CreateCockpitOptions) {
     live,
     sheets: sheetsFor,
     battle: ports.battle,
+    layouts,
   });
   const tokens = new TurnTokens();
   const mcp = mcpHandler({ tokens, tools });

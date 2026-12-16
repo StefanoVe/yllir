@@ -18,8 +18,10 @@ import type {
   CombatNotice,
   ModuleInput,
   ModuleKind,
+  ElementState,
   ModuleRef,
   NearSide,
+  PlacementAlign,
   SourceRef,
 } from "../../../shared/src/cockpit-types.js";
 import type { CockpitStore } from "./store.js";
@@ -30,9 +32,20 @@ import type { TrackCache } from "./resolvers.js";
 import { combatantInputSchema } from "./actions.js";
 import { cardKindFor } from "./doc-kind.js";
 import { blockFingerprint } from "../docs/markdown.js";
-import { freeSlot, overlaps, placeCard } from "./layout.js";
+import {
+  MAX_FRAME_SIZE,
+  freeSlot,
+  overlaps,
+  placeCard,
+  placeNearExact,
+  pushAway,
+  slotOrder,
+} from "./layout.js";
+import { diffChanged, elementStates, filterBoard } from "./board-state.js";
 import { cardInputSchema, type CardInput } from "./card-schema.js";
 import { sessionOutline, type OutlineRef } from "./outline.js";
+import { boardTools } from "./board-tools.js";
+import type { LayoutsStore } from "./layouts-store.js";
 import {
   SHEET_KINDS,
   createSheet,
@@ -80,6 +93,8 @@ export interface CockpitToolsDeps {
   sheets?: (sessionId: string) => SheetDeps;
   /** Battle screen of the live session. Without it the battle tools answer "not supported". */
   battle?: CockpitBattle;
+  /** Named board layouts of the campaign; without it the layout save/list/restore tools fail. */
+  layouts?: LayoutsStore;
 }
 
 const fieldDescriptions: Record<string, string> = {
@@ -207,6 +222,14 @@ export const COCKPIT_TOOL_NAMES = [
   "board_frame",
   "board_link",
   "board_arrange",
+  "board_layout",
+  "board_offset",
+  "board_align",
+  "board_distribute",
+  "board_undo",
+  "board_layout_save",
+  "board_layout_list",
+  "board_layout_restore",
   "board_move",
   "board_reorder",
   "board_position",
@@ -247,7 +270,7 @@ const COMBAT_ONLY = new Set<string>([
 export const CARD_TOOL_NAMES = ["combat_card_set"] as const satisfies readonly (typeof COCKPIT_TOOL_NAMES)[number][];
 /** Tools of the table agent: everything except the combat and the battle screen. */
 export const TABLE_TOOL_NAMES = COCKPIT_TOOL_NAMES.filter((name) => !COMBAT_ONLY.has(name));
-const tool = (
+export const tool = (
   name: string,
   description: string,
   inputSchema: z.ZodType,
@@ -381,7 +404,7 @@ function verifyCombatSources(
     };
   return action;
 }
-function apply(
+export function apply(
   deps: CockpitToolsDeps,
   action: CockpitAction,
   context: ToolContext,
@@ -400,6 +423,70 @@ function apply(
         title: summary?.label || "Azione applicata",
       };
     });
+}
+
+/** The answer of a board write: the final state of what the call touched, and what failed. */
+export interface WriteResult {
+  changed: (ElementState & { source?: string })[];
+  failed: { id: string; error: string }[];
+  skipped?: { id: string; reason: string }[];
+  note?: string;
+}
+
+/** What a board write reports: the ids it named, its per-item answers, and what failed or was skipped. */
+interface WriteRun {
+  named: string[];
+  items?: unknown[];
+  failed?: { id: string; error: string }[];
+  skipped?: { id: string; reason: string }[];
+  note?: string;
+}
+
+/**
+ * Runs a board write and answers with the final state of every card and frame it
+ * touched: the ids it named, plus any element whose geometry, frame or slot changed.
+ * Errors thrown by `run` propagate unchanged.
+ */
+export async function withResult(
+  deps: CockpitToolsDeps,
+  context: ToolContext,
+  run: () => Promise<WriteRun>,
+): Promise<WriteResult & { items?: unknown[] }> {
+  const before = (await deps.store.get(context.sessionId)).state.board;
+  const { named, items, failed, skipped, note } = await run();
+  const after = (await deps.store.get(context.sessionId)).state.board;
+  const ids = diffChanged(before, after, named);
+  const cardsById = new Map(after.modules.map((m) => [m.id, m]));
+  const changed = elementStates(after, ids, (m) => deps.resolve(m).title).map((state) => {
+    if (state.type !== "card") return state;
+    return { ...state, source: sourceOf(cardsById.get(state.id)!.ref) };
+  });
+  return {
+    changed,
+    failed: failed ?? [],
+    ...(skipped?.length ? { skipped } : {}),
+    ...(note ? { note } : {}),
+    ...(items ? { items } : {}),
+  };
+}
+
+/** Per-item answers that carry an error, as failed entries; the id is the item's id, or else the requested one. */
+function failuresIn(
+  answers: unknown[],
+  requested: (index: number) => string,
+): { id: string; error: string }[] {
+  return answers.flatMap((answer, index) => {
+    const item = answer as { id?: string; error?: string };
+    return item.error !== undefined ? [{ id: item.id ?? requested(index), error: item.error }] : [];
+  });
+}
+
+/** Ids of the per-item answers that succeeded. */
+function okIdsIn(answers: unknown[]): string[] {
+  return answers.flatMap((answer) => {
+    const item = answer as { id?: string; error?: string };
+    return item.error === undefined && item.id !== undefined ? [item.id] : [];
+  });
 }
 
 /** Finds a combatant of the fight by id, or else by name (case and spaces ignored). */
@@ -461,6 +548,12 @@ const kindSchema = z.enum([
   "plot",
   "note",
 ]);
+/** Exact placement options, shared by board_place items, board_frame and board_move. */
+const placementOptions = {
+  exact: z.boolean().optional(),
+  align: z.enum(["start", "center", "end"]).optional(),
+  push: z.boolean().optional(),
+};
 const placeItemSchema = z
   .object({
     kind: kindSchema,
@@ -479,6 +572,7 @@ const placeItemSchema = z
       .optional(),
     near: z.string().min(1).max(200).optional(),
     side: z.enum(["left", "right", "above", "below"]).optional(),
+    ...placementOptions,
     index: z.number().int().min(0).max(300).optional(),
     x: z.number().finite().min(-1e6).max(1e6).optional(),
     y: z.number().finite().min(-1e6).max(1e6).optional(),
@@ -732,6 +826,9 @@ function moduleInputOf(deps: CockpitToolsDeps, item: PlaceItem): ModuleInput {
     ...(item.frame ? { frameId: item.frame } : {}),
     ...(item.near ? { near: item.near } : {}),
     ...(item.side ? { side: item.side } : {}),
+    ...(item.exact !== undefined ? { exact: item.exact } : {}),
+    ...(item.align !== undefined ? { align: item.align } : {}),
+    ...(item.push !== undefined ? { push: item.push } : {}),
     ...(item.index !== undefined ? { index: item.index } : {}),
     ...(item.x !== undefined ? { x: item.x } : {}),
     ...(item.y !== undefined ? { y: item.y } : {}),
@@ -1026,6 +1123,7 @@ async function stageSession(
 
 export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
   const tools: CockpitTool[] = [];
+  tools.push(...boardTools(deps, { tool, apply, withResult, layouts: deps.layouts }));
   tools.push(
     tool(
       "search_docs",
@@ -1225,7 +1323,7 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
   tools.push(
     tool(
       "board_stage",
-      "Prepara la scrivania con l'intera sessione: un riquadro per scena con la scena, le sue sezioni, le schede e le mappe collegate, frecce per i rami, un riquadro Contesto. replace=true svuota prima la scrivania (le carte fissate restano). Usalo quando il master chiede di inizializzare/preparare/aprire una sessione. Restituisce riquadri, numero di carte e collegamenti, con le voci saltate e il motivo.",
+      "Prepara la scrivania con l'intera sessione: un riquadro per scena con la scena, le sue sezioni, le schede e le mappe collegate, frecce per i rami, un riquadro Contesto. replace=true svuota prima la scrivania (le carte fissate restano). Usalo quando il master chiede di inizializzare/preparare/aprire una sessione. Restituisce changed (stato finale di ogni carta e riquadro toccato: x, y, w, h, riquadro, posto, sovrapposizioni), failed con il motivo, e items (il riepilogo per voce).",
       z
         .object({
           path: z.string().min(1).max(500),
@@ -1236,7 +1334,14 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
         const source = sourceExists(deps, {
           path: String(args.path),
         });
-        return stageSession(deps, context, source.path, Boolean(args.replace));
+        return withResult(deps, context, async () => {
+          const result = await stageSession(deps, context, source.path, Boolean(args.replace));
+          return {
+            named: result.frames.map((frame) => frame.id),
+            items: [result],
+            skipped: result.skipped.map((reason) => ({ id: "collegamento", reason })),
+          };
+        });
       },
       (args) => `Prepara scrivania · ${String(args.path).split("/").at(-1)}`,
     ),
@@ -1244,15 +1349,20 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
   tools.push(
     tool(
       "board_place",
-      "Usalo per mettere sulla scrivania ciò che entra in scena: NPC, nemici, mappe, oggetti, musica, sezioni di Plot e note. Per mappe, battlemap, ritratti, illustrazioni e carte dell'archivio usa kind map o battlemap (o image) con il path restituito da find_images. Una fonte già presente viene aggiornata, e spostata se cambia frame. Di norma le posizioni sono automatiche: frame sceglie il riquadro, index il posto in quel riquadro (0 = prima; le altre carte scalano), near la carta o il riquadro vicino, con side il lato. Con x e y (w e h facoltativi) la carta va esattamente lì. Con newFrame crea un riquadro nuovo e ci mette la carta: nella stessa chiamata il riquadro si indica come «@f1», «@f2»… in frame o near delle voci successive. Per il colore di un riquadro nuovo usa newFrame.color, e leggi il colore dei riquadri esistenti in get_board per restare coerente. Aggiungi con generosità: la scrivania è una vista d'insieme. Per carte già presenti da spostare usa board_move, per riordinare le carte di un riquadro board_reorder. In near puoi indicare «@1», «@2»… per una carta messa prima nella stessa chiamata (es. la versione per i giocatori accanto a quella del master). Restituisce per ogni voce id e titolo (con frameId se ha creato un riquadro), oppure l'errore.",
+      "Usalo per mettere sulla scrivania ciò che entra in scena: NPC, nemici, mappe, oggetti, musica, sezioni di Plot e note. Per mappe, battlemap, ritratti, illustrazioni e carte dell'archivio usa kind map o battlemap (o image) con il path restituito da find_images. Una fonte già presente viene aggiornata, e spostata se cambia frame. Di norma le posizioni sono automatiche: frame sceglie il riquadro, index il posto in quel riquadro (0 = prima; le altre carte scalano), near la carta o il riquadro vicino, con side il lato. Con x e y (w e h facoltativi) la carta va esattamente lì. Con newFrame crea un riquadro nuovo e ci mette la carta: nella stessa chiamata il riquadro si indica come «@f1», «@f2»… in frame o near delle voci successive. Per il colore di un riquadro nuovo usa newFrame.color, e leggi il colore dei riquadri esistenti in get_board per restare coerente. Aggiungi con generosità: la scrivania è una vista d'insieme. Per carte già presenti da spostare usa board_move, per riordinare le carte di un riquadro board_reorder. In near puoi indicare «@1», «@2»… per una carta messa prima nella stessa chiamata (es. la versione per i giocatori accanto a quella del master). Restituisce changed (stato finale di ogni carta e riquadro toccato: x, y, w, h, riquadro, posto, sovrapposizioni), failed con il motivo, e items (il riepilogo per voce). Con exact: true l'elemento va esattamente contro il lato di near, allineato con align (start, center, end): usalo solo quando il master chiede un lato preciso; le sovrapposizioni vengono segnalate in changed, oppure spostate con push: true.",
       z.object({ cards: z.array(placeItemSchema).min(1).max(40) }).strict(),
-      async (args, context) => {
+      async (args, context) => withResult(deps, context, async () => {
         const batch: PlaceBatch = { cards: [], frames: [] };
-        for (const item of args.cards as PlaceItem[]) {
+        const requested = args.cards as PlaceItem[];
+        for (const item of requested) {
           let created: string | undefined;
           try {
             if (item.newFrame && item.frame !== undefined)
               throw new Error("Usa frame oppure newFrame, non entrambi");
+            if (!item.exact && (item.align !== undefined || item.push !== undefined))
+              throw new PlaceFormatError("align e push richiedono exact");
+            if (item.exact && (item.near === undefined || item.side === undefined))
+              throw new PlaceFormatError("exact richiede near e side");
             const near = resolveBatchRef(item.near, batch);
             let frame = resolveFrameRef(item.frame, batch);
             if (item.newFrame) {
@@ -1300,8 +1410,15 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
             });
           }
         }
-        return batch.cards;
-      },
+        return {
+          named: [...okIdsIn(batch.cards), ...batch.frames],
+          items: batch.cards,
+          failed: failuresIn(batch.cards, (index) => {
+            const item = requested[index]!;
+            return String(item.path ?? item.trackId ?? item.kind);
+          }),
+        };
+      }),
       (args) => `Pone ${(args.cards as unknown[]).length} carte`,
     ),
   );
@@ -1475,7 +1592,7 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
   tools.push(
     tool(
       "board_frame",
-      "Usalo per creare un riquadro che raggruppa carte, per esempio una scena o un luogo, oppure, con id, per rinominare o ricolorare un riquadro esistente (title e/o color; il titolo è obbligatorio solo per creare). Con color: null, con id, il riquadro torna senza colore. Creando: con near e side lo mette su un lato di una carta o di un riquadro; con x, y, w e h lo posiziona esattamente; con cards ci mette subito le carte indicate, che devono essere ID di carte già sulla scrivania (non ID di tracce musicali: per quelle usa board_place); con after e before collega il riquadro in sequenza: after sono le carte o i riquadri che lo precedono, before quelli che lo seguono; «il gruppo X tra A e B» si fa in una sola chiamata. Con id cards, after e before funzionano allo stesso modo. Per spostare un riquadro esistente usa board_position. Nulla viene riordinato automaticamente: le carte restano accanto a ciò a cui si riferiscono o nel loro riquadro. Se un riquadro appare affollato usa board_reorder per l'ordine delle carte o board_arrange con frame. Restituisce id e titolo del riquadro.",
+      "Usalo per creare un riquadro che raggruppa carte, per esempio una scena o un luogo, oppure, con id, per rinominare o ricolorare un riquadro esistente (title e/o color; il titolo è obbligatorio solo per creare). Con color: null, con id, il riquadro torna senza colore. Creando: con near e side lo mette su un lato di una carta o di un riquadro; con x, y, w e h lo posiziona esattamente; con cards ci mette subito le carte indicate, che devono essere ID di carte già sulla scrivania (non ID di tracce musicali: per quelle usa board_place); con after e before collega il riquadro in sequenza: after sono le carte o i riquadri che lo precedono, before quelli che lo seguono; «il gruppo X tra A e B» si fa in una sola chiamata. Con id cards, after e before funzionano allo stesso modo. Per spostare un riquadro esistente usa board_position. Nulla viene riordinato automaticamente: le carte restano accanto a ciò a cui si riferiscono o nel loro riquadro. Se un riquadro appare affollato usa board_reorder per l'ordine delle carte o board_arrange con frame. Restituisce changed (stato finale di ogni carta e riquadro toccato: x, y, w, h, riquadro, posto, sovrapposizioni), failed con il motivo, e items (il riepilogo per voce). Con exact: true l'elemento va esattamente contro il lato di near, allineato con align (start, center, end): usalo solo quando il master chiede un lato preciso; le sovrapposizioni vengono segnalate in changed, oppure spostate con push: true.",
       z
         .object({
           id: z.string().min(1).max(200).optional(),
@@ -1483,19 +1600,20 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
           color: cardColorSchema.nullable().optional(),
           near: z.string().min(1).max(200).optional(),
           side: z.enum(["left", "right", "above", "below"]).optional(),
+          ...placementOptions,
           x: z.number().finite().min(-1e6).max(1e6).optional(),
           y: z.number().finite().min(-1e6).max(1e6).optional(),
-          w: z.number().finite().min(40).max(4000).optional(),
-          h: z.number().finite().min(40).max(4000).optional(),
+          w: z.number().finite().min(40).max(MAX_FRAME_SIZE).optional(),
+          h: z.number().finite().min(40).max(MAX_FRAME_SIZE).optional(),
           cards: z.array(z.string().min(1).max(200)).max(40).optional(),
           after: z.array(z.string().min(1).max(200)).max(40).optional(),
           before: z.array(z.string().min(1).max(200)).max(40).optional(),
         })
         .strict(),
-      async (args, context) => {
+      async (args, context) => withResult(deps, context, async () => {
         let frameId: string;
         if (args.id !== undefined) {
-          const creationOnly = ["near", "side", "x", "y", "w", "h"].filter(
+          const creationOnly = ["near", "side", "exact", "align", "push", "x", "y", "w", "h"].filter(
             (key) => args[key] !== undefined,
           );
           if (creationOnly.length)
@@ -1527,6 +1645,9 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
                 ...(args.color ? { color: args.color as CardColor } : {}),
                 ...(args.near ? { near: String(args.near) } : {}),
                 ...(args.side ? { side: args.side as NearSide } : {}),
+                ...(args.exact !== undefined ? { exact: args.exact as boolean } : {}),
+                ...(args.align !== undefined ? { align: args.align as PlacementAlign } : {}),
+                ...(args.push !== undefined ? { push: args.push as boolean } : {}),
                 ...(args.x !== undefined ? { x: Number(args.x) } : {}),
                 ...(args.y !== undefined ? { y: Number(args.y) } : {}),
                 ...(args.w !== undefined ? { w: Number(args.w) } : {}),
@@ -1539,6 +1660,7 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
         }
         const frame = { id: frameId };
         const errors: string[] = [];
+        const failed: { id: string; error: string }[] = [];
         const cardIds = (args.cards as string[] | undefined) ?? [];
         let cardsFailed = 0;
         for (const id of cardIds) {
@@ -1550,11 +1672,11 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
             );
           } catch (e) {
             cardsFailed += 1;
-            errors.push(
-              isNotFound(e)
-                ? `${id}: non è l'ID di una carta sulla scrivania. Per mettere una traccia o una nota sulla scrivania usa board_place con frame (kind music + trackId, kind note + text); gli ID delle carte sono quelli restituiti da board_place o da get_board.`
-                : `${id}: ${errorText(e)}`,
-            );
+            const reason = isNotFound(e)
+              ? "non è l'ID di una carta sulla scrivania. Per mettere una traccia o una nota sulla scrivania usa board_place con frame (kind music + trackId, kind note + text); gli ID delle carte sono quelli restituiti da board_place o da get_board."
+              : errorText(e);
+            errors.push(`${id}: ${reason}`);
+            failed.push({ id, error: reason });
           }
         }
         if (args.id === undefined && cardIds.length > 0 && cardsFailed === cardIds.length) {
@@ -1591,14 +1713,24 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
             const pair =
               action.type === "link.add" ? `${action.from} → ${action.to}` : "";
             errors.push(`collegamento ${pair}: ${errorText(e)}`);
+            failed.push({
+              id: action.type === "link.add" ? action.from : frame.id,
+              error: errorText(e),
+            });
           }
         }
         return {
-          id: frame.id,
-          ...(args.title !== undefined ? { title: String(args.title) } : {}),
-          ...(errors.length ? { errors } : {}),
+          named: [frame.id],
+          items: [
+            {
+              id: frame.id,
+              ...(args.title !== undefined ? { title: String(args.title) } : {}),
+              ...(errors.length ? { errors } : {}),
+            },
+          ],
+          failed,
         };
-      },
+      }),
       (args) =>
         args.title !== undefined
           ? `Riquadro · ${String(args.title)}`
@@ -1646,7 +1778,7 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
   tools.push(
     tool(
       "board_move",
-      "Sposta carte già presenti dentro un riquadro esistente (o fuori da ogni riquadro con null). Con index la carta prende quel posto nel riquadro (0 = prima) e le altre scalano: per riordinare una carta in un riquadro senza spostarla di gruppo. Con near (e side) la carta va accanto a una carta o a un riquadro; con x e y va in quelle coordinate esatte. Usa una sola tra index, near e x/y. Per spostare non serve conoscere la fonte della carta: bastano gli id dal digest o da get_board. Restituisce per ogni id il riepilogo o l'errore.",
+      "Sposta carte già presenti dentro un riquadro esistente (o fuori da ogni riquadro con null). Con index la carta prende quel posto nel riquadro (0 = prima) e le altre scalano: per riordinare una carta in un riquadro senza spostarla di gruppo. Con near (e side) la carta va accanto a una carta o a un riquadro; con x e y va in quelle coordinate esatte. Usa una sola tra index, near e x/y. Per spostare non serve conoscere la fonte della carta: bastano gli id dal digest o da get_board. Restituisce changed (stato finale di ogni carta e riquadro toccato: x, y, w, h, riquadro, posto, sovrapposizioni), failed con il motivo, e items (il riepilogo per voce). Con exact: true l'elemento va esattamente contro il lato di near, allineato con align (start, center, end): usalo solo quando il master chiede un lato preciso; le sovrapposizioni vengono segnalate in changed, oppure spostate con push: true.",
       z
         .object({
           ids: z.array(z.string().min(1).max(200)).min(1).max(40),
@@ -1654,17 +1786,21 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
           index: z.number().int().min(0).max(300).optional(),
           near: z.string().min(1).max(200).optional(),
           side: z.enum(["left", "right", "above", "below"]).optional(),
+          ...placementOptions,
           x: z.number().finite().min(-1e6).max(1e6).optional(),
           y: z.number().finite().min(-1e6).max(1e6).optional(),
         })
         .strict(),
-      async (args, context) => {
+      async (args, context) => withResult(deps, context, async () => {
         const target = args.frame as string | null | undefined;
         const index = args.index as number | undefined;
         const near = args.near as string | undefined;
         const side = args.side as NearSide | undefined;
         const x = args.x as number | undefined;
         const y = args.y as number | undefined;
+        const exact = args.exact as boolean | undefined;
+        const align = args.align as PlacementAlign | undefined;
+        const push = args.push as boolean | undefined;
         const boardNow = async () =>
           (await deps.live.hydrate(await deps.store.get(context.sessionId)))
             .state.board;
@@ -1683,6 +1819,12 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
           throw new Error("Usa una sola tra index, near e x/y");
         if (side !== undefined && near === undefined)
           throw new Error("side richiede near");
+        if ((align !== undefined || push !== undefined) && exact !== true)
+          throw new Error("align e push richiedono exact");
+        if (exact === true && (near === undefined || side === undefined))
+          throw new Error("exact richiede near e side");
+        if (near !== undefined && (args.ids as string[]).includes(near))
+          throw new Error("near non può indicare un elemento che stai spostando");
         if (index !== undefined && target === null)
           throw new Error("index richiede un riquadro: con frame null la carta ne esce");
         const board = await boardNow();
@@ -1725,14 +1867,31 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
               // Read the board again: the move above may have re-flowed the frame.
               const now = await boardNow();
               const card = now.modules.find((m) => m.id === id)!;
+              const size = { w: card.w, h: card.h };
+              const without = { ...now, modules: now.modules.filter((m) => m.id !== id) };
+              const anchor =
+                near === undefined
+                  ? undefined
+                  : (now.modules.find((m) => m.id === near) ??
+                    now.frames.find((f) => f.id === near));
               const spot =
-                near !== undefined
-                  ? placeCard(
-                      { ...now, modules: now.modules.filter((m) => m.id !== id) },
-                      { w: card.w, h: card.h },
-                      { near, side },
-                    )
-                  : { x: card.x, y: card.y };
+                exact === true && anchor !== undefined && side !== undefined
+                  ? placeNearExact(anchor, size, side, align ?? "start")
+                  : near !== undefined
+                    ? placeCard(without, size, { near, side })
+                    : { x: card.x, y: card.y };
+              if (exact === true && push === true && side !== undefined) {
+                // The moved card stays put; the elements it would hit go away, through board.geometry.
+                const pushed = pushAway(now, { x: spot.x, y: spot.y, ...size }, side, [id]);
+                const items = pushed.pushed.map((pid) => {
+                  const at =
+                    pushed.board.frames.find((f) => f.id === pid) ??
+                    pushed.board.modules.find((m) => m.id === pid)!;
+                  return { id: pid, x: Math.round(at.x), y: Math.round(at.y) };
+                });
+                if (items.length)
+                  await apply(deps, { type: "board.geometry", items }, context);
+              }
               last = await apply(
                 deps,
                 {
@@ -1749,15 +1908,22 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
             results.push({ id, error: errorText(e) });
           }
         }
-        return results;
-      },
+        return {
+          named: [
+            ...okIdsIn(results),
+            ...(typeof target === "string" ? [target] : []),
+          ],
+          items: results,
+          failed: failuresIn(results, (index) => (args.ids as string[])[index]!),
+        };
+      }),
       () => "Sposta carte",
     ),
   );
   tools.push(
     tool(
       "board_reorder",
-      "Usalo per mettere le carte di un riquadro nell'ordine che il master vuole (per esempio «prima il pg, poi il nemico»): passa frame e ids nell'ordine desiderato, con le carte del riquadro. Le carte elencate prendono i primi posti in quell'ordine; le altre seguono nel loro ordine attuale. Il riquadro si adatta alle carte. Usalo al posto di board_position quando cambia solo l'ordine. Restituisce il riepilogo dell'azione, oppure l'errore se un id non è una carta del riquadro.",
+      "Usalo per mettere le carte di un riquadro nell'ordine che il master vuole (per esempio «prima il pg, poi il nemico»): passa frame e ids nell'ordine desiderato, con le carte del riquadro. Le carte elencate prendono i primi posti in quell'ordine; le altre seguono nel loro ordine attuale. Il riquadro si adatta alle carte. Usalo al posto di board_position quando cambia solo l'ordine. Restituisce changed (stato finale di ogni carta e riquadro toccato: x, y, w, h, riquadro, posto, sovrapposizioni), failed con il motivo, e items (il riepilogo per voce).",
       z
         .object({
           frame: z.string().min(1).max(200),
@@ -1765,22 +1931,27 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
         })
         .strict(),
       (args, context) =>
-        apply(
-          deps,
-          {
-            type: "frame.reorder",
-            frameId: String(args.frame),
-            ids: args.ids as string[],
-          },
-          context,
-        ),
+        withResult(deps, context, async () => ({
+          named: [String(args.frame)],
+          items: [
+            await apply(
+              deps,
+              {
+                type: "frame.reorder",
+                frameId: String(args.frame),
+                ids: args.ids as string[],
+              },
+              context,
+            ),
+          ],
+        })),
       (args) => `Ordina ${(args.ids as unknown[]).length} carte`,
     ),
   );
   tools.push(
     tool(
       "board_arrange",
-      "Riordina la scrivania. Senza frame riordina l'intera scrivania: usalo SOLO quando il master chiede esplicitamente di riordinare tutto (per esempio «riordina»). Con frame riordina solo le carte di quel riquadro: il riquadro viene ridimensionato per contenerle, il resto non cambia e il riquadro si sposta solo se collide con altro. Usalo con frame dopo aver aggiunto più carte a un riquadro che appare affollato. Restituisce il riepilogo dell'azione.",
+      "Riordina la scrivania. Senza frame riordina l'intera scrivania: usalo SOLO quando il master chiede esplicitamente di riordinare tutto (per esempio «riordina»). Con frame riordina solo le carte di quel riquadro: il riquadro viene ridimensionato per contenerle, il resto non cambia e il riquadro si sposta solo se collide con altro. Usalo con frame dopo aver aggiunto più carte a un riquadro che appare affollato. Restituisce changed (stato finale di ogni carta e riquadro toccato: x, y, w, h, riquadro, posto, sovrapposizioni), failed con il motivo, e items (il riepilogo per voce).",
       z
         .object({
           frame: z.string().min(1).max(200).optional(),
@@ -1792,13 +1963,15 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
           const { state } = await deps.store.get(context.sessionId);
           if (!state.board.frames.some((frame) => frame.id === frameId))
             throw new Error(`Riquadro non trovato: ${frameId}`);
-          return apply(
-            deps,
-            { type: "board.arrange", frameId },
-            context,
-          );
+          return withResult(deps, context, async () => ({
+            named: [frameId],
+            items: [await apply(deps, { type: "board.arrange", frameId }, context)],
+          }));
         }
-        return apply(deps, { type: "board.arrange" }, context);
+        return withResult(deps, context, async () => ({
+          named: [],
+          items: [await apply(deps, { type: "board.arrange" }, context)],
+        }));
       },
       (args) =>
         args.frame !== undefined ? "Riordina riquadro" : "Riordina scrivania",
@@ -1807,7 +1980,7 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
   tools.push(
     tool(
       "board_position",
-      "Posiziona o ridimensiona carte o riquadri a coordinate esatte della scrivania, per esempio per mettere un riquadro accanto a un altro o per allargare una carta. Passa items (1–30), ciascuno con id e almeno una tra x, y, w, h. Le coordinate si leggono in get_board (x, y, w, h di ogni carta e riquadro). Spostare un riquadro sposta anche le sue carte; le dimensioni vengono limitate in modo che un riquadro contenga ancora le sue carte. Restituisce per ogni id il riepilogo o l'errore.",
+      "Posiziona o ridimensiona carte o riquadri a coordinate esatte della scrivania, per esempio per mettere un riquadro accanto a un altro o per allargare una carta. Passa items (1–30), ciascuno con id e almeno una tra x, y, w, h. Le coordinate si leggono in get_board (x, y, w, h di ogni carta e riquadro). Spostare un riquadro sposta anche le sue carte; le dimensioni vengono limitate in modo che un riquadro contenga ancora le sue carte. Restituisce changed (stato finale di ogni carta e riquadro toccato: x, y, w, h, riquadro, posto, sovrapposizioni), failed con il motivo, e items (il riepilogo per voce).",
       z
         .object({
           items: z
@@ -1817,8 +1990,8 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
                   id: z.string().min(1).max(200),
                   x: z.number().finite().optional(),
                   y: z.number().finite().optional(),
-                  w: z.number().positive().finite().optional(),
-                  h: z.number().positive().finite().optional(),
+                  w: z.number().positive().finite().max(MAX_FRAME_SIZE).optional(),
+                  h: z.number().positive().finite().max(MAX_FRAME_SIZE).optional(),
                 })
                 .strict()
                 .refine(
@@ -1834,7 +2007,7 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
             .max(30),
         })
         .strict(),
-      async (args, context) => {
+      async (args, context) => withResult(deps, context, async () => {
         const results: unknown[] = [];
         for (const item of args.items as {
           id: string;
@@ -1863,26 +2036,81 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
             results.push({ id, error: errorText(e) });
           }
         }
-        return results;
-      },
+        return {
+          named: okIdsIn(results),
+          items: results,
+          failed: failuresIn(results, () => ""),
+        };
+      }),
       () => "Posiziona",
     ),
   );
   tools.push(
     tool(
       "get_board",
-      "Usalo prima di posizionare o riordinare carte, per leggere il layout reale: per ogni riquadro il colore, le carte in ordine di posto (cardIds) e il primo posto libero (free); in cima, le coppie di elementi che si sovrappongono (overlaps). Di solito il digest basta; usalo dopo molte modifiche nello stesso turno per controllare lo stato aggiornato, o per trovare id e provenienza (source: percorso, mappa, trackId o nota) di una carta. Restituisce posizione, gruppo, carte e riquadri (con x, y, w, h sulla scrivania e il colore), collegamenti, evidenza, registro e combattimento. Con compact: true restituisce solo una panoramica breve, con gli id, il tipo, il titolo e la provenienza delle carte, i riquadri con le loro carte e le sovrapposizioni: senza coordinate, gruppo, collegamenti, registro e combattimento.",
-      z.object({ compact: z.boolean().optional() }).strict(),
+      "Usalo prima di posizionare o riordinare carte, per leggere il layout reale: per ogni riquadro il colore, le carte in ordine di posto (cardIds) e il primo posto libero (free); in cima, le coppie di elementi che si sovrappongono (overlaps). Di solito il digest basta; usalo dopo molte modifiche nello stesso turno per controllare lo stato aggiornato, o per trovare id e provenienza (source: percorso, mappa, trackId o nota) di una carta. Restituisce posizione, gruppo, carte e riquadri (con x, y, w, h sulla scrivania e il colore), collegamenti, evidenza, registro e combattimento. Con compact: true restituisce solo una panoramica breve, con gli id, il tipo, il titolo e la provenienza delle carte, i riquadri con le loro carte e le sovrapposizioni: senza coordinate, gruppo, collegamenti, registro e combattimento. Con frames, ids, kind o area (combinabili) restituisce solo gli elementi corrispondenti, con x, y, w, h, riquadro, posto (slot) e sovrapposizioni: usalo per leggere un riquadro prima di disporlo con precisione.",
+      z
+        .object({
+          compact: z.boolean().optional(),
+          frames: z.array(z.string().min(1).max(200)).max(60).optional(),
+          ids: z.array(z.string().min(1).max(200)).max(300).optional(),
+          kind: z.array(kindSchema).max(20).optional(),
+          area: z
+            .object({
+              x: z.number().finite(),
+              y: z.number().finite(),
+              w: z.number().finite(),
+              h: z.number().finite(),
+            })
+            .strict()
+            .optional(),
+        })
+        .strict(),
       async (args, context) => {
         const { state } = await deps.live.hydrate(
           await deps.store.get(context.sessionId),
         );
         const board = state.board;
-        const cardIdsOf = (frameId: string) =>
-          board.modules
-            .filter((module) => module.frameId === frameId)
-            .sort((a, b) => a.y - b.y || a.x - b.x)
-            .map((module) => module.id);
+        const filtered =
+          args.frames !== undefined ||
+          args.ids !== undefined ||
+          args.kind !== undefined ||
+          args.area !== undefined;
+        if (filtered) {
+          const filter = {
+            ...(args.frames !== undefined ? { frames: args.frames as string[] } : {}),
+            ...(args.ids !== undefined ? { ids: args.ids as string[] } : {}),
+            ...(args.kind !== undefined ? { kind: args.kind as ModuleKind[] } : {}),
+            ...(args.area !== undefined ? { area: args.area as { x: number; y: number; w: number; h: number } } : {}),
+          };
+          const { cardIds, frameIds, unknown } = filterBoard(board, filter);
+          const total = cardIds.length + frameIds.length;
+          if (total > 120)
+            return {
+              cards: [],
+              frames: [],
+              note: `${total} elementi corrispondono al filtro: troppi per una risposta, restringi il filtro (frames, ids, kind o area)`,
+            };
+          if (total === 0)
+            return {
+              cards: [],
+              frames: [],
+              note: "nessun elemento corrisponde al filtro",
+              ...(unknown.length ? { unknown } : {}),
+            };
+          const matched = new Set([...cardIds, ...frameIds]);
+          const sourceById = new Map(board.modules.map((m) => [m.id, sourceOf(m.ref)]));
+          const cards = elementStates(board, cardIds, (m) => deps.resolve(m).title).map(
+            (card) => ({ ...card, source: sourceById.get(card.id) ?? "" }),
+          );
+          return {
+            cards,
+            frames: elementStates(board, frameIds, (m) => deps.resolve(m).title),
+            overlaps: overlaps(board).filter(([a, b]) => matched.has(a) || matched.has(b)),
+            ...(unknown.length ? { unknown } : {}),
+          };
+        }
+        const cardIdsOf = (frameId: string) => slotOrder(board, frameId);
         if (args.compact === true)
           return {
             cards: board.modules.map((module) => ({
@@ -1923,10 +2151,7 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
             w: frame.w,
             h: frame.h,
             ...(frame.color ? { color: frame.color } : {}),
-            cardIds: board.modules
-              .filter((module) => module.frameId === frame.id)
-              .sort((a, b) => a.y - b.y || a.x - b.x)
-              .map((module) => module.id),
+            cardIds: slotOrder(board, frame.id),
             free: freeSlot(board, frame.id),
           })),
           overlaps: overlaps(board),

@@ -1,4 +1,4 @@
-import { afterEach, test } from "node:test";
+import { afterEach, describe, test } from "node:test";
 import { expect } from "./test-helpers/expect.js";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -23,6 +23,7 @@ import { emptyState } from "./actions.js";
 import { markdownFiles } from "./test-helpers/walk.js";
 import type { CockpitArchive, CockpitBattle, Detail, Hit, MapAsset } from "./ports.js";
 import { CampaignCategories, categoryEntries } from "../cockpit-host/categories.js";
+import { slotOrder } from "./layout.js";
 
 let root = "";
 afterEach(async () => {
@@ -191,6 +192,7 @@ async function setup(
     json,
     played,
     tracks,
+    tools,
     async close() {
       bus.close();
       await store.close();
@@ -259,7 +261,7 @@ test("lettura, scritture MCP, validazioni e raggruppamento delle azioni", async 
         { kind: "npc", path: "Plot/Atto.md", reason: "x" },
       ],
     }),
-  );
+  ).items;
   expect(rejected[0].error).toContain("Documento non trovato");
   expect(rejected[1].error).toContain("Ancora ambigua");
   // The error tells the model which kind fits the document's folder.
@@ -275,7 +277,7 @@ test("lettura, scritture MCP, validazioni e raggruppamento delle azioni", async 
         },
       ],
     }),
-  );
+  ).items;
   expect(sheet[0].id).toBeString();
   const sheetModule = (await store.get(session.id)).state.board.modules.find(
     (m) => m.kind === "pc",
@@ -286,7 +288,7 @@ test("lettura, scritture MCP, validazioni e raggruppamento delle azioni", async 
   });
   await call("board_remove", { ids: [sheetModule!.id] });
 
-  const frame = json(await call("board_frame", { title: "Scena 1" }));
+  const frame = json(await call("board_frame", { title: "Scena 1" })).items[0];
   const shown = json(
     await call("board_place", {
       cards: [
@@ -300,7 +302,7 @@ test("lettura, scritture MCP, validazioni e raggruppamento delle azioni", async 
         },
       ],
     }),
-  );
+  ).items;
   const moduleId = shown[0].id as string;
   expect((await store.get(session.id)).state.board.modules[0]!.frameId).toBe(
     frame.id,
@@ -387,7 +389,7 @@ test("board_place: più carte in una chiamata, con errori singoli e senza sovrap
         { kind: "npc", path: "NPCs/Nope.md", reason: "inesistente" },
       ],
     }),
-  );
+  ).items;
   expect(results).toHaveLength(3);
   expect(results[0].id).toBeString();
   expect(results[1].id).toBeString();
@@ -400,14 +402,14 @@ test("board_place: più carte in una chiamata, con errori singoli e senza sovrap
 
 test("board_place colloca la carta nel riquadro indicato", async () => {
   const h = await setup(new Map());
-  const frame = h.json(await h.call("board_frame", { title: "Taverna" }));
+  const frame = h.json(await h.call("board_frame", { title: "Taverna" })).items[0];
   const placed = h.json(
     await h.call("board_place", {
       cards: [
         { kind: "note", text: "Fuoco acceso", frame: frame.id, reason: "r" },
       ],
     }),
-  );
+  ).items;
   const card = (await h.store.get(h.session.id)).state.board.modules.find(
     (module) => module.id === placed[0].id,
   );
@@ -419,12 +421,12 @@ test("board_remove su un riquadro ne toglie il contenuto e lascia le carte fuori
   const h = await setup(new Map());
   const frame = h.json(
     await h.call("board_frame", { title: "Scena", color: "amber" }),
-  );
+  ).items[0];
   const note = h.json(
     await h.call("board_place", {
       cards: [{ kind: "note", text: "Ricordo", reason: "r" }],
     }),
-  );
+  ).items;
   await h.call("board_frame", { title: "Altra", cards: [note[0].id] });
   const framed = (await h.store.get(h.session.id)).state.board;
   expect(framed.frames).toHaveLength(2);
@@ -481,7 +483,7 @@ test("board_stage prepara una sessione: un riquadro per scena, un'unica carta pe
 
   const staged = h.json(
     await h.call("board_stage", { path: "Players/PG/Sessione 0.md" }),
-  );
+  ).items[0];
   expect(staged.skipped).toEqual([]);
   expect(staged.links).toBe(1);
   expect(staged.frames.map((frame: { title: string }) => frame.title)).toEqual([
@@ -638,7 +640,7 @@ function currentMessage(): ChatMessage {
 test("board_link accetta un elenco di collegamenti con esiti singoli e mantiene la forma singola", async () => {
   const h = await setup(new Map());
   const [a, b, c] = ["Alfa", "Beta", "Gamma"].map(async (title) =>
-    h.json(await h.call("board_frame", { title })),
+    h.json(await h.call("board_frame", { title })).items[0],
   );
   const [fa, fb, fc] = await Promise.all([a, b, c]);
   const single = h.json(
@@ -670,14 +672,14 @@ test("board_link accetta un elenco di collegamenti con esiti singoli e mantiene 
 test("board_frame con cards, after e before crea il riquadro, sposta le carte e aggiunge i due collegamenti", async () => {
   const h = await setup(new Map());
   const [prima, dopo] = [
-    h.json(await h.call("board_frame", { title: "Prima" })),
-    h.json(await h.call("board_frame", { title: "Dopo" })),
+    h.json(await h.call("board_frame", { title: "Prima" })).items[0],
+    h.json(await h.call("board_frame", { title: "Dopo" })).items[0],
   ];
   const note = h.json(
     await h.call("board_place", {
       cards: [{ kind: "note", text: "Dettaglio", reason: "r" }],
     }),
-  );
+  ).items;
   const frame = h.json(
     await h.call("board_frame", {
       title: "Ramo",
@@ -685,7 +687,7 @@ test("board_frame con cards, after e before crea il riquadro, sposta le carte e 
       after: [prima.id],
       before: [dopo.id],
     }),
-  );
+  ).items[0];
   const board = (await h.store.get(h.session.id)).state.board;
   const moved = board.modules.find((module) => module.id === note[0].id)!;
   expect(moved.frameId).toBe(frame.id);
@@ -699,16 +701,16 @@ test("board_frame con cards, after e before crea il riquadro, sposta le carte e 
 
 test("board_move sposta carte dentro un riquadro e fuori con null", async () => {
   const h = await setup(new Map());
-  const frame = h.json(await h.call("board_frame", { title: "Musiche" }));
+  const frame = h.json(await h.call("board_frame", { title: "Musiche" })).items[0];
   const note = h.json(
     await h.call("board_place", {
       cards: [{ kind: "note", text: "Brano", reason: "r" }],
     }),
-  );
+  ).items;
   const cardId = note[0].id as string;
   const inside = h.json(
     await h.call("board_move", { ids: [cardId], frame: frame.id }),
-  );
+  ).items;
   expect(inside[0].id).toBe(cardId);
   let board = (await h.store.get(h.session.id)).state.board;
   expect(board.modules[0]!.frameId).toBe(frame.id);
@@ -730,12 +732,12 @@ test("board_position sposta un riquadro con le sue carte, dà errore per id igno
       title: "Scena",
       cards: [],
     }),
-  );
+  ).items[0];
   const note = h.json(
     await h.call("board_place", {
       cards: [{ kind: "note", text: "Dentro", reason: "r", frame: frame.id }],
     }),
-  );
+  ).items;
   const cardId = note[0].id as string;
   let board = (await h.store.get(h.session.id)).state.board;
   const before = {
@@ -746,7 +748,7 @@ test("board_position sposta un riquadro con le sue carte, dà errore per id igno
     await h.call("board_position", {
       items: [{ id: frame.id, x: before.frame.x + 400, y: before.frame.y }],
     }),
-  );
+  ).items;
   expect(moved[0].error).toBeUndefined();
   board = (await h.store.get(h.session.id)).state.board;
   const after = {
@@ -764,7 +766,7 @@ test("board_position sposta un riquadro con le sue carte, dà errore per id igno
         { id: cardId, w: 300 },
       ],
     }),
-  );
+  ).items;
   expect(unknown[0].id).toBe("non-esiste");
   expect(unknown[0].error).toBeDefined();
   expect(unknown[1].error).toBeUndefined();
@@ -779,7 +781,7 @@ test("board_position sposta un riquadro con le sue carte, dà errore per id igno
 
 test("board_arrange con frame riordina solo quel riquadro e rifiuta un riquadro ignoto", async () => {
   const h = await setup(new Map());
-  const frame = h.json(await h.call("board_frame", { title: "Taverna" }));
+  const frame = h.json(await h.call("board_frame", { title: "Taverna" })).items[0];
   await h.call("board_place", {
     cards: [{ kind: "note", text: "Uno", reason: "r", frame: frame.id }],
   });
@@ -794,10 +796,10 @@ test("board_arrange con frame riordina solo quel riquadro e rifiuta un riquadro 
 
 test("board_frame con id rinomina e ricolora un riquadro esistente; senza id il titolo è obbligatorio", async () => {
   const h = await setup(new Map());
-  const frame = h.json(await h.call("board_frame", { title: "Vecchio" }));
+  const frame = h.json(await h.call("board_frame", { title: "Vecchio" })).items[0];
   const updated = h.json(
     await h.call("board_frame", { id: frame.id, title: "Nuovo", color: "blue" }),
-  );
+  ).items[0];
   expect(updated.id).toBe(frame.id);
   expect(updated.title).toBe("Nuovo");
   let board = (await h.store.get(h.session.id)).state.board;
@@ -808,7 +810,7 @@ test("board_frame con id rinomina e ricolora un riquadro esistente; senza id il 
 
   const recolored = h.json(
     await h.call("board_frame", { id: frame.id, color: "red" }),
-  );
+  ).items[0];
   expect(recolored.id).toBe(frame.id);
   board = (await h.store.get(h.session.id)).state.board;
   expect(board.frames[0]!.title).toBe("Nuovo");
@@ -827,7 +829,7 @@ test("board_place con musica senza trackId indica board_move", async () => {
     await h.call("board_place", {
       cards: [{ kind: "music", reason: "r" }],
     }),
-  );
+  ).items;
   expect(result[0].error).toContain("board_move");
   await h.close();
 });
@@ -839,7 +841,7 @@ test("board_place: una carta musica con trackId e path dice di tenere solo track
     await h.call("board_place", {
       cards: [{ kind: "music", trackId: "track-1", path: "Music/bgm.md", reason: "r" }],
     }),
-  );
+  ).items;
   expect(result[0].error).toContain("solo trackId");
   expect(result[0].error).toContain("path");
   expect(result[0].error).not.toContain("board_move");
@@ -853,7 +855,7 @@ test("board_place: una nota con path dice di tenere solo text", async () => {
     await h.call("board_place", {
       cards: [{ kind: "note", text: "Porta chiusa", path: "NPCs/Ada.md", reason: "r" }],
     }),
-  );
+  ).items;
   expect(result[0].error).toContain("solo text");
   expect(result[0].error).toContain("path");
   expect((await h.store.get(h.session.id)).state.board.modules).toHaveLength(0);
@@ -929,7 +931,7 @@ test("board_place: «@N» mette una carta accanto a una messa prima nella stessa
         { kind: "note", text: "Rotta", near: "@9", reason: "errore" },
       ],
     }),
-  );
+  ).items;
   const board = (await h.store.get(h.session.id)).state.board;
   const first = board.modules.find((m) => m.id === placed[0].id)!;
   const second = board.modules.find((m) => m.id === placed[1].id)!;
@@ -950,7 +952,7 @@ test("board_remove toglie anche una singola freccia", async () => {
         { kind: "note", text: "B", reason: "b" },
       ],
     }),
-  );
+  ).items;
   await h.call("board_link", { from: placed[0].id, to: placed[1].id });
   const link = (await h.store.get(h.session.id)).state.board.links[0]!;
   const result = h.json(await h.call("board_remove", { ids: [link.id] }));
@@ -1138,13 +1140,33 @@ test("il tavolo ha solo combat_start tra gli strumenti di combattimento, e comba
   await h.close();
 });
 
+test("every tool of createCockpitTools is listed in COCKPIT_TOOL_NAMES, and the reverse", async () => {
+  const h = await setup(new Map());
+  const built = h.tools.map((item) => item.name).sort();
+  const listed = [...COCKPIT_TOOL_NAMES].sort();
+  expect(built).toEqual(listed);
+  await h.close();
+});
+
+test("the table gets the board layout tools, and the layout save/list/restore tools fail without a layouts store", async () => {
+  const layoutTools = ["board_layout", "board_offset", "board_align", "board_distribute", "board_undo", "board_layout_save", "board_layout_list", "board_layout_restore"];
+  for (const name of layoutTools) {
+    expect(COCKPIT_TOOL_NAMES).toContain(name);
+    expect(TABLE_TOOL_NAMES).toContain(name);
+  }
+  const h = await setup(new Map());
+  const listed = await h.call("board_layout_list", {});
+  expect(listed.isError).toBe(true);
+  await h.close();
+});
+
 test("board_place: x e y mettono la carta nel punto indicato, con w e h", async () => {
   const h = await setup(new Map());
   const placed = h.json(
     await h.call("board_place", {
       cards: [{ kind: "note", text: "Lettera", x: 500, y: 300, w: 200, h: 120, reason: "r" }],
     }),
-  );
+  ).items;
   const card = (await h.store.get(h.session.id)).state.board.modules.find((m) => m.id === placed[0].id)!;
   expect([card.x, card.y, card.w, card.h]).toEqual([500, 300, 200, 120]);
   await h.close();
@@ -1152,13 +1174,13 @@ test("board_place: x e y mettono la carta nel punto indicato, con w e h", async 
 
 test("board_place: index mette la carta nel posto indicato del riquadro e fa scalare le altre", async () => {
   const h = await setup(new Map());
-  const frame = h.json(await h.call("board_frame", { title: "Scena" }));
+  const frame = h.json(await h.call("board_frame", { title: "Scena" })).items[0];
   const first = h.json(
     await h.call("board_place", { cards: [{ kind: "note", text: "Primo", frame: frame.id, reason: "r" }] }),
-  );
+  ).items;
   const second = h.json(
     await h.call("board_place", { cards: [{ kind: "note", text: "Secondo", frame: frame.id, index: 0, reason: "r" }] }),
-  );
+  ).items;
   const board = (await h.store.get(h.session.id)).state.board;
   const box = board.frames.find((f) => f.id === frame.id)!;
   const a = board.modules.find((m) => m.id === first[0].id)!;
@@ -1179,7 +1201,7 @@ test("board_place: side mette la carta sul lato indicato di «@1»", async () =>
         { kind: "note", text: "Finestra", near: "@1", side: "left", reason: "r" },
       ],
     }),
-  );
+  ).items;
   const board = (await h.store.get(h.session.id)).state.board;
   const door = board.modules.find((m) => m.id === placed[0].id)!;
   const lamp = board.modules.find((m) => m.id === placed[1].id)!;
@@ -1199,7 +1221,7 @@ test("board_place: newFrame crea il riquadro con la carta, «@f1» lo indica dop
         { kind: "note", text: "Errore", frame: "@f2", reason: "r" },
       ],
     }),
-  );
+  ).items;
   const board = (await h.store.get(h.session.id)).state.board;
   expect(board.frames).toHaveLength(1);
   const box = board.frames[0]!;
@@ -1216,7 +1238,7 @@ test("board_place: newFrame crea il riquadro con la carta, «@f1» lo indica dop
 
 test("board_move con index riordina la carta nel suo riquadro", async () => {
   const h = await setup(new Map());
-  const frame = h.json(await h.call("board_frame", { title: "Musiche" }));
+  const frame = h.json(await h.call("board_frame", { title: "Musiche" })).items[0];
   const placed = h.json(
     await h.call("board_place", {
       cards: [
@@ -1225,7 +1247,7 @@ test("board_move con index riordina la carta nel suo riquadro", async () => {
         { kind: "note", text: "Tre", frame: frame.id, reason: "r" },
       ],
     }),
-  );
+  ).items;
   await h.call("board_move", { ids: [placed[2].id], index: 0 });
   const board = (await h.store.get(h.session.id)).state.board;
   const box = board.frames.find((f) => f.id === frame.id)!;
@@ -1246,7 +1268,7 @@ test("board_move con near e side, o con x e y, sposta la carta; index con x o ne
         { kind: "note", text: "Lettera", reason: "r" },
       ],
     }),
-  );
+  ).items;
   const [mapId, letterId] = [placed[0].id as string, placed[1].id as string];
   const find = async (id: string) =>
     (await h.store.get(h.session.id)).state.board.modules.find((m) => m.id === id)!;
@@ -1267,7 +1289,7 @@ test("board_reorder rimette le carte del riquadro nell'ordine dato e rifiuta una
   const h = await setup(new Map());
   expect(COCKPIT_TOOL_NAMES).toContain("board_reorder");
   expect(TABLE_TOOL_NAMES).toContain("board_reorder");
-  const frame = h.json(await h.call("board_frame", { title: "Scena" }));
+  const frame = h.json(await h.call("board_frame", { title: "Scena" })).items[0];
   const placed = h.json(
     await h.call("board_place", {
       cards: [
@@ -1277,9 +1299,9 @@ test("board_reorder rimette le carte del riquadro nell'ordine dato e rifiuta una
         { kind: "note", text: "Fuori", reason: "r" },
       ],
     }),
-  );
+  ).items;
   const [a, b, c, outside] = placed.map((p: { id: string }) => p.id);
-  const done = h.json(await h.call("board_reorder", { frame: frame.id, ids: [c, a] }));
+  const done = h.json(await h.call("board_reorder", { frame: frame.id, ids: [c, a] })).items[0];
   expect(done.id).toBe(frame.id);
   const board = h.json(await h.call("get_board", {}));
   const cardIds: string[] = board.frames[0].cardIds;
@@ -1294,12 +1316,12 @@ test("board_reorder rimette le carte del riquadro nell'ordine dato e rifiuta una
 
 test("get_board riporta colore, cardIds, posto libero e sovrapposizioni", async () => {
   const h = await setup(new Map());
-  const frame = h.json(await h.call("board_frame", { title: "Porto", color: "amber" }));
+  const frame = h.json(await h.call("board_frame", { title: "Porto", color: "amber" })).items[0];
   const inFrame = h.json(
     await h.call("board_place", {
       cards: [{ kind: "note", text: "Molo", frame: frame.id, color: "blue", reason: "r" }],
     }),
-  );
+  ).items;
   h.json(
     await h.call("board_place", {
       cards: [
@@ -1307,7 +1329,7 @@ test("get_board riporta colore, cardIds, posto libero e sovrapposizioni", async 
         { kind: "note", text: "Due", reason: "r" },
       ],
     }),
-  );
+  ).items;
   const loose = (await h.store.get(h.session.id)).state.board.modules.filter((m) => !m.frameId);
   await h.call("board_position", { items: [{ id: loose[1]!.id, x: loose[0]!.x, y: loose[0]!.y }] });
   const board = h.json(await h.call("get_board", {}));
@@ -1326,7 +1348,7 @@ test("board_frame: color null toglie il colore, x e y creano il riquadro nel pun
   const h = await setup(new Map());
   const frame = h.json(
     await h.call("board_frame", { title: "Ponte", color: "green", x: 900, y: 40 }),
-  );
+  ).items[0];
   let box = (await h.store.get(h.session.id)).state.board.frames.find((f) => f.id === frame.id)!;
   expect([box.x, box.y, box.color]).toEqual([900, 40, "green"]);
   await h.call("board_frame", { id: frame.id, color: null });
@@ -1343,13 +1365,13 @@ test("board_frame: color null toglie il colore, x e y creano il riquadro nel pun
 
 test("board_remove con withCards toglie il riquadro con le sue carte; su una carta dà errore", async () => {
   const h = await setup(new Map());
-  const frame = h.json(await h.call("board_frame", { title: "Scena" }));
+  const frame = h.json(await h.call("board_frame", { title: "Scena" })).items[0];
   const inside = h.json(
     await h.call("board_place", { cards: [{ kind: "note", text: "Dentro", frame: frame.id, reason: "r" }] }),
-  );
+  ).items;
   const loose = h.json(
     await h.call("board_place", { cards: [{ kind: "note", text: "Fuori", reason: "r" }] }),
-  );
+  ).items;
   const bad = h.json(await h.call("board_remove", { ids: [loose[0].id], withCards: true }));
   expect(bad[0].error).toContain("withCards");
   expect((await h.store.get(h.session.id)).state.board.modules).toHaveLength(2);
@@ -1364,8 +1386,8 @@ test("board_remove con withCards toglie il riquadro con le sue carte; su una car
 
 test("board_remove di un riquadro senza withCards lascia le sue carte fuori dai riquadri", async () => {
   const h = await setup(new Map());
-  const frame = h.json(await h.call("board_frame", { title: "Scena" }));
-  h.json(await h.call("board_place", { cards: [{ kind: "note", text: "Dentro", frame: frame.id, reason: "r" }] }));
+  const frame = h.json(await h.call("board_frame", { title: "Scena" })).items[0];
+  h.json(await h.call("board_place", { cards: [{ kind: "note", text: "Dentro", frame: frame.id, reason: "r" }] })).items;
   h.json(await h.call("board_remove", { ids: [frame.id] }));
   const board = (await h.store.get(h.session.id)).state.board;
   expect(board.frames).toHaveLength(0);
@@ -1520,7 +1542,535 @@ test("board_place con anchor e quote salva il blocco con la sua impronta; get_bo
         { kind: "plot", path: "Plot/Atto.md", anchor: "scena", quote: "Nessun riscontro", reason: "x" },
       ],
     }),
-  );
+  ).items;
   expect(failed[0].error).toContain("¶0 «il cancello e chiuso a chiave.»");
   expect(failed[0].error).toContain("¶1 «un corvo osserva.»");
+});
+
+describe("get_board filters", () => {
+  /** Twelve frames with eleven notes each, plus twenty loose notes: 152 cards and 12 frames. */
+  async function denseBoard() {
+    const h = await setup(new Map());
+    const frames: Array<{ id: string }> = [];
+    for (let i = 0; i < 12; i++) {
+      frames.push(h.json(await h.call("board_frame", { title: `Riquadro ${i + 1}` })).items[0]);
+    }
+    for (const [i, frame] of frames.entries()) {
+      await h.call("board_place", {
+        cards: Array.from({ length: 11 }, (_, j) => ({
+          kind: "note",
+          text: `Carta ${i}-${j}`,
+          frame: frame.id,
+          reason: "r",
+        })),
+      });
+    }
+    await h.call("board_place", {
+      cards: Array.from({ length: 20 }, (_, j) => ({
+        kind: "note",
+        text: `Sciolta ${j}`,
+        reason: "r",
+      })),
+    });
+    return h;
+  }
+  const hits = (
+    r: { x: number; y: number; w: number; h: number },
+    a: { x: number; y: number; w: number; h: number },
+  ) => r.x < a.x + a.w && a.x < r.x + r.w && r.y < a.y + a.h && a.y < r.y + r.h;
+
+  test("frames: solo il riquadro indicato, con le sue carte in ordine di posto", async () => {
+    const h = await denseBoard();
+    const board = (await h.store.get(h.session.id)).state.board;
+    const f1 = board.frames[0]!;
+    const answer = h.json(await h.call("get_board", { frames: [f1.id] }));
+    expect(answer.frames.map((f: { id: string }) => f.id)).toEqual([f1.id]);
+    expect(answer.frames[0].x).toBe(Math.round(f1.x));
+    expect(answer.frames[0].w).toBe(Math.round(f1.w));
+    expect(answer.frames[0].cardIds).toEqual(slotOrder(board, f1.id));
+    const inFrame = board.modules.filter((m) => m.frameId === f1.id).map((m) => m.id);
+    expect(answer.cards.map((c: { id: string }) => c.id).sort()).toEqual(inFrame.sort());
+    for (const card of answer.cards) {
+      expect(card.frameId).toBe(f1.id);
+      expect(typeof card.slot).toBe("number");
+      expect(typeof card.x).toBe("number");
+      expect(typeof card.y).toBe("number");
+      expect(typeof card.w).toBe("number");
+      expect(typeof card.h).toBe("number");
+    }
+    await h.close();
+  });
+
+  test("ids: solo le voci indicate; quelle sconosciute finiscono in unknown", async () => {
+    const h = await denseBoard();
+    const board = (await h.store.get(h.session.id)).state.board;
+    const cardA = board.modules[0]!.id;
+    const answer = h.json(await h.call("get_board", { ids: [cardA, "nope"] }));
+    expect(answer.cards.map((c: { id: string }) => c.id)).toEqual([cardA]);
+    expect(answer.frames).toEqual([]);
+    expect(answer.unknown).toEqual(["nope"]);
+    await h.close();
+  });
+
+  test("kind: solo le carte di quel tipo, nessun riquadro", async () => {
+    const h = await denseBoard();
+    for (const id of ["track-1", "track-2", "track-3"]) {
+      h.tracks.set(id, { id, title: `BGM ${id}` } as never);
+    }
+    await h.call("board_place", {
+      cards: ["track-1", "track-2", "track-3"].map((trackId) => ({
+        kind: "music",
+        trackId,
+        reason: "r",
+      })),
+    });
+    const board = (await h.store.get(h.session.id)).state.board;
+    const music = h.json(await h.call("get_board", { kind: ["music"] }));
+    expect(music.cards).toHaveLength(3);
+    expect(music.cards.every((c: { kind: string }) => c.kind === "music")).toBe(true);
+    expect(music.frames).toEqual([]);
+    const lore = h.json(await h.call("get_board", { kind: ["lore"] }));
+    expect(lore.cards).toEqual([]);
+    expect(lore.frames).toEqual([]);
+    // 152 notes and 12 frames are above the limit: the answer is the note, not the list.
+    const notes = h.json(await h.call("get_board", { kind: ["note"] }));
+    expect(notes.cards).toEqual([]);
+    expect(notes.note).toContain("restringi");
+    expect(board.modules.length).toBe(155);
+    await h.close();
+  });
+
+  test("area: gli elementi che intersecano l'area", async () => {
+    const h = await denseBoard();
+    const board = (await h.store.get(h.session.id)).state.board;
+    const f1 = board.frames[0]!;
+    const area = { x: f1.x, y: f1.y, w: f1.w, h: f1.h };
+    const answer = h.json(await h.call("get_board", { area }));
+    const expectedCards = board.modules.filter((m) => hits(m, area)).map((m) => m.id);
+    const expectedFrames = board.frames.filter((f) => hits(f, area)).map((f) => f.id);
+    expect(answer.cards.map((c: { id: string }) => c.id).sort()).toEqual(expectedCards.sort());
+    expect(answer.frames.map((f: { id: string }) => f.id)).toEqual(expectedFrames);
+    expect(answer.frames.map((f: { id: string }) => f.id)).toContain(f1.id);
+    await h.close();
+  });
+
+  test("filtri combinati sono in AND", async () => {
+    const h = await denseBoard();
+    const board = (await h.store.get(h.session.id)).state.board;
+    const f1 = board.frames[0]!;
+    const both = h.json(await h.call("get_board", { frames: [f1.id], kind: ["note"] }));
+    expect(both.cards.map((c: { id: string }) => c.id).sort()).toEqual(
+      board.modules.filter((m) => m.frameId === f1.id).map((m) => m.id).sort(),
+    );
+    expect(both.frames).toEqual([]);
+    const none = h.json(await h.call("get_board", { frames: [f1.id], kind: ["lore"] }));
+    expect(none.cards).toEqual([]);
+    expect(none.frames).toEqual([]);
+    await h.close();
+  });
+
+  test("nessuna corrispondenza: liste vuote e nota", async () => {
+    const h = await denseBoard();
+    const board = (await h.store.get(h.session.id)).state.board;
+    const answer = h.json(
+      await h.call("get_board", { frames: [board.frames[0]!.id], kind: ["lore"] }),
+    );
+    expect(answer.cards).toEqual([]);
+    expect(answer.frames).toEqual([]);
+    expect(answer.note).toBe("nessun elemento corrisponde al filtro");
+    await h.close();
+  });
+
+  test("oltre 120 elementi corrispondenti: nessun elemento, nota con il numero e restringi", async () => {
+    const h = await denseBoard();
+    const board = (await h.store.get(h.session.id)).state.board;
+    const count = board.modules.length + board.frames.length;
+    expect(count > 120).toBe(true);
+    const answer = h.json(
+      await h.call("get_board", { area: { x: -100000, y: -100000, w: 200000, h: 200000 } }),
+    );
+    expect(answer.cards).toEqual([]);
+    expect(answer.frames).toEqual([]);
+    expect(answer.note).toContain(String(count));
+    expect(answer.note).toContain("restringi");
+    await h.close();
+  });
+
+  test("area con larghezza zero: errore dello strumento", async () => {
+    const h = await denseBoard();
+    const result = await h.call("get_board", { area: { x: 0, y: 0, w: 0, h: 10 } });
+    expect(result.isError).toBe(true);
+    await h.close();
+  });
+
+  test("senza filtri la risposta mantiene le sue chiavi e cardIds segue l'ordine di posto", async () => {
+    const h = await setup(new Map());
+    const frame = h.json(await h.call("board_frame", { title: "Ordine" })).items[0];
+    h.json(
+      await h.call("board_place", {
+        cards: [
+          { kind: "note", text: "Destra", frame: frame.id, reason: "r" },
+          { kind: "note", text: "Sinistra", frame: frame.id, reason: "r" },
+        ],
+      }),
+    ).items;
+    const before = (await h.store.get(h.session.id)).state.board;
+    const inFrame = before.modules.filter((m) => m.frameId === frame.id);
+    const [right, left] = [inFrame[0]!, inFrame[1]!];
+    await h.call("board_position", {
+      items: [
+        { id: right.id, x: right.x + 200, y: right.y + 10 },
+        { id: left.id, x: left.x - 200, y: left.y + 20 },
+      ],
+    });
+    const board = (await h.store.get(h.session.id)).state.board;
+    const full = h.json(await h.call("get_board", {}));
+    for (const key of ["position", "party", "cards", "frames", "overlaps", "links", "ledger", "combat"]) {
+      expect(full).toHaveProperty(key);
+    }
+    const shown = full.frames.find((f: { id: string }) => f.id === frame.id);
+    expect(shown.cardIds).toEqual(slotOrder(board, frame.id));
+    expect(shown.cardIds[0]).toBe(left.id);
+    await h.close();
+  });
+
+  test("compact è ignorato quando c'è un filtro", async () => {
+    const h = await denseBoard();
+    const board = (await h.store.get(h.session.id)).state.board;
+    const f1 = board.frames[0]!;
+    const answer = h.json(await h.call("get_board", { compact: true, frames: [f1.id] }));
+    expect(answer.frames.map((f: { id: string }) => f.id)).toEqual([f1.id]);
+    expect(answer.cards[0]).toHaveProperty("x");
+    expect(answer).not.toHaveProperty("ledger");
+    await h.close();
+  });
+});
+
+describe("write tools return the final state", () => {
+  /** Two cards inside a frame and two loose ones, placed through board_place. */
+  async function seed() {
+    const h = await setup(new Map());
+    const frameId = h.json(await h.call("board_frame", { title: "Scena" })).items[0].id as string;
+    const placed = h.json(
+      await h.call("board_place", {
+        cards: [
+          { kind: "note", text: "Dentro uno", frame: frameId, reason: "r" },
+          { kind: "note", text: "Dentro due", frame: frameId, reason: "r" },
+          { kind: "note", text: "Fuori", reason: "r" },
+          { kind: "note", text: "Fuori due", reason: "r" },
+        ],
+      }),
+    ).items as { id: string }[];
+    return { h, frameId, placed };
+  }
+
+  /** Every changed element equals what get_board reports for the same id. */
+  async function expectMatchesBoard(
+    h: Awaited<ReturnType<typeof setup>>,
+    answer: { changed: { id: string }[] },
+  ) {
+    const ids = answer.changed.map((item) => item.id);
+    const read = h.json(await h.call("get_board", { ids }));
+    const seen = [...read.cards, ...read.frames] as { id: string }[];
+    expect(seen.map((item) => item.id).sort()).toEqual([...ids].sort());
+    for (const item of answer.changed) {
+      expect(seen.find((other) => other.id === item.id)).toEqual(item);
+    }
+  }
+
+  test("board_place: changed coincide con get_board e contiene le carte create", async () => {
+    const { h, frameId } = await seed();
+    const answer = h.json(
+      await h.call("board_place", {
+        cards: [
+          { kind: "note", text: "Nuova", reason: "r" },
+          { kind: "note", text: "Nel riquadro", frame: frameId, reason: "r" },
+        ],
+      }),
+    );
+    expect(answer.failed).toEqual([]);
+    const ids = answer.items.map((item: { id: string }) => item.id);
+    for (const id of ids) expect(answer.changed.map((c: { id: string }) => c.id)).toContain(id);
+    await expectMatchesBoard(h, answer);
+    await h.close();
+  });
+
+  test("board_stage: changed coincide con get_board e contiene i riquadri della sessione", async () => {
+    const session = detail(
+      "Players/PG/Sessione 0.md",
+      "# Sessione 0\n\n- [Scena A](Sessione%200/A.md)\n- [Scena B](Sessione%200/B.md)\n",
+      undefined,
+      "Sessione 0",
+    );
+    const sceneA = detail("Players/PG/Sessione 0/A.md", "# Scena A\n\nAda parla: [Ada](../../../NPCs/Ada.md).\n", undefined, "Scena A");
+    const sceneB = detail("Players/PG/Sessione 0/B.md", "# Scena B\n\nAda e il custode: [Ada](../../../NPCs/Ada.md).\n", undefined, "Scena B");
+    const docs = new Map<string, Detail>([
+      [session.path, session],
+      [sceneA.path, sceneA],
+      [sceneB.path, sceneB],
+      ["NPCs/Ada.md", detail("NPCs/Ada.md", "# Ada\n", undefined, "Ada")],
+    ]);
+    const h = await setup(docs);
+    const answer = h.json(await h.call("board_stage", { path: "Players/PG/Sessione 0.md" }));
+    const frameIds = answer.items[0].frames.map((frame: { id: string }) => frame.id);
+    expect(frameIds).toHaveLength(2);
+    for (const id of frameIds) expect(answer.changed.map((c: { id: string }) => c.id)).toContain(id);
+    await expectMatchesBoard(h, answer);
+    await h.close();
+  });
+
+  test("board_move: changed coincide con get_board e contiene la carta spostata", async () => {
+    const { h, frameId, placed } = await seed();
+    const answer = h.json(await h.call("board_move", { ids: [placed[2]!.id], frame: frameId }));
+    expect(answer.changed.map((c: { id: string }) => c.id)).toContain(placed[2]!.id);
+    expect(answer.failed).toEqual([]);
+    await expectMatchesBoard(h, answer);
+    await h.close();
+  });
+
+  test("board_position: changed coincide con get_board e contiene l'elemento spostato", async () => {
+    const { h, placed } = await seed();
+    const answer = h.json(
+      await h.call("board_position", { items: [{ id: placed[2]!.id, x: 1500, y: 1500 }] }),
+    );
+    expect(answer.changed.map((c: { id: string }) => c.id)).toContain(placed[2]!.id);
+    await expectMatchesBoard(h, answer);
+    await h.close();
+  });
+
+  test("board_reorder: changed coincide con get_board e contiene il riquadro riordinato", async () => {
+    const { h, frameId, placed } = await seed();
+    const answer = h.json(
+      await h.call("board_reorder", { frame: frameId, ids: [placed[1]!.id, placed[0]!.id] }),
+    );
+    expect(answer.changed.map((c: { id: string }) => c.id)).toContain(frameId);
+    await expectMatchesBoard(h, answer);
+    await h.close();
+  });
+
+  test("board_frame: changed coincide con get_board e contiene il riquadro e le carte entrate", async () => {
+    const { h, placed } = await seed();
+    const answer = h.json(
+      await h.call("board_frame", { title: "Nuovo", cards: [placed[2]!.id] }),
+    );
+    const frameId = answer.items[0].id as string;
+    expect(answer.changed.map((c: { id: string }) => c.id)).toContain(frameId);
+    expect(answer.changed.map((c: { id: string }) => c.id)).toContain(placed[2]!.id);
+    await expectMatchesBoard(h, answer);
+    await h.close();
+  });
+
+  test("board_arrange: changed coincide con get_board e contiene il riquadro riordinato", async () => {
+    const { h, frameId } = await seed();
+    const answer = h.json(await h.call("board_arrange", { frame: frameId }));
+    expect(answer.changed.map((c: { id: string }) => c.id)).toContain(frameId);
+    await expectMatchesBoard(h, answer);
+    await h.close();
+  });
+
+  test("un riquadro che deve crescere per una carta entra in changed anche senza essere nominato", async () => {
+    const h = await setup(new Map());
+    const frameId = h.json(await h.call("board_frame", { title: "Stretto", w: 40, h: 40 })).items[0].id as string;
+    const frameBefore = (await h.store.get(h.session.id)).state.board.frames.find((f) => f.id === frameId)!;
+    const answer = h.json(
+      await h.call("board_place", {
+        cards: [{ kind: "note", text: "Dentro", frame: frameId, reason: "r" }],
+      }),
+    );
+    const frameAfter = (await h.store.get(h.session.id)).state.board.frames.find((f) => f.id === frameId)!;
+    expect(frameAfter.w > frameBefore.w || frameAfter.h > frameBefore.h).toBe(true);
+    expect(answer.changed.map((c: { id: string }) => c.id)).toContain(frameId);
+    await expectMatchesBoard(h, answer);
+    await h.close();
+  });
+
+  test("board_position: un id ignoto finisce in failed con il motivo, quello valido in changed", async () => {
+    const { h, placed } = await seed();
+    const answer = h.json(
+      await h.call("board_position", {
+        items: [
+          { id: "non-esiste", x: 10 },
+          { id: placed[2]!.id, x: 1500 },
+        ],
+      }),
+    );
+    expect(answer.failed).toHaveLength(1);
+    expect(answer.failed[0].id).toBe("non-esiste");
+    expect(answer.failed[0].error.length).toBeGreaterThan(0);
+    expect(answer.changed.map((c: { id: string }) => c.id)).toContain(placed[2]!.id);
+    expect(answer.items[1].error).toBeUndefined();
+    await h.close();
+  });
+});
+
+describe("exact placement and size limits (board tools)", () => {
+  const boardOf = async (h: Awaited<ReturnType<typeof setup>>) =>
+    (await h.store.get(h.session.id)).state.board;
+
+  test("board_place con exact: la carta va contro il lato di near, centrata, e changed riporta le coordinate", async () => {
+    const h = await setup(new Map());
+    const door = h.json(
+      await h.call("board_place", { cards: [{ kind: "note", text: "Porta", x: 400, y: 200, w: 200, h: 120, reason: "r" }] }),
+    ).items[0];
+    const answer = h.json(
+      await h.call("board_place", {
+        cards: [{ kind: "note", text: "Lettera", near: door.id, side: "right", exact: true, align: "center", w: 200, h: 80, reason: "r" }],
+      }),
+    );
+    const placed = answer.changed.find((c: { id: string }) => c.id === answer.items[0].id);
+    const target = (await boardOf(h)).modules.find((m) => m.id === door.id)!;
+    expect(placed.x).toBe(target.x + target.w + 24);
+    expect(placed.y + placed.h / 2).toBe(target.y + target.h / 2);
+    expect(answer.failed).toEqual([]);
+    await h.close();
+  });
+
+  test("board_place con exact e push: l'ostacolo finisce in changed e non si sovrappone più", async () => {
+    const h = await setup(new Map());
+    const placed = h.json(
+      await h.call("board_place", {
+        cards: [
+          { kind: "note", text: "Porta", x: 400, y: 200, w: 200, h: 120, reason: "r" },
+          { kind: "note", text: "Muro", x: 650, y: 200, w: 200, h: 120, reason: "r" },
+        ],
+      }),
+    ).items as { id: string }[];
+    const answer = h.json(
+      await h.call("board_place", {
+        cards: [{ kind: "note", text: "Lettera", near: placed[0]!.id, side: "right", exact: true, push: true, w: 200, h: 120, reason: "r" }],
+      }),
+    );
+    const board = await boardOf(h);
+    const letter = board.modules.find((m) => m.id === answer.items[0].id)!;
+    const wall = board.modules.find((m) => m.id === placed[1]!.id)!;
+    expect(letter.x).toBe(400 + 200 + 24);
+    expect(answer.changed.map((c: { id: string }) => c.id)).toContain(placed[1]!.id);
+    expect(overlaps(letter, wall)).toBe(false);
+    await h.close();
+  });
+
+  test("board_place con align senza exact è un errore della singola voce", async () => {
+    const h = await setup(new Map());
+    const door = h.json(
+      await h.call("board_place", { cards: [{ kind: "note", text: "Porta", reason: "r" }] }),
+    ).items[0];
+    const answer = h.json(
+      await h.call("board_place", {
+        cards: [{ kind: "note", text: "Lettera", near: door.id, side: "right", align: "center", reason: "r" }],
+      }),
+    );
+    expect(answer.items[0].error).toContain("align e push richiedono exact");
+    expect(answer.failed[0].error).toContain("align e push richiedono exact");
+    await h.close();
+  });
+
+  test("board_move con near uguale a un id spostato dà errore", async () => {
+    const h = await setup(new Map());
+    const placed = h.json(
+      await h.call("board_place", {
+        cards: [
+          { kind: "note", text: "Mappa", reason: "r" },
+          { kind: "note", text: "Lettera", reason: "r" },
+        ],
+      }),
+    ).items as { id: string }[];
+    const result = await h.call("board_move", { ids: [placed[0]!.id, placed[1]!.id], near: placed[0]!.id, side: "right" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("near non può indicare un elemento che stai spostando");
+    await h.close();
+  });
+
+  test("board_move con exact: la carta va contro il lato di near, allineata con align", async () => {
+    const h = await setup(new Map());
+    const placed = h.json(
+      await h.call("board_place", {
+        cards: [
+          { kind: "note", text: "Mappa", x: 400, y: 200, w: 200, h: 120, reason: "r" },
+          { kind: "note", text: "Lettera", x: 900, y: 500, w: 200, h: 80, reason: "r" },
+        ],
+      }),
+    ).items as { id: string }[];
+    await h.call("board_move", { ids: [placed[1]!.id], near: placed[0]!.id, side: "below", exact: true, align: "end" });
+    const board = await boardOf(h);
+    const map = board.modules.find((m) => m.id === placed[0]!.id)!;
+    const letter = board.modules.find((m) => m.id === placed[1]!.id)!;
+    expect(letter.y).toBe(map.y + map.h + 24);
+    expect(letter.x + letter.w).toBe(map.x + map.w);
+    await h.close();
+  });
+
+  test("board_move con align senza exact, o exact senza side, è un errore", async () => {
+    const h = await setup(new Map());
+    const placed = h.json(
+      await h.call("board_place", {
+        cards: [
+          { kind: "note", text: "Mappa", reason: "r" },
+          { kind: "note", text: "Lettera", reason: "r" },
+        ],
+      }),
+    ).items as { id: string }[];
+    const noExact = await h.call("board_move", { ids: [placed[1]!.id], near: placed[0]!.id, side: "right", align: "center" });
+    expect(noExact.isError).toBe(true);
+    const noSide = await h.call("board_move", { ids: [placed[1]!.id], near: placed[0]!.id, exact: true });
+    expect(noSide.isError).toBe(true);
+    await h.close();
+  });
+
+  test("board_frame con w 6000 crea il riquadro (il limite dei riquadri è MAX_FRAME_SIZE)", async () => {
+    const h = await setup(new Map());
+    const answer = await h.call("board_frame", { title: "Piazza", w: 6000 });
+    expect(answer.isError).toBeFalsy();
+    const frame = (await boardOf(h)).frames[0]!;
+    expect(frame.w).toBe(6000);
+    await h.close();
+  });
+
+  test("board_position ridimensiona un riquadro a h 4500 senza errori", async () => {
+    const h = await setup(new Map());
+    const frame = h.json(await h.call("board_frame", { title: "Lunga" })).items[0];
+    const answer = h.json(await h.call("board_position", { items: [{ id: frame.id, h: 4500 }] }));
+    expect(answer.failed).toEqual([]);
+    expect((await boardOf(h)).frames.find((f) => f.id === frame.id)!.h).toBe(4500);
+    await h.close();
+  });
+
+  test("board_place di 60 note in un riquadro: nessuna voce fallita, tutte dentro il riquadro", async () => {
+    const h = await setup(new Map());
+    const frameId = h.json(await h.call("board_frame", { title: "Taverna" })).items[0].id as string;
+    const notes = (from: number, to: number) =>
+      Array.from({ length: to - from }, (_, i) => ({
+        kind: "note",
+        text: `Nota ${from + i}`,
+        frame: frameId,
+        reason: "r",
+      }));
+    const first = h.json(await h.call("board_place", { cards: notes(0, 40) }));
+    const second = h.json(await h.call("board_place", { cards: notes(40, 60) }));
+    expect(first.failed).toEqual([]);
+    expect(second.failed).toEqual([]);
+    const board = await boardOf(h);
+    expect(board.modules.filter((m) => m.frameId === frameId)).toHaveLength(60);
+    await h.close();
+  });
+
+  test("board_position: una carta a w 5000 finisce in failed con il limite di 4000", async () => {
+    const h = await setup(new Map());
+    const placed = h.json(
+      await h.call("board_place", { cards: [{ kind: "note", text: "Grande", reason: "r" }] }),
+    ).items as { id: string }[];
+    const answer = h.json(
+      await h.call("board_position", { items: [{ id: placed[0]!.id, w: 5000 }] }),
+    );
+    expect(answer.failed).toHaveLength(1);
+    expect(answer.failed[0].error).toContain("4000");
+    await h.close();
+  });
+
+  test("board_position: un riquadro a h 25000 dà errore", async () => {
+    const h = await setup(new Map());
+    const frame = h.json(await h.call("board_frame", { title: "Enorme" })).items[0];
+    const result = await h.call("board_position", { items: [{ id: frame.id, h: 25000 }] });
+    expect(result.isError).toBe(true);
+    await h.close();
+  });
 });

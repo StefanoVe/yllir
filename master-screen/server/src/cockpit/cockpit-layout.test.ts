@@ -5,6 +5,8 @@ import type {
   BoardModule,
   Frame,
   Link,
+  NearSide,
+  PlacementAlign,
   Rect,
 } from "../../../shared/src/cockpit-types.js";
 import {
@@ -24,7 +26,10 @@ import {
   overlaps,
   placeCard,
   placeFrame,
+  placeNearExact,
+  pushAway,
   reorderFrame,
+  slotOrder,
 } from "./layout.js";
 
 const STAMP = "2026-01-01T00:00:00.000Z";
@@ -808,5 +813,185 @@ describe("reorderFrame", () => {
       xOf(out, "b") + 260 + FRAME_PAD,
     );
     expect(reorderFrame(b, "nope", ["a"])).toBe(b);
+  });
+});
+
+
+describe("slotOrder", () => {
+  test("cards in one row, given y offsets 0, 10 and -8, come back left to right", () => {
+    const b = board(
+      [
+        card("c", 600, FRAME_HEADER - 8, 260, 180, "F"),
+        card("a", 0, FRAME_HEADER, 260, 180, "F"),
+        card("b", 300, FRAME_HEADER + 10, 260, 180, "F"),
+      ],
+      [frame("F", 0, 0, 1000, 400)],
+    );
+    expect(slotOrder(b, "F")).toEqual(["a", "b", "c"]);
+  });
+
+  test("two rows come back row by row, each row left to right", () => {
+    const b = board(
+      [
+        card("d", 300, 400, 260, 180, "F"),
+        card("b", 300, 0, 260, 180, "F"),
+        card("c", 0, 400, 260, 180, "F"),
+        card("a", 0, 0, 260, 180, "F"),
+      ],
+      [frame("F", 0, 0, 1000, 800)],
+    );
+    expect(slotOrder(b, "F")).toEqual(["a", "b", "c", "d"]);
+  });
+
+  test("a frame with no cards gives []", () => {
+    const b = board([], [frame("F", 0, 0, 400, 300)]);
+    expect(slotOrder(b, "F")).toEqual([]);
+  });
+
+  test("a card outside the frame is not listed", () => {
+    const b = board(
+      [card("in", 0, FRAME_HEADER, 260, 180, "F"), card("out", 100, 100)],
+      [frame("F", 0, 0, 400, 300)],
+    );
+    expect(slotOrder(b, "F")).toEqual(["in"]);
+  });
+});
+
+describe("placeNearExact", () => {
+  const target: Rect = { x: 100, y: 100, w: 200, h: 100 };
+  const size = { w: 100, h: 50 };
+
+  test("right side touches at GAP; start aligns the top edges", () => {
+    expect(placeNearExact(target, size, "right", "start")).toEqual({
+      x: 324,
+      y: 100,
+    });
+  });
+
+  test("right side, center aligns the vertical centers", () => {
+    expect(placeNearExact(target, size, "right", "center")).toEqual({
+      x: 324,
+      y: 125,
+    });
+  });
+
+  test("right side, end aligns the bottom edges", () => {
+    expect(placeNearExact(target, size, "right", "end")).toEqual({
+      x: 324,
+      y: 150,
+    });
+  });
+
+  test("left side touches at GAP on the left", () => {
+    expect(placeNearExact(target, size, "left", "start")).toEqual({
+      x: -24,
+      y: 100,
+    });
+  });
+
+  test("below, center aligns the horizontal centers", () => {
+    expect(placeNearExact(target, size, "below", "center")).toEqual({
+      x: 150,
+      y: 224,
+    });
+  });
+
+  test("above, end aligns the right edges", () => {
+    expect(placeNearExact(target, size, "above", "end")).toEqual({
+      x: 200,
+      y: 26,
+    });
+  });
+
+  test("align defaults to start", () => {
+    const side: NearSide = "below";
+    const align: PlacementAlign | undefined = undefined;
+    expect(placeNearExact(target, size, side, align)).toEqual({
+      x: 100,
+      y: 224,
+    });
+  });
+});
+
+describe("pushAway", () => {
+  const placed: Rect = { x: 0, y: 0, w: 100, h: 100 };
+
+  test("a loose card overlapping the placed rect moves to GAP past its right side", () => {
+    const b = board([card("A", 50, 20)]);
+    const result = pushAway(b, placed, "right", []);
+    const a = result.board.modules.find((m) => m.id === "A")!;
+    expect(a.x).toBe(placed.x + placed.w + GAP);
+    expect(a.y).toBe(20);
+    expect(result.pushed).toEqual(["A"]);
+  });
+
+  test("a frame overlapping the placed rect moves with its cards", () => {
+    const b = board(
+      [card("in", 70, 100, 260, 180, "F")],
+      [frame("F", 50, 80, 400, 300)],
+    );
+    const result = pushAway(b, placed, "right", []);
+    const f = result.board.frames.find((x) => x.id === "F")!;
+    const c = result.board.modules.find((m) => m.id === "in")!;
+    const frameDelta = f.x - 50;
+    expect(frameDelta).toBeGreaterThan(0);
+    expect(f.x).toBe(placed.x + placed.w + GAP);
+    expect(c.x - 70).toBe(frameDelta);
+    expect(c.y).toBe(100);
+    expect(result.pushed).toEqual(["F"]);
+  });
+
+  test("a card inside a frame is never pushed alone", () => {
+    const b = board(
+      [card("in", 170, 100, 260, 180, "F")],
+      [frame("F", 150, 80, 400, 300)],
+    );
+    const result = pushAway(b, placed, "right", []);
+    expect(result.pushed).not.toContain("in");
+  });
+
+  test("cascade: an element hit by a pushed element is pushed too and listed", () => {
+    // A overlaps placed; B sits GAP to the right of A, so A's move hits B.
+    const b = board([card("A", 50, 0, 100, 100), card("B", 174, 0, 100, 100)]);
+    const result = pushAway(b, placed, "right", []);
+    const a = result.board.modules.find((m) => m.id === "A")!;
+    const bb = result.board.modules.find((m) => m.id === "B")!;
+    expect(a.x).toBe(placed.x + placed.w + GAP);
+    expect(bb.x).toBe(a.x + a.w + GAP);
+    expect(result.pushed).toEqual(["A", "B"]);
+  });
+
+  test("an excluded id is not moved", () => {
+    const b = board([card("A", 50, 20)]);
+    const result = pushAway(b, placed, "right", ["A"]);
+    expect(result.board.modules.find((m) => m.id === "A")!.x).toBe(50);
+    expect(result.pushed).toEqual([]);
+  });
+
+  test("a card excluded inside a frame keeps its frame in place", () => {
+    const b = board(
+      [card("keep", 170, 100, 260, 180, "F")],
+      [frame("F", 150, 80, 400, 300)],
+    );
+    const result = pushAway(b, placed, "right", ["keep"]);
+    expect(result.board.frames.find((x) => x.id === "F")!.x).toBe(150);
+    expect(result.pushed).toEqual([]);
+  });
+
+  test("a non-overlapping element is untouched", () => {
+    const b = board([card("far", 1000, 1000), card("A", 50, 20)]);
+    const result = pushAway(b, placed, "right", []);
+    expect(result.board.modules.find((m) => m.id === "far")!).toEqual(
+      b.modules[0],
+    );
+    expect(result.pushed).toEqual(["A"]);
+  });
+
+  test("pushing below moves along +y", () => {
+    const b = board([card("A", 20, 50)]);
+    const result = pushAway(b, placed, "below", []);
+    const a = result.board.modules.find((m) => m.id === "A")!;
+    expect(a.y).toBe(placed.y + placed.h + GAP);
+    expect(a.x).toBe(20);
   });
 });

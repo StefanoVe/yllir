@@ -10,7 +10,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { CockpitStore } from "./store.js";
 import { CockpitBus } from "./bus.js";
-import { COCKPIT_TOOL_NAMES, createCockpitTools, type ToolContext } from "./tools.js";
+import { COCKPIT_TOOL_NAMES, TABLE_TOOL_NAMES, createCockpitTools, type ToolContext } from "./tools.js";
 import { createResolver } from "./resolvers.js";
 import { TurnTokens, mcpHandler } from "./mcp.js";
 import { webHandlerServer } from "./http-bridge.js";
@@ -177,6 +177,59 @@ test("tools/list lists only the tools of the turn", async () => {
   await client.connect(transport);
   const listed = await client.listTools();
   expect(listed.tools.map((item) => item.name)).toEqual(["search_docs"]);
+  await client.close();
+  tokens.revoke(token);
+  bus.close();
+  await store.close();
+});
+
+test("tools/list of a table turn lists the board layout tools", async () => {
+  root = await mkdtemp(path.join(tmpdir(), "cockpit-mcp-table-"));
+  const store = new CockpitStore(root);
+  const session = await store.create({ title: "Uno", provider: "claude", model: "m" });
+  const docs = new Map<string, Detail>();
+  const bus = new CockpitBus();
+  const tracks = new Map();
+  const resolve = createResolver({ archive: { docs }, maps: () => [], tracks });
+  const fake = createFakeFramework();
+  const live = new CockpitLive(store, fake.framework);
+  const tools = createCockpitTools({
+    store,
+    live,
+    categories: { kindOf: fakeKindOf, folderFor: () => null, playersFolder: () => "Players" },
+    archive: { docs, search: () => ({ hits: [], total: 0 }) },
+    maps: () => [],
+    tracks,
+    getPlotGraph: () => ({ source: "", nodes: [], groups: [], edges: [], unresolved: [] }),
+    resolve,
+    bus,
+    music: { search: async () => [], request: async () => ({}) } as never,
+  });
+  const tokens = new TurnTokens();
+  const token = tokens.issue({
+    sessionId: session.id,
+    turnId: "turn",
+    tools: TABLE_TOOL_NAMES,
+    onActivity: () => {},
+    setGroupId() {},
+  });
+  const handler = mcpHandler({ tokens, tools });
+  server = await listenLoopback(
+    webHandlerServer(
+      async (request) =>
+        (await handler(request)) || new Response("not found", { status: 404 }),
+    ),
+  );
+  const url = new URL("/mcp/cockpit", server.url);
+  const transport = new StreamableHTTPClientTransport(url, {
+    requestInit: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  const client = new Client({ name: "mcp-test", version: "1.0.0" });
+  await client.connect(transport);
+  const listed = (await client.listTools()).tools.map((item) => item.name);
+  expect(listed).toContain("board_layout");
+  expect(listed).toContain("board_undo");
+  expect(listed).not.toContain("combat_add");
   await client.close();
   tokens.revoke(token);
   bus.close();

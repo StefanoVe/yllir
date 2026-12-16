@@ -38,7 +38,7 @@
     </button>}
     <button
       class="icon-button"
-      [msTooltip]="i18n.t('liveAgent.undoTitle', { label: api.lastGroup()?.actions?.map(a=>a.label)?.join(', ') || i18n.t('liveAgent.noAction') })"
+      [msTooltip]="i18n.t('liveAgent.undoTitle', { label: undoLabel() })"
       [attr.aria-label]="i18n.t('liveAgent.undoLast')"
       [disabled]="!api.lastGroup()"
       (click)="undo()"
