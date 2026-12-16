@@ -179,6 +179,44 @@ test("board_layout grid con cols 2 su 5 carte: tre righe, ordine mantenuto", asy
   await h.close();
 });
 
+test("board_layout frame: grid con cols 2 riduce il riquadro a quanto serve alle sue carte (FR-014)", async () => {
+  const h = await setup();
+  const frame = await makeFrame(h, "Locanda");
+  const ids = await notes(h, [1, 2, 3, 4].map((n) => ({ text: `L${n}`, frame })));
+  // One row of 3 plus 1: the frame grows to hold three columns.
+  await h.call("board_layout", { frame, mode: "grid", cols: 3 });
+  const result = await h.call("board_layout", { frame, mode: "grid", cols: 2 });
+  expect(result.isError).toBeUndefined();
+  const board = await h.board();
+  const after = frameOf(board, frame);
+  const order = slotOrder(board, frame);
+  const cards = order.map((id) => cardOf(board, id));
+  expect(ids.every((id) => order.includes(id))).toBe(true);
+  // Two columns: the frame is the padding, two card widths, the gap and the padding.
+  expect(after.w).toBe(FRAME_PAD + cards[0]!.w + GAP + cards[1]!.w + FRAME_PAD);
+  // Two rows of four cards: header, the two row heights, the gap and the bottom padding.
+  expect(after.h).toBe(FRAME_HEADER + cards[0]!.h + GAP + cards[2]!.h + FRAME_PAD);
+  expect(after.x).toBe(frameOf(await h.board(), frame).x);
+  expect(after.y).toBe(frameOf(await h.board(), frame).y);
+  await h.close();
+});
+
+test("board_layout frame: row di un riquadro con quattro carte lo allarga a quattro colonne", async () => {
+  const h = await setup();
+  const frame = await makeFrame(h, "Mercato");
+  await notes(h, [1, 2, 3, 4].map((n) => ({ text: `M${n}`, frame })));
+  await h.call("board_layout", { frame, mode: "grid", cols: 2 });
+  const result = await h.call("board_layout", { frame, mode: "row" });
+  expect(result.isError).toBeUndefined();
+  const board = await h.board();
+  const after = frameOf(board, frame);
+  const cards = slotOrder(board, frame).map((id) => cardOf(board, id));
+  expect(new Set(cards.map((c) => c.y)).size).toBe(1);
+  expect(after.w).toBe(FRAME_PAD + cards.reduce((sum, c) => sum + c.w, 0) + GAP * 3 + FRAME_PAD);
+  expect(after.h).toBe(FRAME_HEADER + Math.max(...cards.map((c) => c.h)) + FRAME_PAD);
+  await h.close();
+});
+
 test("board_layout ids: il primo id va nel posto d'origine del riquadro e l'ordine è quello dato", async () => {
   const h = await setup();
   const frame = await makeFrame(h, "Ordine");

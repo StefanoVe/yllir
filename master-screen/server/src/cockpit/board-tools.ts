@@ -19,6 +19,8 @@ import {
   FRAME_PAD,
   GAP,
   MAX_FRAME_SIZE,
+  MIN_FRAME,
+  minFrameWidth,
   slotOrder,
 } from "./layout.js";
 import {
@@ -102,6 +104,33 @@ function resolveIds(
     }
     throw new Error(`Elemento non trovato: ${elementId}`);
   });
+}
+
+/**
+ * The size a frame needs to hold its laid-out cards (FR-014): their extent plus the padding,
+ * never less than the frame's minimum. Pinned cards of the frame are not moved, but they count
+ * so the frame still contains them. The frame keeps its x and y.
+ */
+function frameFitItem(
+  frame: Frame,
+  boxes: Box[],
+  positions: Map<string, Pos>,
+  pinned: BoardModule[],
+): { id: string; w: number; h: number } {
+  const allBoxes: Box[] = [
+    ...boxes,
+    ...pinned.map((card) => ({ id: card.id, w: card.w, h: card.h })),
+  ];
+  const allPositions = new Map(positions);
+  for (const card of pinned) allPositions.set(card.id, { x: card.x, y: card.y });
+  const ext = extentOf(allBoxes, allPositions);
+  return {
+    id: frame.id,
+    w: Math.round(
+      Math.max(ext.x + ext.w + FRAME_PAD - frame.x, minFrameWidth(frame.title)),
+    ),
+    h: Math.round(Math.max(ext.y + ext.h + FRAME_PAD - frame.y, MIN_FRAME.h)),
+  };
 }
 
 /** Lays out the requested elements and writes the new positions as one board.geometry action. */
@@ -235,12 +264,18 @@ async function layoutBoard(
     );
 
   const resize = isCards && cardSize !== "keep";
-  const geometry = boxes.map((box) => {
-    const pos = positions.get(box.id)!;
-    return resize
-      ? { id: box.id, x: pos.x, y: pos.y, w: box.w, h: box.h }
-      : { id: box.id, x: pos.x, y: pos.y };
-  });
+  const geometry: { id: string; x?: number; y?: number; w?: number; h?: number }[] =
+    boxes.map((box) => {
+      const pos = positions.get(box.id)!;
+      return resize
+        ? { id: box.id, x: pos.x, y: pos.y, w: box.w, h: box.h }
+        : { id: box.id, x: pos.x, y: pos.y };
+    });
+  if (inFrame !== undefined) {
+    // The frame follows its cards, grown or shrunk to fit them (the pinned ones included).
+    const pinned = board.modules.filter((m) => m.frameId === inFrame!.id && m.pinned);
+    geometry.push(frameFitItem(inFrame, boxes, positions, pinned));
+  }
   const framesInvolved = isCards
     ? [...new Set((movable as BoardModule[]).flatMap((c) => (c.frameId ? [c.frameId] : [])))]
     : (movable as Frame[]).map((f) => f.id);
