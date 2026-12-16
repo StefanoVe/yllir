@@ -40,6 +40,7 @@
 - Q: On a collision, does `near` + `side` place exactly and report (new default), or keep today's avoidance? → A: today's collision avoidance stays the default. Exact edge placement, with `align` and `push`, happens only when the assistant asks for it (author, 2026-12-16).
 - Q: What may `board_undo` undo, and how long do named layouts last? → A: the last board change of anyone, master or assistant; named layouts are kept with the campaign, across sessions (author, 2026-12-16).
 - Q: A hand drag or resize creates no undo step today, so `board_undo` cannot undo it. How do hand moves become undoable? → A: each drop or resize becomes an undo step in the same history the screen's undo uses; consecutive hand moves of the same elements within a few seconds merge into one step (author, 2026-12-16, during planning).
+- Q: With hand moves as undo steps, a drag after an assistant turn blocks undoing that turn until the drag is undone. Accept, or let undo skip later hand moves of other elements? → A: accept: only the latest step can be undone, and pressing undo again walks back through the older steps (author, 2026-12-16).
 - Note (planning, 2026-12-16): the assistant's board changes in one turn already form one undo step. "One undo step" below means: part of the turn's single undo step for the assistant's tools, one step for a hand move or a toolbar action.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -247,7 +248,7 @@ The master says "no, put it back as it was". The assistant undoes its last board
 **Layout**
 
 - **FR-012**: A new `board_layout` tool MUST lay out a target (one frame, a set of cards, or a set of frames) in a mode: row, column, grid (with a number of columns), flow (wrap at a given width) or tree (levels following links).
-- **FR-013**: `board_layout` MUST accept gap, align (top, center, left), cardSize (keep, uniform, fit) and origin (keep, or given coordinates), and place the elements in their slot order or in the order of the given ids.
+- **FR-013**: `board_layout` MUST accept gap, align (start, center, end: start is top for rows and left for columns), cardSize (keep, uniform, fit) and origin (keep, or given coordinates), and place the elements in their slot order or in the order of the given ids.
 - **FR-014**: A container (frame) MUST grow or shrink to fit its laid-out content, and a frame laid out MUST move with its cards.
 - **FR-015**: `board_arrange` MUST keep its current behavior.
 

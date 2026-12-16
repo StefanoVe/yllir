@@ -32,7 +32,7 @@ description: "Tasks for board layout tools for the assistant, and clicks that do
   - `WriteResult` (data-model.md "WriteResult");
   - `LayoutRequest` (data-model.md `LayoutRequest.*`);
   - `PlacementAlign = "start" | "center" | "end"`;
-  - the optional `exact`, `align` and `push` fields on `ModuleInput` and `FrameInput` (data-model.md "Placement options");
+  - the optional `exact`, `align` and `push` fields on `ModuleInput` and `FrameInput` (data-model.md "Placement options" `exact`, `align`, `push`);
   - the action `{ type: "board.geometry"; items: ... }` in `CockpitAction` (data-model.md "Group move actions");
   - the optional `moved?: string[]` on `ActionGroup` (data-model.md `ActionGroup.moved`).
 
@@ -47,7 +47,7 @@ description: "Tasks for board layout tools for the assistant, and clicks that do
   - two rows come back row by row;
   - an empty frame gives `[]`.
 - [ ] T004 [P] Create `master-screen/server/src/cockpit/board-state.ts`, with tests in `board-state.test.ts`:
-  - `elementStates(board, ids, resolveTitle)`: the shape of data-model.md `ElementState`. `slot` comes from `slotOrder` (T003). `overlaps` uses the same rule as `overlappingPairs` in `layout.ts`: a card and its own frame do not count. Frames get `cardIds`.
+  - `elementStates(board, ids, resolveTitle)`: the shape of data-model.md `ElementState` (`ElementState.type` is `"card"` or `"frame"`). `slot` comes from `slotOrder` (T003). `overlaps` uses the same rule as `overlappingPairs` in `layout.ts`: a card and its own frame do not count. Frames get `cardIds`.
   - `diffChanged(before, after, named)`: returns the ids in `named` ∪ the ids whose x, y, w, h, frameId or slot differ between the two boards (data-model.md "WriteResult" `changed`). Removed ids are left out.
   - `filterBoard(board, filter)`: the rules in data-model.md `BoardFilter.frames`, `.ids`, `.kind` and `.area`, combined with AND. It returns `{ cardIds, frameIds, unknown }`. An area with `w <= 0` or `h <= 0` throws an error in Italian.
 
@@ -146,6 +146,7 @@ description: "Tasks for board layout tools for the assistant, and clicks that do
   - validate data-model.md `LayoutRequest.frame`, `.cards`, `.frames`, `.ids`, `.mode`, `.cols`, `.width`, `.gap`, `.align`, `.cardSize` and `.origin`;
   - refuse a target that mixes cards and frames, and an extent above `MAX_FRAME_SIZE`, with Italian errors naming the size needed, the limit and the alternatives;
   - skip pinned cards and list them in `skipped`;
+  - for a set of cards from different frames: each card keeps its frame, positions are relative to each other, and every frame involved is fitted afterwards (research.md R9);
   - for a frame target, start positions at the frame's content origin (`x + FRAME_PAD`, `y + FRAME_HEADER`);
   - send one `board.geometry` (with sizes when `cardSize` is not `keep`), then fit every frame involved;
   - return `WriteResult` through `withResult` (T010; pass it in `helpers`);
@@ -166,7 +167,7 @@ description: "Tasks for board layout tools for the assistant, and clicks that do
   - all existing `placeNear` tests stay unchanged.
 - [ ] T019 [US6] Implement `placeNearExact` and `pushAway` in `master-screen/server/src/cockpit/layout.ts` (research.md R8). Make T018 pass.
 - [ ] T020 [US6] Wire the options in two steps.
-  - In `master-screen/server/src/cockpit/actions.ts`: in `module.show` and `frame.add`, when `exact` is set use `placeNearExact`, and when `push` is set run `pushAway` afterwards. Refuse `align` or `push` without `exact` with the error "align e push richiedono exact".
+  - In `master-screen/server/src/cockpit/actions.ts`: in `module.show` and `frame.add`, when `exact` is set use `placeNearExact`, and when `push` is set run `pushAway` afterwards. Refuse `align` or `push` without `exact` (data-model.md "Placement options" `align`, `push`: both need `exact`) with the error "align e push richiedono exact". Refuse a `near` that is one of the elements being placed or moved in the same call (spec edge case).
   - Then, in `master-screen/server/src/cockpit/tools.ts`: add `exact`, `align` and `push` to the schemas of `board_place` items, `board_move` and `board_frame`, and mention them in the Italian descriptions as "solo quando il master chiede un lato preciso".
 
   Tests in `cockpit-actions.test.ts` and `cockpit-tools.test.ts` must cover:
@@ -183,7 +184,8 @@ description: "Tasks for board layout tools for the assistant, and clicks that do
 - [ ] T022 [US7] In `master-screen/server/src/cockpit/board-tools.ts`, add `board_offset`, `board_align` and `board_distribute` with the inputs of contracts/agent-tools.md "New". Pinned cards go to `skipped`. Each tool sends one `board.geometry` and returns `WriteResult`. Add the three names to the allowlist in `tools.ts`. Write tests in `board-tools.test.ts`:
   - a card offset past its frame's edge stays in the frame, and the frame grows;
   - align left of three frames;
-  - distribute vertically.
+  - distribute vertically;
+  - a master-only card keeps its master mark after offset (FR-027).
 
 ## Phase 11: User Story 8 — Big frames grow instead of failing (P2)
 
@@ -209,7 +211,7 @@ description: "Tasks for board layout tools for the assistant, and clicks that do
 - [ ] T025 [US9] Write failing tests in `master-screen/server/src/cockpit/cockpit-store.test.ts`:
   - apply `board.position` to a card, then undo: the card is back at its old position;
   - an agent group moves card A, the master then drags card B (store `layout`), and undoing the agent group is refused because it is no longer the latest;
-  - undoing the hand move puts B back and keeps A where it is;
+  - undoing the hand move puts B back and keeps A where it is; then undoing again undoes the agent group (A back): undo walks back step by step (author, 2026-12-16);
   - two `layout` calls on the same ids within 5 s make one group, and calls more than 5 s apart (inject `now`) make two;
   - a later hand move of an element the undone group did not move survives the undo;
   - ledger and combat are untouched.
@@ -231,9 +233,10 @@ description: "Tasks for board layout tools for the assistant, and clicks that do
   - undo after an agent group;
   - undo after a hand move;
   - refusal after a change in the same turn;
-  - nothing to undo.
+  - nothing to undo;
+  - a master-only card keeps its master mark after undo (FR-027).
 - [ ] T029 [P] [US9] Create `master-screen/server/src/cockpit/layouts-store.ts`, with tests in `layouts-store.test.ts`. Implement data-model.md `NamedLayout`: the file `layouts.json` next to the session folders, under the same safe-container checks as `store.ts`, written atomically through a temp file and rename. Cover:
-  - `save(name, board, sessionId)`: notes are skipped and counted, the name is unique case-insensitively and replaced on repeat, and when there are more than 50 the oldest is dropped and returned;
+  - `save(name, board, sessionId)`: validate data-model.md `NamedLayout.name` (1–80 chars after trim, else an Italian error); notes are skipped and counted, the name is unique case-insensitively and replaced on repeat, and when there are more than 50 the oldest is dropped and returned;
   - `list()`;
   - `match(layout, board, sessionId)`: frames match by id on the same session, then by title; cards by id on the same session, then by the source key (data-model.md `NamedLayout.cards.source`). It returns `{ items, frameMoves, missing }`.
 
