@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { setupRoute } from './miniature-setup.mjs';
@@ -199,6 +200,88 @@ test('the stub route is not installable and reports unsupported', async () => {
     assert.equal(calls.length, 0);
   } finally {
     fx.cleanup();
+  }
+});
+
+// ---- sculta: a binary route, installed from its release ----
+
+const REAL_SKILL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SCULTA_ARCHIVE = 'sculta-macos-aarch64.tar.gz';
+const SCULTA_CHECKSUM = 'sculta-macos-aarch64.sha256';
+
+test('sculta check-only on an empty folder reports not-installed and downloads nothing', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mini-setup-sculta-'));
+  try {
+    const result = await setupRoute({
+      root: dataDir, route: 'sculta', dataDir, checkOnly: true, skillDir: REAL_SKILL,
+      platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner: async () => { throw new Error('no runner expected'); }, download: noDownload,
+      fetchJson: async () => { throw new Error('no fetch expected'); }, env: {},
+    });
+    assert.equal(result.result, 'not-installed');
+    assert.equal(result.disk_mb, 2);
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('sculta install with a fake release, download and tar gives ok and a ready program', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mini-setup-sculta-'));
+  const archiveBody = 'fake archive bytes';
+  const sha = crypto.createHash('sha256').update(archiveBody).digest('hex');
+  const fetched = [];
+  try {
+    const result = await setupRoute({
+      root: dataDir, route: 'sculta', dataDir, skillDir: REAL_SKILL,
+      platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      fetchJson: async () => ({
+        tag_name: 'v0.4.7',
+        assets: [
+          { name: SCULTA_ARCHIVE, browser_download_url: `https://example.invalid/${SCULTA_ARCHIVE}` },
+          { name: SCULTA_CHECKSUM, browser_download_url: `https://example.invalid/${SCULTA_CHECKSUM}` },
+        ],
+      }),
+      download: async (url, file) => {
+        fetched.push(url);
+        const name = path.basename(file);
+        fs.writeFileSync(file, name === SCULTA_CHECKSUM ? `${sha}  ${SCULTA_ARCHIVE}\n` : archiveBody);
+      },
+      runner: async (cmd, args) => {
+        // The fake tar extracts the program file where the installer looks for it.
+        assert.equal(cmd, 'tar');
+        const dest = args[args.indexOf('-C') + 1];
+        fs.writeFileSync(path.join(dest, 'sculta'), '');
+        return { code: 0, stdout: '', stderr: '' };
+      },
+      env: {},
+    });
+    assert.deepEqual(result, { result: 'ok', route: 'sculta', disk_mb: 2 });
+    assert.equal(fetched.length, 2);
+    assert.ok(fs.existsSync(path.join(dataDir, 'third-party', 'sculta', 'v0.4.7', 'ready.json')));
+    const again = await setupRoute({
+      root: dataDir, route: 'sculta', dataDir, checkOnly: true, skillDir: REAL_SKILL,
+      platform: 'darwin', arch: 'arm64', memoryGb: 32, env: {},
+    });
+    assert.equal(again.result, 'ok');
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('sculta on an unsupported target is unavailable with reason unsupported and nothing is fetched', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mini-setup-sculta-'));
+  try {
+    const result = await setupRoute({
+      root: dataDir, route: 'sculta', dataDir, skillDir: REAL_SKILL,
+      platform: 'win32', arch: 'arm64', memoryGb: 32,
+      runner: async () => { throw new Error('no runner expected'); }, download: noDownload,
+      fetchJson: async () => { throw new Error('no fetch expected'); }, env: {},
+    });
+    assert.equal(result.result, 'unavailable');
+    assert.equal(result.reason, 'unsupported');
+    assert.equal(result.disk_mb, 2);
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
 

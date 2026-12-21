@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { defaultRunner } from '../../../../scripts/lib/third-party/install.mjs';
 import { encodePng } from '../../../../scripts/lib/png.mjs';
-import { runMiniature } from './miniature-run.mjs';
+import { runMiniature, finishScultaJob } from './miniature-run.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.resolve(HERE, '..');
@@ -216,8 +216,8 @@ test('first use with no route ready is unavailable, not-installed, with disk_mb'
     });
     assert.equal(result.result, 'unavailable');
     assert.equal(result.reason, 'not-installed');
-    assert.equal(result.disk_mb, 3000);
-    assert.deepEqual(result.candidates, ['triposr']);
+    assert.equal(result.disk_mb, 2);
+    assert.deepEqual(result.candidates, ['sculta', 'triposr']);
     assert.equal(fs.existsSync(path.join(root, '.campaign')), false);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -369,4 +369,213 @@ test('the command line with no arguments is a usage error with exit 2', () => {
   const result = spawnSync(process.execPath, [CLI], { encoding: 'utf8' });
   assert.equal(result.status, 2);
   assert.match(result.stdout, /^exit: 2$/m);
+});
+
+// ---- sculta: a binary route with two calls ----
+
+const SCULTA_READY = { binary: '/x/sculta', version: 'v0.4.7' };
+const scultaReady = (id) => (id === 'sculta' ? SCULTA_READY : null);
+const scultaAndTriposr = (id) => (id === 'sculta' ? SCULTA_READY : id === 'triposr' ? { python: '/fake/python', env: {} } : null);
+
+/** A runSculta fake: records its arguments and answers with the given result. */
+function fakeSculta(answer = { ok: true, size: [10, 10, 56] }) {
+  const calls = [];
+  const runSculta = async (args) => {
+    calls.push(args);
+    return answer;
+  };
+  return { runSculta, calls };
+}
+
+/** The first call of a sculta job, for the tests that need a job to continue. */
+async function firstSculta(root, extra = {}) {
+  const { runner, pythonCalls } = fakeRunner();
+  const result = await runMiniature({
+    root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+    skillDir: SKILL, pluginRoot: makePluginRoot(), platform: 'darwin', arch: 'arm64', memoryGb: 32,
+    runner, now: NOW, readyFor: scultaReady, ...extra,
+  });
+  return { result, pythonCalls };
+}
+
+test('sculta first call returns needs-script, writes job.json and does not create model.sculta', async () => {
+  const root = makeCampaign();
+  try {
+    const { result, pythonCalls } = await firstSculta(root);
+    assert.equal(result.result, 'needs-script');
+    assert.match(result.job, /^job-20261209-101112-[0-9a-f]{4}$/);
+    assert.equal(result.folder, `.campaign/state/miniatures/${result.job}`);
+    assert.equal(result.route, 'sculta');
+    assert.equal(result.script, `${result.folder}/model.sculta`);
+    assert.equal(result.reference, `${result.folder}/input.png`);
+    assert.equal(result.height_mm, 56);
+    assert.equal(result.base_mm, 50);
+    assert.equal(result.base_thickness_mm, 3);
+    const dir = jobDirOf(root, result);
+    assert.equal(fs.existsSync(path.join(dir, 'model.sculta')), false);
+    assert.ok(fs.existsSync(path.join(dir, 'input.png')));
+    assert.equal(pythonCalls.length, 0);
+    const job = JSON.parse(fs.readFileSync(path.join(dir, 'job.json'), 'utf8'));
+    assert.equal(job.document, 'Personaggi/Orco.md');
+    assert.equal(job.image, 'Immagini/orco.png');
+    assert.equal(job.route, 'sculta');
+    assert.equal(job.fallback_from, null);
+    assert.equal(job.code_commit, 'sculta v0.4.7');
+    assert.equal(job.weights_revision, null);
+    assert.deepEqual(job.scale, { size: 'large', height_mm: 56, base_mm: 50, source: 'adapter' });
+    assert.equal(job.print.base_thickness_mm, 3);
+    assert.equal(job.created, FIXED.toISOString());
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('sculta second call with a working script returns ok with the same shape as the other routes', async () => {
+  const root = makeCampaign();
+  try {
+    const { result: first } = await firstSculta(root);
+    const fake = fakeSculta();
+    const result = await finishScultaJob({ root, job: first.job, readyFor: scultaReady, runSculta: fake.runSculta });
+    assert.deepEqual(result, {
+      result: 'ok',
+      job: first.job,
+      folder: first.folder,
+      route: 'sculta',
+      fallback_from: null,
+      prepared: `${first.folder}/prepared.stl`,
+      preview: `${first.folder}/preview.png`,
+      prepare: `${first.folder}/prepare.json`,
+      base_merge: 'ok',
+    });
+    assert.equal(fake.calls.length, 1);
+    assert.equal(fake.calls[0].binary, '/x/sculta');
+    assert.equal(fake.calls[0].heightMm, 56);
+    assert.equal(fake.calls[0].baseMm, 50);
+    assert.equal(fake.calls[0].baseThicknessMm, 3);
+    assert.equal(fake.calls[0].jobDir, jobDirOf(root, first));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('sculta second call with a failing script returns failed with error and message', async () => {
+  const root = makeCampaign();
+  try {
+    const { result: first } = await firstSculta(root);
+    const fake = fakeSculta({ ok: false, error: 'script-error', message: 'ERR unknown function' });
+    const result = await finishScultaJob({ root, job: first.job, readyFor: scultaReady, runSculta: fake.runSculta });
+    assert.deepEqual(result, { result: 'failed', error: 'script-error', message: 'ERR unknown function' });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('sculta not installed gives unavailable with the sculta candidates first', async () => {
+  const root = makeCampaign();
+  try {
+    const { runner, pythonCalls } = fakeRunner();
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      skillDir: SKILL, pluginRoot: makePluginRoot(), platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner, now: NOW, readyFor: () => null,
+    });
+    assert.equal(result.result, 'unavailable');
+    assert.equal(result.reason, 'not-installed');
+    assert.equal(result.disk_mb, 2);
+    assert.equal(result.candidates[0], 'sculta');
+    assert.equal(pythonCalls.length, 0);
+    assert.equal(fs.existsSync(path.join(root, '.campaign')), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('--exclude sculta goes to the next ready route without a sculta job', async () => {
+  const root = makeCampaign();
+  try {
+    const { runner, pythonCalls } = fakeRunner();
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      exclude: ['sculta'], skillDir: SKILL, pluginRoot: makePluginRoot(), platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner, now: NOW, readyFor: scultaAndTriposr,
+    });
+    assert.equal(result.result, 'ok');
+    assert.equal(result.route, 'triposr');
+    assert.equal(result.fallback_from, null);
+    assert.ok(pythonCalls.length > 0);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('second call for a missing job gives failed job-missing', async () => {
+  const root = makeCampaign();
+  try {
+    const result = await finishScultaJob({
+      root, job: 'job-20261209-101112-abcd', readyFor: scultaReady, runSculta: fakeSculta().runSculta,
+    });
+    assert.deepEqual(result, { result: 'failed', error: 'job-missing', message: 'job job-20261209-101112-abcd has no job.json' });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('second call for a job of another route gives failed not-a-sculta-job', async () => {
+  const root = makeCampaign();
+  try {
+    const { result: first } = await firstSculta(root);
+    const file = path.join(jobDirOf(root, first), 'job.json');
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    data.route = 'triposr';
+    fs.writeFileSync(file, JSON.stringify(data));
+    const fake = fakeSculta();
+    const result = await finishScultaJob({ root, job: first.job, readyFor: scultaReady, runSculta: fake.runSculta });
+    assert.equal(result.result, 'failed');
+    assert.equal(result.error, 'not-a-sculta-job');
+    assert.equal(fake.calls.length, 0);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('second call without the program installed gives failed not-installed', async () => {
+  const root = makeCampaign();
+  try {
+    const { result: first } = await firstSculta(root);
+    const result = await finishScultaJob({ root, job: first.job, readyFor: () => null, runSculta: fakeSculta().runSculta });
+    assert.equal(result.result, 'failed');
+    assert.equal(result.error, 'not-installed');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a failed generate on triposr never falls back to sculta', async () => {
+  const root = makeCampaign();
+  try {
+    const { runner, pythonCalls } = fakeRunner({ failures: { triposr: 'empty-mesh' } });
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      exclude: ['sculta'], skillDir: SKILL, pluginRoot: makePluginRoot(), platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner, now: NOW, readyFor: scultaAndTriposr,
+    });
+    assert.equal(result.result, 'failed');
+    assert.equal(result.error, 'empty-mesh');
+    assert.equal(pythonCalls.filter((c) => path.basename(c.args[0]) === 'generate.py').length, 1);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the command line with --job and no document runs the second call', () => {
+  const root = makeCampaign();
+  try {
+    const result = spawnSync(process.execPath, [CLI, root, '--job', 'job-20261209-101112-abcd'], { encoding: 'utf8', env: { ...process.env, YLLIR_MINIATURE_ROUTE: '' } });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /^result: failed$/m);
+    assert.match(result.stdout, /^error: job-missing$/m);
+    assert.match(result.stdout, /^exit: 1$/m);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

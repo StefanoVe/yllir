@@ -74,12 +74,12 @@ test('excluded first route is skipped and triposr is picked', (t) => {
   assert.equal(r.route, 'triposr');
 });
 
-test('linux-x64 picks triposr', () => {
+test('linux-x64 picks sculta, the first route in order', () => {
   const r = selectRoute({
     skillDir: SKILL_DIR, platform: 'linux', arch: 'x64', memoryGb: 8,
     isReady: allReady,
   });
-  assert.equal(r.route, 'triposr');
+  assert.equal(r.route, 'sculta');
 });
 
 test('win32-arm64 has no automatic route: unsupported', () => {
@@ -107,7 +107,7 @@ test('stub is never chosen automatically', () => {
     skillDir: SKILL_DIR, platform: 'linux', arch: 'arm64', memoryGb: 32,
     isReady: allReady,
   });
-  assert.equal(r.route, 'triposr');
+  assert.equal(r.route, 'sculta');
   assert.notEqual(r.route, 'stub');
 });
 

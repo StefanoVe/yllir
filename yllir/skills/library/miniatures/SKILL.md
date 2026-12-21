@@ -7,10 +7,11 @@ allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/library/miniatures/script
 
 # Miniatures
 
-You are the AUTHOR. A miniature turns a character or creature sheet into a figure you can print: one piece with its base, made from a single monochrome image. The image is made through the images skill, the model is made on this computer by a tool that the setup installs once, and the result is checked and saved next to the sheet. Run commands from the campaign root (the folder that contains `campaign.yaml`), exactly as written, with nothing added. Words for the master come from the lexicon: never say a technical term.
+You are the AUTHOR. A miniature turns a character or creature sheet into a figure you can print: one piece with its base, made from a single monochrome image. The image is made through the images skill, the model is made on this computer either by a script that you write (first choice) or by an image-to-3D tool that the setup installs once, never named to the master, and the result is checked and saved next to the sheet. Run commands from the campaign root (the folder that contains `campaign.yaml`), exactly as written, with nothing added. Words for the master come from the lexicon: never say a technical term.
 
 **Rules.**
 - Only the PUBLIC part of the sheet goes to the image service: the images scripts build the job, and you never add anything to it.
+- The Sculta script contains only public sheet details: the public description, the sheet size and the starting image. Never any master-only text.
 - Nothing from a master-only block goes to any service or tool: not to an image service, not to the model tool, not to a web search.
 - Never install, download or run Python yourself. Python runs only through `miniature-run.mjs`, and tools are installed only through `miniature-setup.mjs`, and only after the master's yes.
 - Never name a service or tool (TripoSR...) to the master, except in the image consent sentence that the images skill gives.
@@ -49,7 +50,7 @@ Then the judging (T040):
 
 **Step 6 — Route.** Run `node "${CLAUDE_PLUGIN_ROOT}/skills/library/miniatures/scripts/miniature-run.mjs" . --document "<DOCUMENT>" --image "<IMAGE>" --data-dir "${CLAUDE_PLUGIN_DATA}"`. Read `result`, `reason`, `disk_mb`, `candidates`, `error` and the other lines.
 
-1. `result: unavailable`, `reason: not-installed`: say the fixed sentence [install consent], with `<GB>` = `disk_mb` divided by 1024, one decimal, and stop. The `candidates` line lists the routes in order, comma-separated: CANDIDATES is that list.
+1. `result: unavailable`, `reason: not-installed`: say the fixed sentence [install consent], with `<GB>` = `disk_mb` divided by 1024, one decimal, never less than 0.1, and stop. The `candidates` line lists the routes in order, comma-separated: CANDIDATES is that list.
    - On a yes: run `node "${CLAUDE_PLUGIN_ROOT}/skills/library/miniatures/scripts/miniature-setup.mjs" . --route <first id of CANDIDATES> --data-dir "${CLAUDE_PLUGIN_DATA}"`, then read its lines:
      - `result: ok`: run Step 6 again;
      - `reason: unsupported`: if more CANDIDATES remain, run the setup for the next one; otherwise say [no 3D on this computer] and stop;
@@ -58,7 +59,14 @@ Then the judging (T040):
    - On a no: say [3D declined] and stop. The image is already saved.
 2. `result: unavailable`, `reason: unsupported`: say [no 3D on this computer] and stop. The image is kept.
 3. `result: failed`: `error: no-alpha` goes back to the judging of Step 4 once; any other `error:` says [3D failed] and stops.
-4. `result: ok`: keep `job`, `folder`, `route` and `fallback_from` (when printed). Go to Step 7.
+4. `result: needs-script` (route `sculta`): keep `job`, `folder`, `script`, `reference`, `height_mm`, `base_mm` and `base_thickness_mm`.
+   - Read `${CLAUDE_PLUGIN_ROOT}/skills/library/miniatures/providers/sculta/script-guide.md` with the Read tool, and the picture at `reference` with the Read tool.
+   - Write the script with the Write tool to the `script` path, following the guide: only the public part of the sheet, its size and the picture.
+   - Run the same command as the first call, plus `--job <JOB>` (the second call). Read `result`, `error` and `message`.
+   - `result: ok`: go to Step 7 with the values of branch 5.
+   - `result: failed` with `error:` script-missing, script-error, not-closed, not-on-ground, wrong-height or wrong-base: correct the script as the guide says (the line named in `message`, or the measure named), then run the second call again. At most 3 corrections in total.
+   - After 3 corrections, or with `result: failed` and any other `error:`: run the same command with `--exclude sculta` (a new job with the next route) and read its result from this Step.
+5. `result: ok`: keep `job`, `folder`, `route` and `fallback_from` (when printed). Go to Step 7.
 
 **Step 7 — Check.** Run `node "${CLAUDE_PLUGIN_ROOT}/skills/library/miniatures/scripts/miniature-check.mjs" . --job <JOB>`. Keep the `outcome` line and every `failure` and `warning` line. `outcome: pass` or `warn` goes to Step 8. `outcome: fail` goes to Step 9.
 
@@ -69,7 +77,7 @@ Then the judging (T040):
 - REVIEW: one English sentence naming the details that were simplified or lost.
 
 **Step 9 — Fail.** When `outcome: fail`, say the fixed sentence [model failed] with `<reasons>`: translate each failure code into plain words with the lexicon. `open-edges`, `orientation`, `parts` and `base-merge-failed` mean «the model is not one closed solid piece»; `no-flat-base` means «it does not stand flat»; `too-large` means «it does not fit the printer»; `over-size-limit` means «the file is too heavy». Then decide yourself, in this order:
-- (a) once, run Step 6 again with `--route <the same route>` (a new generation);
+- (a) once, run Step 6 again with `--route <the same route>` (a new generation); for a sculta job, correct the script once more and run the second call (Step 6, branch 4) instead, and if that does not pass, run Step 6 again with `--exclude sculta`;
 - (b) back to Step 4 with a simpler pose;
 - (c) discard: say [model discarded] and stop.
 

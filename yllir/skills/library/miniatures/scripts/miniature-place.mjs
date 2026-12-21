@@ -89,7 +89,7 @@ function repairsFrom(prepare) {
 function settingsFrom(generate) {
   if (!generate) return {};
   const settings = {};
-  for (const key of ['seed', 'resolution', 'pipeline_type']) {
+  for (const key of ['seed', 'resolution', 'pipeline_type', 'tool_version']) {
     if (generate[key] !== undefined) settings[key] = generate[key];
   }
   return settings;

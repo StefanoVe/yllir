@@ -16,6 +16,7 @@ import {
 } from '../../../../scripts/lib/third-party/install.mjs';
 import { exitWith, runCli } from '../../../../scripts/lib/cli-exit.mjs';
 import { loadProviders } from './lib/route-select.mjs';
+import { installSculta, readSculta } from '../providers/sculta/scripts/sculta-install.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_SKILL_DIR = path.resolve(HERE, '..');
@@ -60,12 +61,20 @@ export async function setupRoute({
   memoryGb = os.totalmem() / GIB,
   runner = defaultRunner,
   download = defaultDownload,
+  fetchJson,
   env = process.env,
 }) {
   const providers = loadProviders(skillDir);
   const provider = providers[route];
-  if (!provider || route === 'stub' || !provider.manifest) {
+  if (!provider || route === 'stub' || (!provider.manifest && provider.kind !== 'binary')) {
     return { result: 'unavailable', route, reason: 'unsupported', message: `${route} cannot be installed` };
+  }
+
+  // A binary route (kind: binary, no Python manifest) is a program downloaded from its release.
+  if (provider.kind === 'binary') {
+    return setupBinaryRoute({
+      route, provider, dataDir, checkOnly, platform, arch, runner, download, fetchJson,
+    });
   }
 
   const manifest = loadManifest(provider.manifest, pluginRoot);
@@ -91,6 +100,24 @@ export async function setupRoute({
     arch,
     memoryGb,
   });
+  if (installed.ok) return { result: 'ok', route, disk_mb };
+  return { result: 'unavailable', route, disk_mb, reason: installed.reason, message: installed.message };
+}
+
+/** Makes a binary route ready: a release download, checked and extracted by its installer. */
+async function setupBinaryRoute({ route, provider, dataDir, checkOnly, platform, arch, runner, download, fetchJson }) {
+  const target = `${platform}-${arch}`;
+  const disk_mb = provider.disk_mb;
+  if (!Array.isArray(provider.platforms) || !provider.platforms.includes(target)) {
+    return { result: 'unavailable', route, disk_mb, reason: 'unsupported', message: `${route} does not run on ${target}` };
+  }
+
+  // Only sculta is a binary route for now: its installer and its readiness check.
+  const dir = resolveDataDir(dataDir);
+  if (readSculta(dir) !== null) return { result: 'ok', route, disk_mb };
+  if (checkOnly) return { result: 'not-installed', route, disk_mb };
+
+  const installed = await installSculta({ dataDir: dir, platform, arch, fetchJson, download, runner });
   if (installed.ok) return { result: 'ok', route, disk_mb };
   return { result: 'unavailable', route, disk_mb, reason: installed.reason, message: installed.message };
 }

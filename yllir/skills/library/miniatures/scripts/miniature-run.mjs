@@ -1,8 +1,12 @@
 #!/usr/bin/env node
 // Runs one miniature: scale, route choice, job folder, generation, mesh preparation and preview.
+// A binary route (sculta) takes two calls: the first one prepares the job and returns
+// 'needs-script' (the main agent writes model.sculta), the second one, with --job <id>,
+// evaluates that script and finishes the job. No route falls back to another inside a sculta job.
 // Usage: node miniature-run.mjs <campaignRoot> --document "<rel path>" --image "<rel png>"
 //        [--data-dir <path>] [--route <id>] [--exclude <id,id>]
-// Exit codes: 0 ok, 1 failed or unavailable, 2 usage error.
+//        node miniature-run.mjs <campaignRoot> --job <id> [--data-dir <path>]
+// Exit codes: 0 ok or needs-script, 1 failed or unavailable, 2 usage error.
 // Python only ever receives paths, numbers and the up axis: never campaign text (FR-025).
 
 import { randomBytes } from 'node:crypto';
@@ -20,6 +24,8 @@ import {
 import { exitWith, runCli } from '../../../../scripts/lib/cli-exit.mjs';
 import { loadProviders, selectRoute } from './lib/route-select.mjs';
 import { loadProfile } from './lib/defaults.mjs';
+import { readSculta } from '../providers/sculta/scripts/sculta-install.mjs';
+import { runSculta as defaultRunSculta } from '../providers/sculta/scripts/sculta-run.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_SKILL_DIR = path.resolve(HERE, '..');
@@ -28,12 +34,17 @@ const GIB = 1024 ** 3;
 const MB = 1e6;
 const MESH_HEADER_BYTES = 84;
 const BYTES_PER_TRIANGLE = 50;
+const SCRIPT_NAME = 'model.sculta';
+const JOB_ID_PATTERN = /^job-\d{8}-\d{6}-[0-9a-f]{4}$/;
 const USAGE = 'usage: node miniature-run.mjs <campaignRoot> --document "<rel path>" --image "<rel png>" '
-  + '[--data-dir <path>] [--route <id>] [--exclude <id,id>]';
+  + '[--data-dir <path>] [--route <id>] [--exclude <id,id>]\n'
+  + '       node miniature-run.mjs <campaignRoot> --job <id> [--data-dir <path>]';
 
 function parseArgs(argv) {
-  const opts = { root: null, document: null, image: null, dataDir: undefined, route: null, exclude: [] };
-  const valued = { '--document': 'document', '--image': 'image', '--data-dir': 'dataDir', '--route': 'route', '--exclude': 'exclude' };
+  const opts = { root: null, document: null, image: null, dataDir: undefined, route: null, exclude: [], job: null };
+  const valued = {
+    '--document': 'document', '--image': 'image', '--data-dir': 'dataDir', '--route': 'route', '--exclude': 'exclude', '--job': 'job',
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (Object.hasOwn(valued, arg)) {
@@ -48,7 +59,10 @@ function parseArgs(argv) {
       opts.root = arg;
     }
   }
-  return opts.root !== null && opts.document !== null && opts.image !== null ? opts : null;
+  if (opts.root === null) return null;
+  // The second call of a sculta job needs only the job id.
+  if (opts.job !== null) return opts;
+  return opts.document !== null && opts.image !== null ? opts : null;
 }
 
 /** Reads the `key: value` lines of a tool's stdout. */
@@ -86,6 +100,9 @@ function stampOf(date) {
 }
 
 const failed = (error, message) => ({ result: 'failed', error, message });
+
+/** Folder of a job, relative to the campaign root, with forward slashes. */
+const jobFolderOf = (root, jobId) => path.relative(root, path.join(root, '.campaign', 'state', 'miniatures', jobId)).split(path.sep).join('/');
 
 /** The stub route: copies the fixture mesh and uses the input picture as the preview, so an agent that looks at the preview sees the figure. No Python. */
 async function runStub({ skillDir, runner, jobDir, input }) {
@@ -215,12 +232,40 @@ export async function runMiniature({
   const budget = Math.floor((profile.size_mb.target * MB - MESH_HEADER_BYTES) / BYTES_PER_TRIANGLE);
   const rel = (p) => path.relative(root, p).split(path.sep).join('/');
 
+  // A binary route (sculta): write the job and hand the script step to the main agent.
+  if (providers[sel.route].kind === 'binary') {
+    writeJson(path.join(jobDir, 'job.json'), {
+      document,
+      image,
+      route: sel.route,
+      fallback_from: null,
+      code_commit: `${sel.route} ${readyOf(sel.route).version}`,
+      weights_revision: null,
+      scale,
+      print: profile,
+      created: created.toISOString(),
+    });
+    return {
+      result: 'needs-script',
+      job: jobId,
+      folder: rel(jobDir),
+      route: sel.route,
+      script: rel(path.join(jobDir, SCRIPT_NAME)),
+      reference: rel(input),
+      height_mm: scale.height_mm,
+      base_mm: scale.base_mm,
+      base_thickness_mm: profile.base_thickness_mm,
+    };
+  }
+
   // 4 and 5. Generate; on a technical failure and no route chosen by hand, retry once per route.
   let current = sel.route;
   let fallbackFrom = null;
   let excluded = [...exclude];
   for (;;) {
-    const manifest = current === 'stub' ? null : loadManifest(providers[current].manifest, pluginRoot);
+    const manifest = current === 'stub' || providers[current].kind === 'binary'
+      ? null
+      : loadManifest(providers[current].manifest, pluginRoot);
     writeJson(path.join(jobDir, 'job.json'), {
       document,
       image,
@@ -260,9 +305,52 @@ export async function runMiniature({
     excluded = [...excluded, current];
     fallbackFrom = current;
     sel = pick(excluded);
-    if (sel.route === null || readyOf(sel.route) === null) return failed(out.error, out.message);
+    // A binary route is never a fallback: it needs its own script step, chosen by the agent.
+    if (sel.route === null || readyOf(sel.route) === null || providers[sel.route].kind === 'binary') {
+      return failed(out.error, out.message);
+    }
     current = sel.route;
   }
+}
+
+/**
+ * Second call of a sculta job: evaluates the job's model.sculta and finishes the job.
+ * Resolves to the same ok shape as runMiniature, or { result: 'failed', error, message }.
+ */
+export async function finishScultaJob({
+  root,
+  job,
+  readyFor = () => null,
+  runSculta = defaultRunSculta,
+}) {
+  if (!JOB_ID_PATTERN.test(String(job))) return failed('job-missing', `${job} is not a job of this campaign`);
+  const jobDir = path.join(root, '.campaign', 'state', 'miniatures', job);
+  const jobData = readJsonOrNull(path.join(jobDir, 'job.json'));
+  if (!jobData) return failed('job-missing', `job ${job} has no job.json`);
+  if (jobData.route !== 'sculta') return failed('not-a-sculta-job', `job ${job} was made by ${jobData.route}`);
+
+  const ready = readyFor('sculta');
+  if (!ready) return failed('not-installed', 'the Sculta program is not installed');
+
+  const run = await runSculta({
+    jobDir,
+    binary: ready.binary,
+    heightMm: jobData.scale?.height_mm,
+    baseMm: jobData.scale?.base_mm,
+    baseThicknessMm: jobData.print?.base_thickness_mm,
+  });
+  if (!run.ok) return failed(run.error, run.message);
+  return {
+    result: 'ok',
+    job,
+    folder: jobFolderOf(root, job),
+    route: 'sculta',
+    fallback_from: null,
+    prepared: `${jobFolderOf(root, job)}/prepared.stl`,
+    preview: `${jobFolderOf(root, job)}/preview.png`,
+    prepare: `${jobFolderOf(root, job)}/prepare.json`,
+    base_merge: 'ok',
+  };
 }
 
 function linesOf(result) {
@@ -279,23 +367,27 @@ async function main() {
   const dataDir = resolveDataDir(args.dataDir);
   const readyFor = (id) => {
     const provider = providers[id];
+    // Binary routes have no manifest: only sculta is one so far.
+    if (provider?.kind === 'binary') return id === 'sculta' ? readSculta(dataDir) : null;
     if (!provider?.manifest) return null;
     return readReady(dataDir, loadManifest(provider.manifest, DEFAULT_PLUGIN_ROOT));
   };
 
-  const result = await runMiniature({
-    root: path.resolve(args.root),
-    document: args.document,
-    image: args.image,
-    dataDir,
-    // YLLIR_MINIATURE_ROUTE exists for the testbench only, like YLLIR_CODEX_BIN for images.
-    route: args.route ?? (process.env.YLLIR_MINIATURE_ROUTE || null),
-    exclude: args.exclude,
-    memoryGb: os.totalmem() / GIB,
-    readyFor,
-  });
+  const result = args.job !== null
+    ? await finishScultaJob({ root: path.resolve(args.root), job: args.job, readyFor })
+    : await runMiniature({
+      root: path.resolve(args.root),
+      document: args.document,
+      image: args.image,
+      dataDir,
+      // YLLIR_MINIATURE_ROUTE exists for the testbench only, like YLLIR_CODEX_BIN for images.
+      route: args.route ?? (process.env.YLLIR_MINIATURE_ROUTE || null),
+      exclude: args.exclude,
+      memoryGb: os.totalmem() / GIB,
+      readyFor,
+    });
   process.stdout.write(`${linesOf(result).join('\n')}\n`);
-  exitWith(result.result === 'ok' ? 0 : 1);
+  exitWith(result.result === 'ok' || result.result === 'needs-script' ? 0 : 1);
 }
 
 // Runs only when executed directly, so tests can import runMiniature without side effects.

@@ -121,6 +121,18 @@ test('a pre-existing preview alone forces the numbered slug', () => {
   assert.equal(readText(path.join(root, 'sheets/3d/ogre-preview.png')), 'old preview');
 });
 
+test('a generate.json with tool_version puts it in the provenance settings', () => {
+  const root = makeRoot();
+  makeJob(root);
+  fs.mkdirSync(path.join(root, 'sheets/img'), { recursive: true });
+  writeJson(path.join(root, '.campaign/state/miniatures/job-1/generate.json'), {
+    tool_version: 'v0.4.7',
+  });
+  placeMiniature({ ...baseArgs({ root, backInferred: true }) });
+  const text = readText(path.join(root, 'sheets/3d/ogre.provenance.yaml'));
+  assert.match(text, /tool_version: "v0\.4\.7"/);
+});
+
 test('the provenance file holds every required key with the job values', () => {
   const root = makeRoot();
   makeJob(root);
