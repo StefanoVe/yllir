@@ -2,7 +2,9 @@
 // Creates one image job from the public part of a campaign document.
 // Usage: node image-prompt.mjs <root> --document <relPath> --operation generate|remove_background|miniature [--request "<text>"] [--image <relPath>]
 //        node image-prompt.mjs <root> --document <relPath> --operation generate --purpose map --cells <C>x<R> [--reference <absPath>] [--request "<text>"]
+//        node image-prompt.mjs <root> --document <relPath> --operation miniature --prop "<name>" [--request "<text>"]
 // A miniature is a printable technical reference figure: a generate job with no campaign style and purpose miniature.
+// A miniature of a sheet whose kind is not creature or character, or with --prop, is one object, not a figure.
 // Exit codes: 0 job created, 1 refused (error: and message: lines), 2 usage error.
 // The prompt is never printed: it stays in job.json.
 
@@ -12,9 +14,9 @@ import { exitWith, runCli } from '../../../../scripts/lib/cli-exit.mjs';
 
 const USAGE =
   'usage: node image-prompt.mjs <root> --document <relPath> --operation generate|remove_background|miniature [--request "<text>"] [--image <relPath>] ' +
-  '[--purpose image|map --cells <C>x<R> --reference <absPath> (map only)]';
+  '[--purpose image|map --cells <C>x<R> --reference <absPath> (map only)] [--prop "<name>" (miniature only)]';
 
-const VALUE_OPTIONS = new Set(['--document', '--operation', '--request', '--image', '--purpose', '--cells', '--reference']);
+const VALUE_OPTIONS = new Set(['--document', '--operation', '--request', '--image', '--purpose', '--cells', '--reference', '--prop']);
 
 function parseArgs(argv) {
   const opts = {
@@ -26,6 +28,7 @@ function parseArgs(argv) {
     purpose: 'image',
     cells: null,
     reference: null,
+    prop: null,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -47,6 +50,8 @@ function parseArgs(argv) {
   if (opts.purpose !== 'image' && opts.purpose !== 'map') return null;
   // A miniature has its own fixed wrapper: it is not a map and takes no purpose of its own.
   if (opts.operation === 'miniature' && opts.purpose !== 'image') return null;
+  // --prop is a miniature option only: any other operation is a usage error.
+  if (opts.prop !== null && opts.operation !== 'miniature') return null;
 
   if (opts.purpose === 'map') {
     if (opts.operation !== 'generate' || opts.image !== null || opts.cells === null) return null;
@@ -73,6 +78,7 @@ function main() {
     purpose: isMiniature ? 'miniature' : args.purpose,
     cells: args.cells,
     reference: args.reference,
+    prop: args.prop,
   });
 
   if (!result.ok) {

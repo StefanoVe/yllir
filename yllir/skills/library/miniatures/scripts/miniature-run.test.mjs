@@ -579,3 +579,181 @@ test('the command line with --job and no document runs the second call', () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+// ---- prop jobs (--length-mm) and --resolution ----
+
+test('a prop job makes no scale call and records the master length as its scale', async () => {
+  const root = makeCampaign();
+  try {
+    const calls = [];
+    const runner = async (cmd, args) => {
+      calls.push([cmd, ...args]);
+      return ok;
+    };
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      lengthMm: 40, prop: 'Spada lunga', skillDir: SKILL, pluginRoot: makePluginRoot(), platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner, now: NOW, readyFor: scultaReady,
+    });
+    assert.equal(calls.length, 0, 'no command may run for a prop job before the script step');
+    assert.equal(result.result, 'needs-script');
+    assert.equal(result.route, 'sculta');
+    assert.equal(result.subject, 'prop');
+    assert.equal(result.length_mm, 40);
+    assert.equal(result.name, 'Spada lunga');
+    assert.equal(result.height_mm, undefined);
+    assert.equal(result.base_mm, undefined);
+    assert.equal(result.base_thickness_mm, undefined);
+    const job = JSON.parse(fs.readFileSync(path.join(jobDirOf(root, result), 'job.json'), 'utf8'));
+    assert.deepEqual(job.scale, { subject: 'prop', name: 'Spada lunga', length_mm: 40, source: 'prop' });
+    assert.equal(job.resolution, null);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a prop job never uses another route: sculta missing gives unavailable with sculta as the only candidate', async () => {
+  const root = makeCampaign();
+  try {
+    const triposrOnly = (id) => (id === 'triposr' ? { python: '/fake/python', env: {} } : null);
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      lengthMm: 40, skillDir: SKILL, pluginRoot: makePluginRoot(), platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner: defaultRunner, now: NOW, readyFor: triposrOnly,
+    });
+    assert.equal(result.result, 'unavailable');
+    assert.equal(result.reason, 'not-installed');
+    assert.deepEqual(result.candidates, ['sculta']);
+    assert.equal(fs.existsSync(path.join(root, '.campaign')), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a prop job on a platform without sculta is unavailable, unsupported', async () => {
+  const root = makeCampaign();
+  try {
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      lengthMm: 40, skillDir: SKILL, pluginRoot: makePluginRoot(), platform: 'freebsd', arch: 'x64', memoryGb: 32,
+      runner: defaultRunner, now: NOW, readyFor: scultaReady,
+    });
+    assert.equal(result.result, 'unavailable');
+    assert.equal(result.reason, 'unsupported');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a prop job refuses another route and an excluded sculta, without falling back', async () => {
+  const root = makeCampaign();
+  try {
+    const common = {
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      lengthMm: 40, skillDir: SKILL, pluginRoot: makePluginRoot(), platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner: defaultRunner, now: NOW, readyFor: scultaAndTriposr,
+    };
+    const other = await runMiniature({ ...common, route: 'triposr' });
+    assert.equal(other.result, 'failed');
+    assert.equal(other.error, 'route-not-allowed');
+    const excluded = await runMiniature({ ...common, exclude: ['sculta'] });
+    assert.equal(excluded.result, 'failed');
+    assert.equal(excluded.error, 'route-excluded');
+    assert.equal(fs.existsSync(path.join(root, '.campaign')), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the second call of a prop job runs sculta with the length only, not height or base', async () => {
+  const root = makeCampaign();
+  try {
+    const first = await firstSculta(root, { lengthMm: 40, prop: 'Spada lunga' });
+    assert.equal(first.result.result, 'needs-script');
+    const fake = fakeSculta({ ok: true, size: [40, 10, 10] });
+    const result = await finishScultaJob({ root, job: first.result.job, readyFor: scultaReady, runSculta: fake.runSculta });
+    assert.equal(result.result, 'ok');
+    assert.equal(result.route, 'sculta');
+    assert.equal(fake.calls.length, 1);
+    assert.deepEqual(Object.keys(fake.calls[0]).sort(), ['binary', 'jobDir', 'lengthMm']);
+    assert.equal(fake.calls[0].lengthMm, 40);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('--resolution goes to generate.py for triposr and is stored in job.json; absent gives no argument', async () => {
+  const root = makeCampaign();
+  const pluginRoot = makePluginRoot();
+  try {
+    const withValue = fakeRunner();
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      route: 'triposr', resolution: 384, skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner: withValue.runner, now: NOW, readyFor,
+    });
+    assert.equal(result.result, 'ok');
+    const gen = withValue.pythonCalls.find((c) => path.basename(c.args[0]) === 'generate.py');
+    assert.equal(gen.args[gen.args.indexOf('--resolution') + 1], '384');
+    const job = JSON.parse(fs.readFileSync(path.join(jobDirOf(root, result), 'job.json'), 'utf8'));
+    assert.equal(job.resolution, 384);
+
+    const absent = fakeRunner();
+    await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      route: 'triposr', skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner: absent.runner, now: NOW, readyFor,
+    });
+    const gen2 = absent.pythonCalls.find((c) => path.basename(c.args[0]) === 'generate.py');
+    assert.equal(gen2.args.includes('--resolution'), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(pluginRoot, { recursive: true, force: true });
+  }
+});
+
+test('--resolution is not passed to a route other than triposr', async () => {
+  const root = makeCampaign();
+  const pluginRoot = makePluginRoot();
+  const skill = makeFallbackSkill();
+  try {
+    const { runner, pythonCalls } = fakeRunner();
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      route: FIRST, resolution: 384, skillDir: skill, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner, now: NOW, readyFor,
+    });
+    assert.equal(result.result, 'ok');
+    const gen = pythonCalls.find((c) => path.basename(c.args[0]) === 'generate.py');
+    assert.equal(gen.args.includes('--resolution'), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(pluginRoot, { recursive: true, force: true });
+    fs.rmSync(skill, { recursive: true, force: true });
+  }
+});
+
+test('the command line rejects a bad length, a bad resolution and a prop without a length: exit 2', () => {
+  const base = [os.tmpdir(), '--document', 'Personaggi/Orco.md', '--image', 'Immagini/orco.png'];
+  for (const extra of [['--length-mm', '0'], ['--length-mm', 'abc'], ['--resolution', '100'],
+    ['--resolution', '800'], ['--resolution', '256.5'], ['--prop', 'Spada']]) {
+    const res = spawnSync(process.execPath, [CLI, ...base, ...extra], { encoding: 'utf8' });
+    assert.equal(res.status, 2, `${extra.join(' ')}: ${res.stdout}${res.stderr}`);
+  }
+});
+
+test('the command line makes a prop job and reports sculta as not installed', () => {
+  const root = makeCampaign();
+  try {
+    const res = spawnSync(process.execPath, [
+      CLI, root, '--document', 'Personaggi/Orco.md', '--image', 'Immagini/orco.png',
+      '--length-mm', '40', '--prop', 'Spada lunga', '--data-dir', path.join(root, 'data'),
+    ], { encoding: 'utf8', env: { ...process.env, YLLIR_MINIATURE_ROUTE: '' } });
+    assert.equal(res.status, 1, res.stdout + res.stderr);
+    assert.match(res.stdout, /^result: unavailable$/m);
+    assert.match(res.stdout, /^reason: (not-installed|unsupported)$/m);
+    if (/^reason: not-installed$/m.test(res.stdout)) assert.match(res.stdout, /^candidates: sculta$/m);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

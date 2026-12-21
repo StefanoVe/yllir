@@ -141,7 +141,7 @@ Use these sentences as they are when the miniature tool needs them. The label in
 
 | Label | Italian | English |
 |---|---|---|
-| [miniature only creatures] | Una miniatura si può fare solo per un personaggio o una creatura. | A miniature can only be made for a character or a creature. |
+| [prop measure] | Che misura ha <prop>? 1) circa 30 cm 2) circa 60 cm 3) circa 1 m 4) circa 1,5 m 5) più di 2 m | How long is <prop>? 1) about 30 cm 2) about 60 cm 3) about 1 m 4) about 1.5 m 5) more than 2 m |
 | [install consent] | Per fare il modello 3D servono alcuni strumenti, da installare una sola volta su questo computer: occupano circa <GB> GB. Non esce nulla dal computer. Li installo? | The tools for making the 3D model need to be installed once on this computer: they take about <GB> GB. Nothing leaves the computer. Shall I install them? |
 | [3D declined] | Va bene, non faccio il modello 3D. L'immagine è salvata accanto alla scheda: il modello si può fare più tardi. | Fine, I will not make the 3D model. The image is saved next to the sheet: the model can be made later. |
 | [no 3D on this computer] | Questo computer non riesce a fare il modello 3D. L'immagine è salvata: puoi farla stampare da un servizio online, oppure fare il modello più tardi su un altro computer. | This computer cannot make the 3D model. The image is saved: you can have it printed by an online service, or make the model later on another computer. |
@@ -152,6 +152,7 @@ Use these sentences as they are when the miniature tool needs them. The label in
 | [model failed] | Il modello non è pronto per la stampa: <reasons>. | The model is not ready for printing: <reasons>. |
 | [model discarded] | Ho scartato questo modello perché non si può stampare bene. Possiamo riprovare con un'altra posa, se vuoi. | I discarded this model because it cannot be printed well. We can try again with another pose, if you want. |
 | [model ready] | Ho fatto la miniatura di <subject>: alta <height> mm, su una base di <base> mm. <check> <simplified> Il file è accanto alla scheda. | I made the miniature of <subject>: <height> mm tall, on a <base> mm base. <check> <simplified> The file is next to the sheet. |
+| [prop ready] | Ho fatto <subject>: lungo <length> mm. <check> <simplified> Il file è accanto alla scheda. | I made <subject>: <length> mm long. <check> <simplified> The file is next to the sheet. |
 
 ## Fixed sentences for artwork search
 

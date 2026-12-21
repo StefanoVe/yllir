@@ -1,7 +1,7 @@
 """Generate a raw 3D mesh from one RGBA image with TripoSR (the "triposr" route).
 
 Called by the miniatures skill as:
-  python generate.py --image <rgba.png> --out-dir <job folder> --ready <ready.json> [--seed 42]
+  python generate.py --image <rgba.png> --out-dir <job folder> --ready <ready.json> [--seed 42] [--resolution 256]
 
 ready.json (written by the installer) gives the TripoSR code checkout ("code"),
 the local weights folder ("weights") and the offline environment ("env"). Nothing
@@ -47,6 +47,12 @@ def parse_args():
     parser.add_argument("--out-dir", required=True, help="Job folder for raw.obj and generate.json")
     parser.add_argument("--ready", required=True, help="ready.json written by the installer")
     parser.add_argument("--seed", type=int, default=42, help="Random seed (default: 42)")
+    parser.add_argument(
+        "--resolution",
+        type=int,
+        default=MARCHING_CUBES_RESOLUTION,
+        help=f"Marching cubes grid size (default: {MARCHING_CUBES_RESOLUTION})",
+    )
     return parser.parse_args()
 
 
@@ -151,13 +157,13 @@ def prepare_image(rgba):
     return Image.fromarray((rgb * 255.0).astype(numpy.uint8))
 
 
-def generate_mesh(model, device, image):
-    """Run the model on the image and extract the surface; return the trimesh mesh."""
+def generate_mesh(model, device, image, resolution):
+    """Run the model on the image and extract the surface at the given grid size; return the trimesh mesh."""
     import torch
 
     with torch.no_grad():
         scene_codes = model([image], device=device)
-        meshes = model.extract_mesh(scene_codes, False, resolution=MARCHING_CUBES_RESOLUTION)
+        meshes = model.extract_mesh(scene_codes, False, resolution=resolution)
     return meshes[0]
 
 
@@ -197,7 +203,7 @@ def run(args):
     image = prepare_image(rgba)
 
     started = time.perf_counter()
-    mesh = generate_mesh(model, device, image)
+    mesh = generate_mesh(model, device, image, args.resolution)
     seconds = time.perf_counter() - started
     vertices, faces = mesh.vertices, mesh.faces
     if len(vertices) == 0 or len(faces) == 0:
@@ -213,7 +219,7 @@ def run(args):
             "seconds": float(seconds),
             "device": device,
             "seed": args.seed,
-            "resolution": MARCHING_CUBES_RESOLUTION,
+            "resolution": args.resolution,
         },
     )
     return raw_path, report_path

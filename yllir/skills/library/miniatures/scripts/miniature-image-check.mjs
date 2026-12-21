@@ -2,7 +2,7 @@
 // Image gate of a prepared miniature picture (research R4). Pure Node, deterministic.
 // Usage: node miniature-image-check.mjs <campaignRoot> --image "<png path relative to root>"
 // Output: result, transparent_share, partial_share, border_opaque, hue_spread, regions,
-// main_region_share, composite, then one problem line per failure.
+// main_region_share, composite, then one problem line per failure, then one note line per failure.
 // Exit codes: 0 measured (ok or fail), 1 unreadable or unsupported image, 2 usage error.
 
 import fs from 'node:fs';
@@ -21,6 +21,16 @@ const USAGE = 'usage: node miniature-image-check.mjs <campaignRoot> --image "<pn
 const TRANSPARENT_MIN = 0.1;
 const HUE_SPREAD_MAX = 20;
 const MAIN_REGION_MIN = 0.98;
+
+/** One plain English sentence per problem code, printed as `note:` lines after the problems. */
+const NOTES = {
+  'no-alpha': 'the picture has no transparent background yet',
+  background: 'the picture still has a background around the figure',
+  colour:
+    'the picture has more than one clear colour: a coloured glow, light halo or shadow around the figure also counts, so keep it plain grey',
+  fragments: 'the figure breaks into several separate pieces',
+  'cut-off': 'the figure touches the edge of the picture and may be cut off',
+};
 
 function parseArgs(argv) {
   const opts = { root: null, image: null };
@@ -107,6 +117,7 @@ function main() {
   process.stdout.write(`main_region_share: ${share(m.mainRegionShare)}\n`);
   process.stdout.write(`composite: ${path.relative(root, compositeFile).split(path.sep).join('/')}\n`);
   for (const code of problems) process.stdout.write(`problem: ${code}\n`);
+  for (const code of problems) process.stdout.write(`note: ${code}: ${NOTES[code]}\n`);
   exitWith(0);
 }
 

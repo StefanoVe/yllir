@@ -94,13 +94,15 @@ function runCheck(root, rel) {
   const lines = result.stdout.split('\n').filter(Boolean);
   const fields = {};
   const problems = [];
+  const notes = [];
   for (const line of lines) {
     const match = /^([a-z_]+): (.*)$/.exec(line);
     if (!match) continue;
     if (match[1] === 'problem') problems.push(match[2]);
+    else if (match[1] === 'note') notes.push(match[2]);
     else fields[match[1]] = match[2];
   }
-  return { status: result.status, stdout: result.stdout, fields, problems };
+  return { status: result.status, stdout: result.stdout, fields, problems, notes };
 }
 
 function withRoot(fn) {
@@ -235,6 +237,51 @@ test('the composite is written over a light background and decodes to the same s
     assert.equal(decoded.height, SIZE);
     // A corner of the composite is the light grey background, not transparent.
     assert.deepEqual([...decoded.data.subarray(0, 4)], [240, 240, 240, 255]);
+  });
+});
+
+test('a passing picture prints no note lines', () => {
+  withRoot((root) => {
+    const rel = writeImage(root, 'clean', rgbaPng(SIZE, SIZE, discOn(TRANSPARENT)));
+    const out = runCheck(root, rel);
+    assert.equal(out.status, 0);
+    assert.deepEqual(out.notes, []);
+  });
+});
+
+test('each problem code gets one plain English note line, after the problem lines', () => {
+  withRoot((root) => {
+    const pixel = discOn([255, 255, 255, 255], (x) => (x < 32 ? [255, 0, 0, 255] : [0, 0, 255, 255]));
+    const rel = writeImage(root, 'bad', rgbaPng(SIZE, SIZE, pixel));
+    const out = runCheck(root, rel);
+    assert.equal(out.status, 0);
+    assert.deepEqual(out.problems, ['background', 'colour']);
+    assert.deepEqual(out.notes, [
+      'background: the picture still has a background around the figure',
+      'colour: the picture has more than one clear colour: a coloured glow, light halo or shadow around the figure also counts, so keep it plain grey',
+    ]);
+    const lines = out.stdout.split('\n');
+    assert.ok(lines.indexOf('problem: colour') < lines.indexOf('note: background: the picture still has a background around the figure'));
+  });
+});
+
+test('the other problem codes have their notes: no-alpha, fragments and cut-off', () => {
+  withRoot((root) => {
+    const rgb = new Uint8Array(SIZE * SIZE * 3).fill(255);
+    const noAlpha = runCheck(root, writeImage(root, 'rgb-note', encodePng(SIZE, SIZE, rgb)));
+    assert.deepEqual(noAlpha.notes, ['no-alpha: the picture has no transparent background yet']);
+
+    const two = (x, y) => {
+      const left = (x - 16) ** 2 + (y - 32) ** 2 <= 100;
+      const right = (x - 48) ** 2 + (y - 32) ** 2 <= 100;
+      return left || right ? [128, 128, 128, 255] : TRANSPARENT;
+    };
+    const fragments = runCheck(root, writeImage(root, 'two-note', rgbaPng(SIZE, SIZE, two)));
+    assert.deepEqual(fragments.notes, ['fragments: the figure breaks into several separate pieces']);
+
+    const edge = (x, y) => ((x - 4) ** 2 + (y - 32) ** 2 <= 100 ? [128, 128, 128, 255] : TRANSPARENT);
+    const cut = runCheck(root, writeImage(root, 'edge-note', rgbaPng(SIZE, SIZE, edge)));
+    assert.deepEqual(cut.notes, ['cut-off: the figure touches the edge of the picture and may be cut off']);
   });
 });
 

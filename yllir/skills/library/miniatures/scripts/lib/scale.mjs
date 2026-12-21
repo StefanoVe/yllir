@@ -110,3 +110,93 @@ export function miniatureScale({ markdown, adapter }) {
   const lines = publicBody(String(markdown)).split(/\r?\n/);
   return fromLabelledRow(scale, lines) ?? fromTypeLine(scale, markdown) ?? fallbackOf(scale);
 }
+
+// Prop mode: the length of a prop (a staff, an object, a place) in the miniature.
+// 1 m of the real object is PROP_MM_PER_M mm of the miniature.
+export const PROP_MM_PER_M = 18;
+
+const LABELS_OF_MEASURE = ['lunghezza', 'altezza', 'length', 'height', 'dimensioni', 'size'];
+const UNIT_TO_CM = {
+  mm: 0.1,
+  cm: 1,
+  m: 100,
+  in: 2.54,
+  inch: 2.54,
+  inches: 2.54,
+  pollici: 2.54,
+  ft: 30.48,
+  feet: 30.48,
+  piedi: 30.48,
+};
+// A number (decimal comma or point) followed by a unit that is not a longer word.
+const MEASURE_RE = new RegExp(
+  `(\\d+(?:[.,]\\d+)?)\\s*(${Object.keys(UNIT_TO_CM).join('|')})(?![\\p{L}\\p{N}])`,
+  'giu',
+);
+
+// Largest measure in a text, in cm, or null when there is none.
+function largestCm(text) {
+  let best = null;
+  for (const match of String(text).matchAll(MEASURE_RE)) {
+    const value = Number.parseFloat(match[1].replace(',', '.'));
+    const cm = value * UNIT_TO_CM[match[2].toLowerCase()];
+    if (best === null || cm > best) best = cm;
+  }
+  return best === null ? null : Math.round(best * 10) / 10;
+}
+
+function titleOf(lines) {
+  for (const line of lines) {
+    const heading = /^#\s+(.*?)\s*#*\s*$/.exec(line);
+    if (heading) return heading[1].replace(/\*/g, '').trim();
+  }
+  return '';
+}
+
+function lengthMmOf(realCm) {
+  return Math.round((realCm * PROP_MM_PER_M) / 100 * 10) / 10;
+}
+
+function propResult(name, source, realCm) {
+  if (realCm === null) return { subject: 'prop', name, source: 'unknown' };
+  return { subject: 'prop', name, source, real_cm: realCm, length_mm: lengthMmOf(realCm) };
+}
+
+/**
+ * Returns the length of a prop for the miniature.
+ * A positive realCm from the master wins. Otherwise the public text of the sheet is read:
+ * first the lines that name the prop, then, when the prop is the sheet's own subject,
+ * the labelled rows (Lunghezza, Altezza, Length, Height, Dimensioni, Size).
+ * @param {{ markdown: string, name?: string, realCm?: number }} input
+ * @returns {{ subject: 'prop', name: string, source: 'sheet'|'master'|'unknown', real_cm?: number, length_mm?: number }}
+ */
+export function propScale({ markdown, name, realCm }) {
+  const lines = publicBody(String(markdown)).split(/\r?\n/);
+  const title = titleOf(lines);
+  const propName = name || title;
+
+  if (typeof realCm === 'number' && realCm > 0) {
+    return { subject: 'prop', name: propName, source: 'master', real_cm: realCm, length_mm: lengthMmOf(realCm) };
+  }
+
+  const named = propName !== '' ? wordRe(propName) : null;
+  if (named) {
+    for (const line of lines) {
+      if (!named.test(line)) continue;
+      const cm = largestCm(line);
+      if (cm !== null) return propResult(propName, 'sheet', cm);
+    }
+  }
+
+  const ownSubject = !named || wordRe(propName).test(title);
+  if (ownSubject) {
+    for (const line of lines) {
+      const row = labelRow(line) ?? tableRow(line);
+      if (!row || !LABELS_OF_MEASURE.includes(row.label)) continue;
+      const cm = largestCm(row.value);
+      if (cm !== null) return propResult(propName, 'sheet', cm);
+    }
+  }
+
+  return propResult(propName, 'unknown', null);
+}

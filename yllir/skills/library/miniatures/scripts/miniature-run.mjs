@@ -4,8 +4,11 @@
 // 'needs-script' (the main agent writes model.sculta), the second one, with --job <id>,
 // evaluates that script and finishes the job. No route falls back to another inside a sculta job.
 // Usage: node miniature-run.mjs <campaignRoot> --document "<rel path>" --image "<rel png>"
-//        [--data-dir <path>] [--route <id>] [--exclude <id,id>]
+//        [--data-dir <path>] [--route <id>] [--exclude <id,id>] [--resolution <128..768>]
+//        [--length-mm <n> [--prop "<name>"]]
 //        node miniature-run.mjs <campaignRoot> --job <id> [--data-dir <path>]
+// --length-mm makes a prop job: the length comes from the master, the scale command is not run,
+// and only the sculta route is possible (no other route, no fallback).
 // Exit codes: 0 ok or needs-script, 1 failed or unavailable, 2 usage error.
 // Python only ever receives paths, numbers and the up axis: never campaign text (FR-025).
 
@@ -36,14 +39,20 @@ const MESH_HEADER_BYTES = 84;
 const BYTES_PER_TRIANGLE = 50;
 const SCRIPT_NAME = 'model.sculta';
 const JOB_ID_PATTERN = /^job-\d{8}-\d{6}-[0-9a-f]{4}$/;
+const RESOLUTION_MIN = 128;
+const RESOLUTION_MAX = 768;
 const USAGE = 'usage: node miniature-run.mjs <campaignRoot> --document "<rel path>" --image "<rel png>" '
-  + '[--data-dir <path>] [--route <id>] [--exclude <id,id>]\n'
+  + '[--data-dir <path>] [--route <id>] [--exclude <id,id>] [--resolution <n>] [--length-mm <n> [--prop "<name>"]]\n'
   + '       node miniature-run.mjs <campaignRoot> --job <id> [--data-dir <path>]';
 
 function parseArgs(argv) {
-  const opts = { root: null, document: null, image: null, dataDir: undefined, route: null, exclude: [], job: null };
+  const opts = {
+    root: null, document: null, image: null, dataDir: undefined, route: null, exclude: [], job: null,
+    lengthMm: null, prop: null, resolution: null,
+  };
   const valued = {
     '--document': 'document', '--image': 'image', '--data-dir': 'dataDir', '--route': 'route', '--exclude': 'exclude', '--job': 'job',
+    '--length-mm': 'lengthMm', '--prop': 'prop', '--resolution': 'resolution',
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -62,6 +71,19 @@ function parseArgs(argv) {
   if (opts.root === null) return null;
   // The second call of a sculta job needs only the job id.
   if (opts.job !== null) return opts;
+
+  if (opts.lengthMm !== null) {
+    const length = Number(opts.lengthMm);
+    if (!Number.isFinite(length) || length <= 0) return null;
+    opts.lengthMm = length;
+  }
+  // A prop name only makes sense for a prop job, which is the one given by --length-mm.
+  if (opts.prop !== null && (opts.prop === '' || opts.lengthMm === null)) return null;
+  if (opts.resolution !== null) {
+    const resolution = Number(opts.resolution);
+    if (!/^\d+$/.test(opts.resolution) || resolution < RESOLUTION_MIN || resolution > RESOLUTION_MAX) return null;
+    opts.resolution = resolution;
+  }
   return opts.document !== null && opts.image !== null ? opts : null;
 }
 
@@ -122,13 +144,16 @@ async function runStub({ skillDir, runner, jobDir, input }) {
 }
 
 /** A real route: generate, then prepare the mesh, then preview, all with the route's Python. */
-async function runReal({ skillDir, runner, dataDir, manifest, route, ready, jobDir, input, scale, profile, budget }) {
+async function runReal({ skillDir, runner, dataDir, manifest, route, ready, jobDir, input, scale, profile, budget, resolution }) {
   const python = ready.python;
   const env = { ...process.env, ...(ready.env ?? {}) };
   const readyJson = path.join(installDir(dataDir, manifest), 'ready.json');
   const gen = await runner(
     python,
-    [path.join(skillDir, 'providers', route, 'scripts', 'generate.py'), '--image', input, '--out-dir', jobDir, '--ready', readyJson],
+    [
+      path.join(skillDir, 'providers', route, 'scripts', 'generate.py'), '--image', input, '--out-dir', jobDir, '--ready', readyJson,
+      ...(resolution !== null ? ['--resolution', String(resolution)] : []),
+    ],
     { cwd: jobDir, env },
   );
   if (gen.code !== 0) {
@@ -188,27 +213,45 @@ export async function runMiniature({
   runner = defaultRunner,
   now = () => new Date(),
   readyFor = () => null,
+  lengthMm = null,
+  prop = null,
+  resolution = null,
 }) {
+  // A prop is made only by the sculta route, so the route is fixed and nothing falls back.
+  const isProp = lengthMm !== null;
+  if (isProp && route !== null && route !== 'sculta') {
+    return failed('route-not-allowed', `a prop is made only by the sculta route, not by ${route}`);
+  }
+  if (isProp && exclude.includes('sculta')) {
+    return failed('route-excluded', 'the sculta route is the only route for a prop and it was excluded');
+  }
   const providers = loadProviders(skillDir);
   const readyOf = (id) => (id === 'stub' ? {} : readyFor(id));
-  const pick = (excluded) => selectRoute({ skillDir, platform, arch, memoryGb, isReady: (id) => readyOf(id) !== null, route, exclude: excluded });
+  const pick = (excluded) => selectRoute({
+    skillDir, platform, arch, memoryGb, isReady: (id) => readyOf(id) !== null, route: isProp ? 'sculta' : route, exclude: excluded,
+  });
 
-  // 1. Scale of the sheet, from the scale command.
-  const scaleRun = await runner(
-    process.execPath,
-    [path.join(skillDir, 'scripts', 'miniature-scale.mjs'), root, '--document', document],
-    { cwd: root },
-  );
-  const scaleOut = parseKeyValues(scaleRun.stdout);
-  if (scaleRun.code !== 0) {
-    return failed(scaleOut.error ?? 'scale-failed', scaleOut.message ?? 'the scale of the sheet cannot be read');
+  // 1. Scale: a sheet is measured by the scale command; a prop takes its length from the master.
+  let scale;
+  if (isProp) {
+    scale = { subject: 'prop', name: prop, length_mm: lengthMm, source: 'prop' };
+  } else {
+    const scaleRun = await runner(
+      process.execPath,
+      [path.join(skillDir, 'scripts', 'miniature-scale.mjs'), root, '--document', document],
+      { cwd: root },
+    );
+    const scaleOut = parseKeyValues(scaleRun.stdout);
+    if (scaleRun.code !== 0) {
+      return failed(scaleOut.error ?? 'scale-failed', scaleOut.message ?? 'the scale of the sheet cannot be read');
+    }
+    scale = {
+      size: scaleOut.size,
+      height_mm: Number(scaleOut.height_mm),
+      base_mm: Number(scaleOut.base_mm),
+      source: scaleOut.source,
+    };
   }
-  const scale = {
-    size: scaleOut.size,
-    height_mm: Number(scaleOut.height_mm),
-    base_mm: Number(scaleOut.base_mm),
-    source: scaleOut.source,
-  };
 
   // 2. Route choice.
   let sel = pick(exclude);
@@ -216,7 +259,12 @@ export async function runMiniature({
     return { result: 'unavailable', reason: sel.reason, disk_mb: sel.disk_mb, candidates: sel.candidates };
   }
   if (readyOf(sel.route) === null) {
-    return { result: 'unavailable', reason: 'not-installed', disk_mb: sel.disk_mb, candidates: sel.candidates ?? [sel.route] };
+    return {
+      result: 'unavailable',
+      reason: 'not-installed',
+      disk_mb: sel.disk_mb,
+      candidates: isProp ? [sel.route] : (sel.candidates ?? [sel.route]),
+    };
   }
   if (!fs.existsSync(path.join(root, image))) return failed('image-missing', `${image} cannot be read`);
 
@@ -243,6 +291,7 @@ export async function runMiniature({
       weights_revision: null,
       scale,
       print: profile,
+      resolution,
       created: created.toISOString(),
     });
     return {
@@ -252,9 +301,10 @@ export async function runMiniature({
       route: sel.route,
       script: rel(path.join(jobDir, SCRIPT_NAME)),
       reference: rel(input),
-      height_mm: scale.height_mm,
-      base_mm: scale.base_mm,
-      base_thickness_mm: profile.base_thickness_mm,
+      // A prop has no height, base or base thickness: its length is the only measure.
+      ...(isProp
+        ? { subject: 'prop', length_mm: scale.length_mm, name: scale.name }
+        : { height_mm: scale.height_mm, base_mm: scale.base_mm, base_thickness_mm: profile.base_thickness_mm }),
     };
   }
 
@@ -276,6 +326,7 @@ export async function runMiniature({
       scale,
       print: profile,
       budget_triangles: budget,
+      resolution,
       created: created.toISOString(),
     });
 
@@ -284,6 +335,8 @@ export async function runMiniature({
       : await runReal({
         skillDir, runner, dataDir: resolveDataDir(dataDir), manifest, route: current, ready: readyOf(current),
         jobDir, input, scale, profile, budget,
+        // Only TripoSR takes a resolution; the other routes ignore the option.
+        resolution: current === 'triposr' ? resolution : null,
       });
 
     if (out.ok) {
@@ -332,13 +385,15 @@ export async function finishScultaJob({
   const ready = readyFor('sculta');
   if (!ready) return failed('not-installed', 'the Sculta program is not installed');
 
-  const run = await runSculta({
-    jobDir,
-    binary: ready.binary,
-    heightMm: jobData.scale?.height_mm,
-    baseMm: jobData.scale?.base_mm,
-    baseThicknessMm: jobData.print?.base_thickness_mm,
-  });
+  const run = await runSculta(jobData.scale?.subject === 'prop'
+    ? { jobDir, binary: ready.binary, lengthMm: jobData.scale.length_mm }
+    : {
+      jobDir,
+      binary: ready.binary,
+      heightMm: jobData.scale?.height_mm,
+      baseMm: jobData.scale?.base_mm,
+      baseThicknessMm: jobData.print?.base_thickness_mm,
+    });
   if (!run.ok) return failed(run.error, run.message);
   return {
     result: 'ok',
@@ -383,6 +438,9 @@ async function main() {
       // YLLIR_MINIATURE_ROUTE exists for the testbench only, like YLLIR_CODEX_BIN for images.
       route: args.route ?? (process.env.YLLIR_MINIATURE_ROUTE || null),
       exclude: args.exclude,
+      lengthMm: args.lengthMm,
+      prop: args.prop,
+      resolution: args.resolution,
       memoryGb: os.totalmem() / GIB,
       readyFor,
     });

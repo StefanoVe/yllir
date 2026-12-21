@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // Runs one Sculta script in a miniature job folder: evaluates model.sculta to prepared.stl and
 // preview.png, checks the mesh against the sheet's scale, and writes prepare.json and generate.json.
-// Usage: node sculta-run.mjs --job-dir <abs> --binary <abs> --height-mm <n> --base-mm <n> --base-thickness-mm <n>
+// Two modes, exactly one of them:
+//   creature: --height-mm <n> --base-mm <n> --base-thickness-mm <n>
+//   prop:     --length-mm <n>  (the longest side must match; no base is checked)
+// Usage: node sculta-run.mjs --job-dir <abs> --binary <abs> (creature options | --length-mm <n>)
 // Exit codes: 0 ok, 1 failed, 2 usage error.
 
 import fs from 'node:fs';
@@ -17,8 +20,10 @@ const HEIGHT_TOLERANCE = 0.05; // relative, for the height of the figure
 const BASE_MAX_FACTOR = 1.05; // the footprint may be at most 5% larger than the base
 const BASE_MIN_FACTOR = 0.7; // and at least 30% smaller
 const GROUND_TOLERANCE_MM = 0.05; // the lowest point must stand on z = 0
-const USAGE = 'usage: node sculta-run.mjs --job-dir <abs> --binary <abs> --height-mm <n> '
-  + '--base-mm <n> --base-thickness-mm <n>';
+const LENGTH_TOLERANCE = 0.05; // relative, for the longest side of a prop
+const CREATURE_KEYS = ['heightMm', 'baseMm', 'baseThicknessMm'];
+const USAGE = 'usage: node sculta-run.mjs --job-dir <abs> --binary <abs> '
+  + '(--height-mm <n> --base-mm <n> --base-thickness-mm <n> | --length-mm <n>)';
 
 const round2 = (n) => Math.round(n * 100) / 100;
 
@@ -40,8 +45,11 @@ function writeJson(file, value) {
   fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-/** Checks the measured mesh against the sheet. Returns null when it passes, else { error, message }. */
-function checkMesh(inv, { heightMm, baseMm }) {
+/**
+ * Checks the measured mesh against the sheet. `mode` is either { heightMm, baseMm } (creature)
+ * or { lengthMm } (prop). Returns null when it passes, else { error, message }.
+ */
+function checkMesh(inv, mode) {
   if (inv.watertight !== true || inv.components !== 1) {
     return {
       error: 'not-closed',
@@ -56,6 +64,17 @@ function checkMesh(inv, { heightMm, baseMm }) {
     };
   }
   const [sx, sy, sz] = inv.size;
+  if (mode.lengthMm !== undefined) {
+    const longest = Math.max(sx, sy, sz);
+    if (Math.abs(longest - mode.lengthMm) > LENGTH_TOLERANCE * mode.lengthMm) {
+      return {
+        error: 'wrong-length',
+        message: `longest side is ${round2(longest)} mm, expected ${mode.lengthMm} mm`,
+      };
+    }
+    return null;
+  }
+  const { heightMm, baseMm } = mode;
   if (Math.abs(sz - heightMm) > HEIGHT_TOLERANCE * heightMm) {
     return {
       error: 'wrong-height',
@@ -90,11 +109,22 @@ export async function runSculta({
   heightMm,
   baseMm,
   baseThicknessMm,
+  lengthMm,
   runner = defaultRunner,
 }) {
-  requirePositive('heightMm', heightMm);
-  requirePositive('baseMm', baseMm);
-  requirePositive('baseThicknessMm', baseThicknessMm);
+  // Exactly one mode: a prop gives only lengthMm; a creature gives all three creature values.
+  const propMode = lengthMm !== undefined;
+  const creatureGiven = heightMm !== undefined || baseMm !== undefined || baseThicknessMm !== undefined;
+  if (propMode && creatureGiven) {
+    throw new Error('give either lengthMm (prop) or heightMm, baseMm and baseThicknessMm (creature), not both');
+  }
+  if (propMode) {
+    requirePositive('lengthMm', lengthMm);
+  } else {
+    requirePositive('heightMm', heightMm);
+    requirePositive('baseMm', baseMm);
+    requirePositive('baseThicknessMm', baseThicknessMm);
+  }
 
   // 1. The script must exist.
   if (!fs.existsSync(path.join(jobDir, SCRIPT_NAME))) {
@@ -124,7 +154,7 @@ export async function runSculta({
   } catch {
     return { ok: false, error: 'inspect-failed', message: 'the mesh could not be measured' };
   }
-  const failure = checkMesh(inv, { heightMm, baseMm });
+  const failure = checkMesh(inv, propMode ? { lengthMm } : { heightMm, baseMm });
   if (failure) return { ok: false, error: failure.error, message: failure.message };
 
   // 4. Record what the job made.
@@ -140,7 +170,7 @@ export async function runSculta({
 function parseArgs(argv) {
   const valued = {
     '--job-dir': 'jobDir', '--binary': 'binary', '--height-mm': 'heightMm',
-    '--base-mm': 'baseMm', '--base-thickness-mm': 'baseThicknessMm',
+    '--base-mm': 'baseMm', '--base-thickness-mm': 'baseThicknessMm', '--length-mm': 'lengthMm',
   };
   const opts = {};
   for (let i = 0; i < argv.length; i++) {
@@ -151,8 +181,12 @@ function parseArgs(argv) {
     opts[valued[arg]] = value;
     i++;
   }
-  const numbers = ['heightMm', 'baseMm', 'baseThicknessMm'];
-  if (!opts.jobDir || !opts.binary || numbers.some((k) => opts[k] === undefined)) return null;
+  if (!opts.jobDir || !opts.binary) return null;
+  // Exactly one mode: the prop length alone, or all three creature values.
+  const propMode = opts.lengthMm !== undefined;
+  const creatureGiven = CREATURE_KEYS.some((k) => opts[k] !== undefined);
+  if (propMode === creatureGiven) return null;
+  const numbers = propMode ? ['lengthMm'] : CREATURE_KEYS;
   for (const k of numbers) {
     opts[k] = Number(opts[k]);
     if (!Number.isFinite(opts[k]) || opts[k] <= 0) return null;

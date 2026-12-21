@@ -187,3 +187,71 @@ test('real sculta binary builds a 20x20x22 mm figure', { skip: !process.env.SCUL
   const res = await runSculta({ binary: process.env.SCULTA_BIN, jobDir, heightMm: 22, baseMm: 20, baseThicknessMm: 2 });
   assert.equal(res.ok, true, JSON.stringify(res));
 });
+
+// ---- prop mode: lengthMm instead of height, base and base thickness ----
+
+const PROP = { binary: '/opt/sculta', lengthMm: 22 };
+
+test('prop mode: a closed model on the ground with the longest side at the length passes', async () => {
+  const jobDir = newJob();
+  const { runner } = fakeRunner({ inv: { ...GOOD, size: [10, 10, 22] } });
+  const res = await runSculta({ ...PROP, jobDir, runner });
+  assert.deepEqual(res, { ok: true, size: [10, 10, 22] });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(jobDir, 'generate.json'), 'utf8')), {
+    tool_version: '0.4.7', unit: 'mm',
+  });
+});
+
+test('prop mode: no base is checked, a wide prop passes when its longest side matches', async () => {
+  const jobDir = newJob();
+  const { runner } = fakeRunner({ inv: { ...GOOD, size: [40, 5, 22] } });
+  const res = await runSculta({ binary: '/opt/sculta', lengthMm: 40, jobDir, runner });
+  assert.equal(res.ok, true);
+});
+
+test('prop mode: longest side more than 5% off is wrong-length with the message format', async () => {
+  const jobDir = newJob();
+  const long = await runSculta({ ...PROP, jobDir, runner: fakeRunner({ inv: { ...GOOD, size: [10, 10, 25] } }).runner });
+  assert.equal(long.error, 'wrong-length');
+  assert.equal(long.message, 'longest side is 25 mm, expected 22 mm');
+  const short = await runSculta({ ...PROP, jobDir, runner: fakeRunner({ inv: { ...GOOD, size: [10, 10, 20] } }).runner });
+  assert.equal(short.error, 'wrong-length');
+});
+
+test('prop mode: within 5% passes, just over fails', async () => {
+  const jobDir = newJob();
+  const inside = await runSculta({ ...PROP, jobDir, runner: fakeRunner({ inv: { ...GOOD, size: [10, 10, 23] } }).runner });
+  assert.equal(inside.ok, true);
+  const outside = await runSculta({ ...PROP, jobDir, runner: fakeRunner({ inv: { ...GOOD, size: [10, 10, 23.3] } }).runner });
+  assert.equal(outside.error, 'wrong-length');
+});
+
+test('prop mode: an open mesh is not-closed and a floating one is not-on-ground', async () => {
+  const jobDir = newJob();
+  const open = await runSculta({ ...PROP, jobDir, runner: fakeRunner({ inv: { ...GOOD, watertight: false } }).runner });
+  assert.equal(open.error, 'not-closed');
+  const floating = await runSculta({ ...PROP, jobDir, runner: fakeRunner({ inv: { ...GOOD, bbox_min: [-10, -10, 1.5] } }).runner });
+  assert.equal(floating.error, 'not-on-ground');
+});
+
+test('the two modes cannot be mixed, and an empty mode is refused', async () => {
+  const jobDir = newJob();
+  const { runner } = fakeRunner();
+  await assert.rejects(runSculta({ ...base, lengthMm: 22, jobDir, runner }), /not both/);
+  await assert.rejects(runSculta({ binary: '/opt/sculta', jobDir, runner }), /heightMm must be a positive number/);
+  await assert.rejects(runSculta({ binary: '/opt/sculta', lengthMm: -1, jobDir, runner }), /lengthMm must be a positive number/);
+});
+
+test('command line: prop mode takes --length-mm alone, and mixing modes is a usage error', () => {
+  const jobDir = newJob({ script: false });
+  const mixed = spawnSync(process.execPath, [SCRIPT_PATH, '--job-dir', jobDir, '--binary', '/nonexistent',
+    '--length-mm', '22', '--height-mm', '22'], { encoding: 'utf8' });
+  assert.equal(mixed.status, 2);
+  const partial = spawnSync(process.execPath, [SCRIPT_PATH, '--job-dir', jobDir, '--binary', '/nonexistent',
+    '--height-mm', '22', '--base-mm', '20'], { encoding: 'utf8' });
+  assert.equal(partial.status, 2);
+  const prop = spawnSync(process.execPath, [SCRIPT_PATH, '--job-dir', jobDir, '--binary', '/nonexistent',
+    '--length-mm', '22'], { encoding: 'utf8' });
+  assert.equal(prop.status, 1);
+  assert.match(prop.stdout, /^result: failed\nerror: script-missing\n/);
+});

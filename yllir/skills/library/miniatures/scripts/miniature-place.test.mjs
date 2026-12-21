@@ -251,3 +251,64 @@ test('the CLI prints result, paths and the exit line', () => {
   assert.match(res.stdout, /^name: ogre$/m);
   assert.match(res.stdout, /^exit: 0$/m);
 });
+
+// ---- props: file names and provenance ----
+
+/** A job whose scale is a prop, with the given name (or null). */
+function propJob(root, name) {
+  return makeJob(root, 'job-1', {
+    job: { scale: { subject: 'prop', name, length_mm: 40, source: 'prop' } },
+  });
+}
+
+test('a prop job is placed as <sheet slug>-<prop slug> with accents removed', () => {
+  const root = makeRoot();
+  propJob(root, 'Bastón di Àrgento!');
+  const result = placeMiniature({ ...baseArgs({ root }) });
+  assert.equal(result.result, 'ok');
+  assert.equal(result.name, 'ogre-baston-di-argento');
+  assert.equal(result.stl, 'sheets/3d/ogre-baston-di-argento.stl');
+  assert.equal(result.preview, 'sheets/3d/ogre-baston-di-argento-preview.png');
+  assert.equal(result.provenance, 'sheets/3d/ogre-baston-di-argento.provenance.yaml');
+  assert.equal(readText(path.join(root, result.stl)), 'stl-job-1');
+});
+
+test('a prop provenance records subject, name and length in its scale block', () => {
+  const root = makeRoot();
+  propJob(root, 'Spada lunga');
+  placeMiniature({ ...baseArgs({ root }) });
+  const text = readText(path.join(root, 'sheets/3d/ogre-spada-lunga.provenance.yaml'));
+  const lines = text.split('\n');
+  assert.ok(lines.includes('  subject: "prop"'), text);
+  assert.ok(lines.includes('  name: "Spada lunga"'), text);
+  assert.ok(lines.includes('  length_mm: 40'), text);
+  assert.ok(lines.includes('  source: "prop"'), text);
+});
+
+test('a second prop with the same name gets a numbered name and no file is overwritten', () => {
+  const root = makeRoot();
+  propJob(root, 'Spada lunga');
+  placeMiniature({ ...baseArgs({ root }) });
+  const second = placeMiniature({ ...baseArgs({ root }) });
+  assert.equal(second.name, 'ogre-spada-lunga-2');
+  assert.equal(readText(path.join(root, 'sheets/3d/ogre-spada-lunga.stl')), 'stl-job-1');
+});
+
+test('a prop without a name keeps the sheet names and records subject and length', () => {
+  const root = makeRoot();
+  propJob(root, null);
+  const result = placeMiniature({ ...baseArgs({ root }) });
+  assert.equal(result.name, 'ogre');
+  const text = readText(path.join(root, 'sheets/3d/ogre.provenance.yaml'));
+  assert.ok(text.split('\n').includes('  subject: "prop"'), text);
+  assert.ok(text.split('\n').includes('  length_mm: 40'), text);
+});
+
+test('a creature provenance keeps its scale block with no subject line', () => {
+  const root = makeRoot();
+  makeJob(root);
+  placeMiniature({ ...baseArgs({ root }) });
+  const text = readText(path.join(root, 'sheets/3d/ogre.provenance.yaml'));
+  assert.equal(text.includes('subject:'), false);
+  assert.equal(text.includes('length_mm:'), false);
+});

@@ -136,6 +136,16 @@ function freeName(placedDir, slug) {
   }
 }
 
+/** Lowercase ASCII words joined by '-': accents removed, every other run of characters becomes one '-'. */
+function slugify(text) {
+  return String(text)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
 /**
  * Places one checked job under the sheet folder. Returns { result: 'ok', name, stl, preview,
  * provenance } with campaign-relative paths, or { result: 'refused', error, message }.
@@ -164,9 +174,13 @@ export function placeMiniature({
   const sheetFile = path.join(root, jobData.document);
   const sheetDir = path.dirname(sheetFile);
   const slug = path.basename(jobData.document, '.md');
+  const isProp = jobData.scale?.subject === 'prop';
+  const propName = isProp && jobData.scale.name !== null && jobData.scale.name !== undefined ? jobData.scale.name : null;
+  // A prop named in the job gets its own files next to the sheet's, so both can be placed.
+  const baseName = propName === null ? slug : `${slug}-${slugify(propName) || 'prop'}`;
   const placedDir = path.join(sheetDir, '3d');
   fs.mkdirSync(placedDir, { recursive: true });
-  const name = freeName(placedDir, slug);
+  const name = freeName(placedDir, baseName);
 
   const stlFile = path.join(placedDir, `${name}.stl`);
   const previewFile = path.join(placedDir, `${name}-preview.png`);
@@ -189,6 +203,8 @@ export function placeMiniature({
       height_mm: jobData.scale?.height_mm ?? null,
       base_mm: jobData.scale?.base_mm ?? null,
       source: jobData.scale?.source ?? null,
+      // Only a prop records what it is and its length; a creature keeps the block above as it is.
+      ...(isProp ? { subject: 'prop', name: propName, length_mm: jobData.scale.length_mm ?? null } : {}),
     },
     date: now().toISOString(),
     repairs: repairsFrom(prepare),

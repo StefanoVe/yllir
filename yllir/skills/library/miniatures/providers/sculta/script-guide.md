@@ -40,6 +40,34 @@ arm = cyl(1.2, 9, segs=16) | move(4.0, 0, 16)
 fig = base | add(legs) | add(torso) | add(head) | add(arm)
 ```
 
+## Props and objects
+
+For `subject: prop` the sizes are different: there is no base and no height. Use `length_mm` (the longest side) and the object as it lies.
+
+- No round base. The object lies or stands on its own flattest face; its lowest point is exactly z = 0.
+- ONE connected solid: every part overlaps another part.
+- The longest side is exactly `length_mm`.
+- A tall thin object (cane, staff, spear) lying flat needs a flat underside: build it with a flat bottom (a box, or a cylinder cut flat) so it prints without supports.
+- The second call checks: closed single solid, lowest point z = 0, longest side within 5% of `length_mm`. No base checks.
+
+Verified example: a 150 cm real cane at 18 mm per metre is 27 mm long. The shaft is 2 mm across (the least for a cane this short and thin), with a round knob 3 mm across at one end, lying flat:
+
+```
+# A cane lying flat: 27 mm long, 2 mm square shaft, round knob at one end
+shaft = box(27, 2, 2) | move(13.5, 0, 1)
+knob = cyl(1.5, 2) | move(1.5, 0, 1)
+cane = shaft | add(knob)
+```
+
+Checked with `-u mm --profile print --strict`: OK, `watertight true`, `components 1`, size 27.00 x 3.00 x 2.00 mm, lowest point z = 0.
+
+## Printable proportions
+
+- The smallest limb or part is at least 1.2 mm thick.
+- A part held far from the body (a cane, a raised arm) is connected to the body at both ends, or made thicker.
+- Prefer a short, strong silhouette over a long, thin one.
+- Accessories (a knob, a buckle, a hilt) overlap the body or the object, so they are fused, not touching.
+
 ## Error codes
 
 The second call prints `error` and `message`. Correct only what the code names, then run the second call again. At most 3 corrections in total.

@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadAdapter, pluginRootFromHere } from '../../../../../scripts/lib/adapter.mjs';
-import { miniatureScale } from './scale.mjs';
+import { miniatureScale, propScale, PROP_MM_PER_M } from './scale.mjs';
 
 const dnd = loadAdapter(pluginRootFromHere(), 'dnd-2024');
 assert.equal(dnd.ok, true, 'the dnd-2024 adapter must load for these tests');
@@ -104,4 +104,68 @@ test('an adapter without miniature_scale gives the core fallback 32 / 25', () =>
 test('a missing adapter gives the core fallback 32 / 25', () => {
   const result = miniatureScale({ markdown: sheet('# Orco\n'), adapter: null, language: 'it' });
   assert.deepEqual(result, { size: 'unknown', height_mm: 32, base_mm: 25, source: 'fallback' });
+});
+
+test('PROP_MM_PER_M is 18 millimetres of miniature per real metre', () => {
+  assert.equal(PROP_MM_PER_M, 18);
+});
+
+test('a line naming the prop gives its measure: 1,5 m is 150 cm and 27 mm', () => {
+  const result = propScale({ markdown: sheet('# Mago\n\nUn bastone di quercia lungo 1,5 m.'), name: 'bastone' });
+  assert.deepEqual(result, { subject: 'prop', name: 'bastone', source: 'sheet', real_cm: 150, length_mm: 27 });
+});
+
+test('the name is matched as a whole word, case-insensitively', () => {
+  const result = propScale({ markdown: sheet('# Mago\n\nIl BASTONE vale 2 m.\nBastoncino: 9 m.'), name: 'bastone' });
+  assert.deepEqual(result, { subject: 'prop', name: 'bastone', source: 'sheet', real_cm: 200, length_mm: 36 });
+});
+
+test('the largest measure on the line is taken', () => {
+  const result = propScale({ markdown: sheet('# Mago\n\nBastone: 80 cm, arriva a 1,2 m.'), name: 'Bastone' });
+  assert.equal(result.real_cm, 120);
+});
+
+test('the sheet own subject reads a labelled row Lunghezza in bold', () => {
+  const result = propScale({ markdown: sheet('# Scettro\n\n**Lunghezza**: 60 cm'), name: undefined });
+  assert.deepEqual(result, { subject: 'prop', name: 'Scettro', source: 'sheet', real_cm: 60, length_mm: 10.8 });
+});
+
+test('a table row Length with feet converts 3 ft to 91,4 cm', () => {
+  const result = propScale({ markdown: sheet('# Lancia\n\n| Length | 3 ft |\n|---|---|\n'), name: undefined });
+  assert.equal(result.real_cm, 91.4);
+  assert.equal(result.length_mm, 16.5);
+});
+
+test('inches convert with 2,54 cm each: 10 in is 25,4 cm', () => {
+  const result = propScale({ markdown: sheet('# Chiave\n\nDimensioni: 10 in'), name: undefined });
+  assert.equal(result.real_cm, 25.4);
+});
+
+test('millimetres convert: 500 mm is 50 cm', () => {
+  const result = propScale({ markdown: sheet('# Chiave\n\nAltezza: 500 mm'), name: undefined });
+  assert.equal(result.real_cm, 50);
+  assert.equal(result.length_mm, 9);
+});
+
+test('a labelled row is not used for a prop that is not the sheet subject', () => {
+  const result = propScale({ markdown: sheet('# Mago\n\nLunghezza: 2 m'), name: 'Anello' });
+  assert.deepEqual(result, { subject: 'prop', name: 'Anello', source: 'unknown' });
+});
+
+test('no measure gives source unknown with no length', () => {
+  const result = propScale({ markdown: sheet('# Anello\n\nD\'argento.'), name: undefined });
+  assert.deepEqual(result, { subject: 'prop', name: 'Anello', source: 'unknown' });
+});
+
+test('a measure only inside the master-only block is not read', () => {
+  const result = propScale({
+    markdown: sheet('# Anello\n\nD\'argento.\n\n<!-- master -->\nLunghezza: 3 m\n<!-- /master -->\n'),
+    name: undefined,
+  });
+  assert.deepEqual(result, { subject: 'prop', name: 'Anello', source: 'unknown' });
+});
+
+test('a master value wins over the sheet and gives source master', () => {
+  const result = propScale({ markdown: sheet('# Mago\n\nBastone lungo 1,5 m.'), name: 'bastone', realCm: 200 });
+  assert.deepEqual(result, { subject: 'prop', name: 'bastone', source: 'master', real_cm: 200, length_mm: 36 });
 });

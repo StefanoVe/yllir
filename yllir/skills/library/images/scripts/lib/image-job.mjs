@@ -27,6 +27,22 @@ export const MINIATURE_TEMPLATE =
 /** Negative prompt of every miniature job. */
 export const MINIATURE_NEGATIVE =
   'colour, texture, background, floor, shadow, scenery, text, multiple figures, cropped, outstretched arms, spread wings, raised weapon, flowing cape';
+
+/** Fixed English wrapper of a miniature job for an object or a prop: same constraints, adapted to one object. */
+export const MINIATURE_OBJECT_TEMPLATE =
+  'Technical reference image for a 3D printed miniature. One single object of: {SUBJECT_DESCRIPTION}. ' +
+  'Monochrome: one single neutral grey colour, shading by light and dark only, no other colours, no texture patterns. ' +
+  'Fully transparent background (real alpha), no floor, no ground, no shadow, no scenery, no text, no frame. ' +
+  'The whole object with empty margins on every side, near-frontal three-quarter view, standing upright on its own base. ' +
+  'Made for printing: one solid piece, the base flat on one level plane, no thin or detached parts, nothing floating.';
+
+/** Negative prompt of every miniature job for an object or a prop. */
+export const MINIATURE_OBJECT_NEGATIVE =
+  'colour, texture, background, floor, shadow, scenery, text, multiple objects, person, hand, cropped, detached parts, floating parts';
+
+/** Kinds of sheet that are drawn as a creature (figure wrapper); any other kind is drawn as an object. */
+const FIGURE_KINDS = new Set(['creature', 'character']);
+const MAX_PROP = 120;
 const OPERATIONS = new Set(['generate', 'remove_background']);
 const STYLE_ID = /^[a-z0-9][a-z0-9_-]*$/;
 const JOB_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -81,6 +97,19 @@ function metadataLines(rawText) {
 function isItemDocument(rawText) {
   const block = metadataLines(rawText);
   return block !== null && ITEM_KIND.test(block.join('\n'));
+}
+
+/**
+ * True when the metadata block declares a kind other than creature or character.
+ * A sheet with no kind is drawn as a figure, as before (never the body).
+ */
+function isObjectDocument(rawText) {
+  const block = metadataLines(rawText);
+  if (block === null) return false;
+  const line = block.find((item) => /^kind:/.test(item));
+  if (line === undefined) return false;
+  const kind = line.slice('kind:'.length).trim().replace(/^["']|["']$/g, '');
+  return kind !== '' && !FIGURE_KINDS.has(kind);
 }
 
 /** Fixed English request of every map job; C and R are the grid size. */
@@ -258,7 +287,8 @@ function loadStyle(rootAbs, rel, config, forcedStyle = null) {
  * plan (`reference`) that must be a file under `.campaign/state/maps/`.
  * @param {{ root: string, document: string, operation: 'generate'|'remove_background',
  *   request?: string, image?: string|null, seed?: number, purpose?: 'image'|'map'|'miniature',
- *   cells?: {cols: number, rows: number}|null, reference?: string|null }} args
+ *   cells?: {cols: number, rows: number}|null, reference?: string|null, prop?: string|null }} args
+ *   A miniature job takes `prop` (the prop name): it is drawn alone with the object wrapper.
  * @returns {{ ok: true, jobId: string, jobDir: string, job: object } | { ok: false, error: string, message: string }}
  */
 export function buildJob({
@@ -271,12 +301,17 @@ export function buildJob({
   purpose = 'image',
   cells = null,
   reference = null,
+  prop = null,
 } = {}) {
   if (!OPERATIONS.has(operation)) return fail('bad-operation', 'operation must be generate or remove_background');
   if (purpose !== 'image' && purpose !== 'map' && purpose !== 'miniature') {
     return fail('bad-purpose', 'purpose must be image, map or miniature');
   }
   const isMiniature = purpose === 'miniature';
+  if (prop !== null && !isMiniature) return fail('bad-prop', 'a prop is only allowed in a miniature job');
+  if (prop !== null && (typeof prop !== 'string' || prop.trim() === '' || prop.length > MAX_PROP || /[\r\n]/.test(prop))) {
+    return fail('bad-prop', `prop must be a one-line name of at most ${MAX_PROP} characters`);
+  }
   if (isMiniature && operation !== 'generate') return fail('bad-operation', 'a miniature job only supports generate');
   const isMap = purpose === 'map';
   if (isMap && operation !== 'generate') return fail('bad-operation', 'a map job only supports generate');
@@ -321,9 +356,13 @@ export function buildJob({
   let input = null;
   if (isMiniature) {
     // No campaign style: the wrapper alone sets the look, so a missing style is not an error.
+    // A prop, or a sheet of another kind than creature or character, is drawn as one object.
+    const isObject = prop !== null || isObjectDocument(rawText);
+    const description = prop === null ? subjectDescription(pub) : [prop.trim(), subjectDescription(pub)].filter((p) => p !== '').join(' ');
+    const template = isObject ? MINIATURE_OBJECT_TEMPLATE : MINIATURE_TEMPLATE;
     const correction = note === '' ? '' : ` Correction: ${note.replace(/\.$/, '')}.`;
-    prompt = `${MINIATURE_TEMPLATE.split(PLACEHOLDER).join(subjectDescription(pub))}${correction}`;
-    negative = MINIATURE_NEGATIVE;
+    prompt = `${template.split(PLACEHOLDER).join(description)}${correction}`;
+    negative = isObject ? MINIATURE_OBJECT_NEGATIVE : MINIATURE_NEGATIVE;
     width = MINIATURE_SIZE;
     height = MINIATURE_SIZE;
   } else if (operation === 'generate') {
