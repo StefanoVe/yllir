@@ -85,6 +85,25 @@ function repairsFrom(prepare) {
   return repairs;
 }
 
+/**
+ * The fidelity block of the provenance, from the job's fidelity.json (written by miniature-fidelity).
+ * Scores are those of the last recorded attempt; a last retry means the loop gave up.
+ */
+function fidelityFrom(fidelity) {
+  const attempts = Array.isArray(fidelity?.attempts) ? fidelity.attempts : [];
+  const last = attempts[attempts.length - 1];
+  if (!last) {
+    return { attempts: 0, verdict: 'not-reviewed', details: null, pose: null, style: null };
+  }
+  return {
+    attempts: attempts.length,
+    verdict: last.verdict === 'accept' ? 'accept' : 'give-up',
+    details: last.details ?? null,
+    pose: last.pose ?? null,
+    style: last.style ?? null,
+  };
+}
+
 /** The settings of the route run, from generate.json when present. */
 function settingsFrom(generate) {
   if (!generate) return {};
@@ -198,6 +217,7 @@ export function placeMiniature({
       fallback_from: jobData.fallback_from ?? null,
     },
     settings: settingsFrom(readJson(path.join(jobDir, 'generate.json'))),
+    fidelity: fidelityFrom(readJson(path.join(jobDir, 'fidelity.json'))),
     scale: {
       size: jobData.scale?.size ?? null,
       height_mm: jobData.scale?.height_mm ?? null,

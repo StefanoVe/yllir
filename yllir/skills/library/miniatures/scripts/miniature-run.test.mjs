@@ -95,7 +95,7 @@ function makeFallbackSkill() {
 function makePluginRoot() {
   const pluginRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mini-run-plugin-'));
   fs.mkdirSync(path.join(pluginRoot, 'modules', 'third-party'), { recursive: true });
-  for (const id of [FIRST, 'triposr']) {
+  for (const id of [FIRST, 'triposr', 'hunyuan3d-mlx']) {
     const manifest = {
       id,
       repository: 'https://example.invalid/repo.git',
@@ -180,8 +180,8 @@ test('stub route end to end with the real runner builds every job file and a job
     assert.equal(job.code_commit, null);
     assert.equal(job.weights_revision, null);
     assert.deepEqual(job.scale, { size: 'large', height_mm: 56, base_mm: 50, source: 'adapter' });
-    assert.equal(job.print.size_mb.target, 20);
-    assert.equal(job.budget_triangles, 399998);
+    assert.equal(job.print.size_mb.target, 50);
+    assert.equal(job.budget_triangles, 999998);
     assert.equal(job.created, FIXED.toISOString());
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -216,15 +216,15 @@ test('first use with no route ready is unavailable, not-installed, with disk_mb'
     });
     assert.equal(result.result, 'unavailable');
     assert.equal(result.reason, 'not-installed');
-    assert.equal(result.disk_mb, 2);
-    assert.deepEqual(result.candidates, ['sculta', 'triposr']);
+    assert.equal(result.disk_mb, 5500);
+    assert.deepEqual(result.candidates, ['hunyuan3d', 'sculta', 'triposr']);
     assert.equal(fs.existsSync(path.join(root, '.campaign')), false);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
-test('the Python steps receive no sheet text, title or secret word, and the budget is 399998', async () => {
+test('the Python steps receive no sheet text, title or secret word, and the budget is 999998', async () => {
   const root = makeCampaign();
   const pluginRoot = makePluginRoot();
   try {
@@ -246,7 +246,7 @@ test('the Python steps receive no sheet text, title or secret word, and the budg
       assert.equal(all.includes('Orco'), false);
     }
     const prepare = pythonCalls.find((c) => path.basename(c.args[0]) === 'prepare.py');
-    assert.equal(prepare.args[prepare.args.indexOf('--budget-triangles') + 1], '399998');
+    assert.equal(prepare.args[prepare.args.indexOf('--budget-triangles') + 1], '999998');
     assert.equal(prepare.args[prepare.args.indexOf('--up-axis') + 1], 'z');
     assert.ok(prepare.args.includes('--front-axis=+x'));
     assert.equal(prepare.args.includes('--front-axis'), false);
@@ -470,7 +470,7 @@ test('sculta second call with a failing script returns failed with error and mes
   }
 });
 
-test('sculta not installed gives unavailable with the sculta candidates first', async () => {
+test('nothing installed gives unavailable with the candidates in order, hunyuan3d first and its size', async () => {
   const root = makeCampaign();
   try {
     const { runner, pythonCalls } = fakeRunner();
@@ -481,8 +481,8 @@ test('sculta not installed gives unavailable with the sculta candidates first', 
     });
     assert.equal(result.result, 'unavailable');
     assert.equal(result.reason, 'not-installed');
-    assert.equal(result.disk_mb, 2);
-    assert.equal(result.candidates[0], 'sculta');
+    assert.equal(result.disk_mb, 5500);
+    assert.deepEqual(result.candidates, ['hunyuan3d', 'sculta', 'triposr']);
     assert.equal(pythonCalls.length, 0);
     assert.equal(fs.existsSync(path.join(root, '.campaign')), false);
   } finally {
@@ -712,7 +712,7 @@ test('--resolution goes to generate.py for triposr and is stored in job.json; ab
   }
 });
 
-test('--resolution is not passed to a route other than triposr', async () => {
+test('--resolution goes to generate.py of any Python route, not only triposr', async () => {
   const root = makeCampaign();
   const pluginRoot = makePluginRoot();
   const skill = makeFallbackSkill();
@@ -725,7 +725,7 @@ test('--resolution is not passed to a route other than triposr', async () => {
     });
     assert.equal(result.result, 'ok');
     const gen = pythonCalls.find((c) => path.basename(c.args[0]) === 'generate.py');
-    assert.equal(gen.args.includes('--resolution'), false);
+    assert.equal(gen.args[gen.args.indexOf('--resolution') + 1], '384');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(pluginRoot, { recursive: true, force: true });
@@ -755,5 +755,156 @@ test('the command line makes a prop job and reports sculta as not installed', ()
     if (/^reason: not-installed$/m.test(res.stdout)) assert.match(res.stdout, /^candidates: sculta$/m);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// ---- --seed (image-to-3D route) ----
+
+test('--seed goes to generate.py for triposr and is stored in job.json; absent gives no argument and no key', async () => {
+  const root = makeCampaign();
+  const pluginRoot = makePluginRoot();
+  try {
+    const withSeed = fakeRunner();
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      route: 'triposr', seed: 7, skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner: withSeed.runner, now: NOW, readyFor,
+    });
+    assert.equal(result.result, 'ok');
+    const gen = withSeed.pythonCalls.find((c) => path.basename(c.args[0]) === 'generate.py');
+    assert.equal(gen.args[gen.args.indexOf('--seed') + 1], '7');
+    const job = JSON.parse(fs.readFileSync(path.join(jobDirOf(root, result), 'job.json'), 'utf8'));
+    assert.equal(job.seed, 7);
+
+    const absent = fakeRunner();
+    const second = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      route: 'triposr', skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner: absent.runner, now: NOW, readyFor,
+    });
+    const gen2 = absent.pythonCalls.find((c) => path.basename(c.args[0]) === 'generate.py');
+    assert.equal(gen2.args.includes('--seed'), false);
+    const job2 = JSON.parse(fs.readFileSync(path.join(jobDirOf(root, second), 'job.json'), 'utf8'));
+    assert.equal(Object.hasOwn(job2, 'seed'), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(pluginRoot, { recursive: true, force: true });
+  }
+});
+
+test('--seed 0 is a real seed: it is passed and stored', async () => {
+  const root = makeCampaign();
+  const pluginRoot = makePluginRoot();
+  try {
+    const { runner, pythonCalls } = fakeRunner();
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      route: 'triposr', seed: 0, skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner, now: NOW, readyFor,
+    });
+    const gen = pythonCalls.find((c) => path.basename(c.args[0]) === 'generate.py');
+    assert.equal(gen.args[gen.args.indexOf('--seed') + 1], '0');
+    const job = JSON.parse(fs.readFileSync(path.join(jobDirOf(root, result), 'job.json'), 'utf8'));
+    assert.equal(job.seed, 0);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(pluginRoot, { recursive: true, force: true });
+  }
+});
+
+test('--seed goes to generate.py of any Python route, not only triposr', async () => {
+  const root = makeCampaign();
+  const pluginRoot = makePluginRoot();
+  const skill = makeFallbackSkill();
+  try {
+    const { runner, pythonCalls } = fakeRunner();
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      route: FIRST, seed: 7, skillDir: skill, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner, now: NOW, readyFor,
+    });
+    assert.equal(result.result, 'ok');
+    const gen = pythonCalls.find((c) => path.basename(c.args[0]) === 'generate.py');
+    assert.equal(gen.args[gen.args.indexOf('--seed') + 1], '7');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(pluginRoot, { recursive: true, force: true });
+    fs.rmSync(skill, { recursive: true, force: true });
+  }
+});
+
+test('the command line rejects a bad seed with exit 2 and accepts a negative integer', () => {
+  const base = [os.tmpdir(), '--document', 'Personaggi/Orco.md', '--image', 'Immagini/orco.png'];
+  for (const extra of [['--seed', 'abc'], ['--seed', '1.5'], ['--seed', '']]) {
+    const res = spawnSync(process.execPath, [CLI, ...base, ...extra], { encoding: 'utf8' });
+    assert.equal(res.status, 2, `${extra.join(' ')}: ${res.stdout}${res.stderr}`);
+  }
+});
+
+// ---- hunyuan3d: a Python route with the same options as triposr ----
+
+const hunyuanReady = (id) => (id === 'hunyuan3d' ? { python: '/fake/python', env: {} } : null);
+
+test('hunyuan3d gets --resolution and --seed, stores them in job.json, and its manifest sets the commit', async () => {
+  const root = makeCampaign();
+  const pluginRoot = makePluginRoot();
+  try {
+    const { runner, pythonCalls } = fakeRunner();
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      route: 'hunyuan3d', resolution: 640, seed: 3, skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner, now: NOW, readyFor: hunyuanReady,
+    });
+    assert.equal(result.result, 'ok', JSON.stringify(result));
+    assert.equal(result.route, 'hunyuan3d');
+    const gen = pythonCalls.find((c) => path.basename(c.args[0]) === 'generate.py');
+    assert.match(gen.args[0], /providers[\\/]hunyuan3d[\\/]scripts[\\/]generate\.py$/);
+    assert.equal(gen.args[gen.args.indexOf('--resolution') + 1], '640');
+    assert.equal(gen.args[gen.args.indexOf('--seed') + 1], '3');
+    const job = JSON.parse(fs.readFileSync(path.join(jobDirOf(root, result), 'job.json'), 'utf8'));
+    assert.equal(job.route, 'hunyuan3d');
+    assert.equal(job.resolution, 640);
+    assert.equal(job.seed, 3);
+    assert.equal(job.code_commit, '13'.repeat(20));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(pluginRoot, { recursive: true, force: true });
+  }
+});
+
+test('hunyuan3d without options gets no --resolution and no --seed argument', async () => {
+  const root = makeCampaign();
+  const pluginRoot = makePluginRoot();
+  try {
+    const { runner, pythonCalls } = fakeRunner();
+    await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      route: 'hunyuan3d', skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner, now: NOW, readyFor: hunyuanReady,
+    });
+    const gen = pythonCalls.find((c) => path.basename(c.args[0]) === 'generate.py');
+    assert.equal(gen.args.includes('--resolution'), false);
+    assert.equal(gen.args.includes('--seed'), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(pluginRoot, { recursive: true, force: true });
+  }
+});
+
+test('first candidate is hunyuan3d on darwin-arm64 with 32 GB when it is ready', async () => {
+  const root = makeCampaign();
+  const pluginRoot = makePluginRoot();
+  try {
+    const { runner } = fakeRunner();
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner, now: NOW, readyFor: (id) => (id === 'hunyuan3d' || id === 'triposr' ? { python: '/fake/python', env: {} } : null),
+    });
+    assert.equal(result.result, 'ok');
+    assert.equal(result.route, 'hunyuan3d');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(pluginRoot, { recursive: true, force: true });
   }
 });

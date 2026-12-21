@@ -1,0 +1,11 @@
+id: hunyuan3d
+name: "Hunyuan3D, on this computer"
+manifest: hunyuan3d-mlx
+platforms: [darwin-arm64]
+min_memory_gb: 16
+order: 1
+input: rgba-png
+output: mesh
+licence: "Runtime MIT; weights under the Tencent Hunyuan 3D 2.0 Community License"
+notice: "licence not valid in EU, UK, South Korea"
+disk_mb: 5500

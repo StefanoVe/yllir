@@ -14,9 +14,40 @@ function validProfile() {
       max_overhang_deg: 45,
     },
     base_thickness_mm: 3,
-    size_mb: { target: 20, max: 40 },
+    size_mb: { target: 50, max: 90 },
+    fidelity: { max_attempts: 4 },
   };
 }
+
+test('rule: fidelity.max_attempts of 0 fails', () => {
+  const obj = validProfile();
+  obj.fidelity = { max_attempts: 0 };
+  expectError(obj, 'fidelity.max_attempts');
+});
+
+test('rule: fidelity.max_attempts must be an integer, not a decimal', () => {
+  const obj = validProfile();
+  obj.fidelity = { max_attempts: 2.5 };
+  expectError(obj, 'fidelity.max_attempts');
+});
+
+test('rule: fidelity.max_attempts as text fails', () => {
+  const obj = validProfile();
+  obj.fidelity = { max_attempts: 'four' };
+  expectError(obj, 'fidelity.max_attempts');
+});
+
+test('rule: a missing fidelity block fails and names the key', () => {
+  const obj = validProfile();
+  delete obj.fidelity;
+  expectError(obj, 'missing key fidelity');
+});
+
+test('rule: an unknown key under fidelity fails and is named', () => {
+  const obj = validProfile();
+  obj.fidelity.threshold = 3;
+  expectError(obj, 'fidelity.threshold');
+});
 
 function expectError(obj, fragment) {
   const result = validateProfile(obj);
@@ -58,7 +89,7 @@ test('rule: max_overhang_deg of 90 fails', () => {
 
 test('rule: size_mb.target greater than size_mb.max fails', () => {
   const obj = validProfile();
-  obj.size_mb = { target: 50, max: 40 };
+  obj.size_mb = { target: 100, max: 90 };
   expectError(obj, 'size_mb');
 });
 
@@ -80,7 +111,7 @@ test('loadProfile throws with the errors when the file is invalid', () => {
     const file = join(dir, 'defaults.yaml');
     writeFileSync(
       file,
-      'printer:\n  volume_mm: [220, 220]\n  nozzle_mm: 0.4\n  min_wall_mm: 0.8\n  max_overhang_deg: 45\nbase_thickness_mm: 3\nsize_mb:\n  target: 20\n  max: 40\n',
+      'printer:\n  volume_mm: [220, 220]\n  nozzle_mm: 0.4\n  min_wall_mm: 0.8\n  max_overhang_deg: 45\nbase_thickness_mm: 3\nsize_mb:\n  target: 50\n  max: 90\n',
     );
     assert.throws(() => loadProfile(file), /printer\.volume_mm/);
   } finally {

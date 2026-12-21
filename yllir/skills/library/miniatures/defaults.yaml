@@ -5,5 +5,7 @@ printer:
   max_overhang_deg: 45
 base_thickness_mm: 3
 size_mb:
-  target: 20
-  max: 40
+  target: 50
+  max: 90
+fidelity:
+  max_attempts: 4

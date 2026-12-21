@@ -12,6 +12,7 @@ const SHAPE = {
   printer: ['volume_mm', 'nozzle_mm', 'min_wall_mm', 'max_overhang_deg'],
   base_thickness_mm: null,
   size_mb: ['target', 'max'],
+  fidelity: ['max_attempts'],
 };
 
 function isObject(value) {
@@ -91,6 +92,20 @@ export function validateProfile(obj) {
       }
       if (isPositive(target) && isPositive(max) && target > max) {
         errors.push('size_mb.target must not be greater than size_mb.max');
+      }
+    }
+  }
+
+  const { fidelity } = obj;
+  if (fidelity !== undefined) {
+    if (!isObject(fidelity)) {
+      errors.push('fidelity must be a mapping');
+    } else {
+      errors.push(...unknownKeyErrors(fidelity, SHAPE.fidelity, 'fidelity.'));
+      errors.push(...missingKeyErrors(fidelity, SHAPE.fidelity, 'fidelity.'));
+      const { max_attempts: attempts } = fidelity;
+      if (attempts !== undefined && !(Number.isInteger(attempts) && attempts > 0)) {
+        errors.push('fidelity.max_attempts must be a positive integer');
       }
     }
   }

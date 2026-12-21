@@ -5,10 +5,11 @@
 // evaluates that script and finishes the job. No route falls back to another inside a sculta job.
 // Usage: node miniature-run.mjs <campaignRoot> --document "<rel path>" --image "<rel png>"
 //        [--data-dir <path>] [--route <id>] [--exclude <id,id>] [--resolution <128..768>]
-//        [--length-mm <n> [--prop "<name>"]]
+//        [--length-mm <n> [--prop "<name>"]] [--seed <integer>]
 //        node miniature-run.mjs <campaignRoot> --job <id> [--data-dir <path>]
 // --length-mm makes a prop job: the length comes from the master, the scale command is not run,
 // and only the sculta route is possible (no other route, no fallback).
+// --seed and --resolution go to the generate.py of any Python route (hunyuan3d, triposr); both are stored in job.json.
 // Exit codes: 0 ok or needs-script, 1 failed or unavailable, 2 usage error.
 // Python only ever receives paths, numbers and the up axis: never campaign text (FR-025).
 
@@ -42,17 +43,17 @@ const JOB_ID_PATTERN = /^job-\d{8}-\d{6}-[0-9a-f]{4}$/;
 const RESOLUTION_MIN = 128;
 const RESOLUTION_MAX = 768;
 const USAGE = 'usage: node miniature-run.mjs <campaignRoot> --document "<rel path>" --image "<rel png>" '
-  + '[--data-dir <path>] [--route <id>] [--exclude <id,id>] [--resolution <n>] [--length-mm <n> [--prop "<name>"]]\n'
+  + '[--data-dir <path>] [--route <id>] [--exclude <id,id>] [--resolution <n>] [--length-mm <n> [--prop "<name>"]] [--seed <integer>]\n'
   + '       node miniature-run.mjs <campaignRoot> --job <id> [--data-dir <path>]';
 
 function parseArgs(argv) {
   const opts = {
     root: null, document: null, image: null, dataDir: undefined, route: null, exclude: [], job: null,
-    lengthMm: null, prop: null, resolution: null,
+    lengthMm: null, prop: null, resolution: null, seed: null,
   };
   const valued = {
     '--document': 'document', '--image': 'image', '--data-dir': 'dataDir', '--route': 'route', '--exclude': 'exclude', '--job': 'job',
-    '--length-mm': 'lengthMm', '--prop': 'prop', '--resolution': 'resolution',
+    '--length-mm': 'lengthMm', '--prop': 'prop', '--resolution': 'resolution', '--seed': 'seed',
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -79,6 +80,10 @@ function parseArgs(argv) {
   }
   // A prop name only makes sense for a prop job, which is the one given by --length-mm.
   if (opts.prop !== null && (opts.prop === '' || opts.lengthMm === null)) return null;
+  if (opts.seed !== null) {
+    if (!/^-?\d+$/.test(opts.seed) || !Number.isSafeInteger(Number(opts.seed))) return null;
+    opts.seed = Number(opts.seed);
+  }
   if (opts.resolution !== null) {
     const resolution = Number(opts.resolution);
     if (!/^\d+$/.test(opts.resolution) || resolution < RESOLUTION_MIN || resolution > RESOLUTION_MAX) return null;
@@ -144,7 +149,7 @@ async function runStub({ skillDir, runner, jobDir, input }) {
 }
 
 /** A real route: generate, then prepare the mesh, then preview, all with the route's Python. */
-async function runReal({ skillDir, runner, dataDir, manifest, route, ready, jobDir, input, scale, profile, budget, resolution }) {
+async function runReal({ skillDir, runner, dataDir, manifest, route, ready, jobDir, input, scale, profile, budget, resolution, seed }) {
   const python = ready.python;
   const env = { ...process.env, ...(ready.env ?? {}) };
   const readyJson = path.join(installDir(dataDir, manifest), 'ready.json');
@@ -153,6 +158,7 @@ async function runReal({ skillDir, runner, dataDir, manifest, route, ready, jobD
     [
       path.join(skillDir, 'providers', route, 'scripts', 'generate.py'), '--image', input, '--out-dir', jobDir, '--ready', readyJson,
       ...(resolution !== null ? ['--resolution', String(resolution)] : []),
+      ...(seed !== null ? ['--seed', String(seed)] : []),
     ],
     { cwd: jobDir, env },
   );
@@ -216,6 +222,7 @@ export async function runMiniature({
   lengthMm = null,
   prop = null,
   resolution = null,
+  seed = null,
 }) {
   // A prop is made only by the sculta route, so the route is fixed and nothing falls back.
   const isProp = lengthMm !== null;
@@ -292,6 +299,7 @@ export async function runMiniature({
       scale,
       print: profile,
       resolution,
+      ...(seed !== null ? { seed } : {}),
       created: created.toISOString(),
     });
     return {
@@ -327,6 +335,7 @@ export async function runMiniature({
       print: profile,
       budget_triangles: budget,
       resolution,
+      ...(seed !== null ? { seed } : {}),
       created: created.toISOString(),
     });
 
@@ -335,8 +344,9 @@ export async function runMiniature({
       : await runReal({
         skillDir, runner, dataDir: resolveDataDir(dataDir), manifest, route: current, ready: readyOf(current),
         jobDir, input, scale, profile, budget,
-        // Only TripoSR takes a resolution; the other routes ignore the option.
-        resolution: current === 'triposr' ? resolution : null,
+        // Every Python route (hunyuan3d, triposr) takes the options; the stub and binary routes never get here.
+        resolution,
+        seed,
       });
 
     if (out.ok) {
@@ -441,6 +451,7 @@ async function main() {
       lengthMm: args.lengthMm,
       prop: args.prop,
       resolution: args.resolution,
+      seed: args.seed,
       memoryGb: os.totalmem() / GIB,
       readyFor,
     });

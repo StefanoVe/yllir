@@ -5,7 +5,7 @@ import { box, merge, openBox, flippedBox, cylinder, alongX, tShape, thinPlate } 
 
 const PROFILE = {
   printer: { volume_mm: [220, 220, 250], min_wall_mm: 0.8, max_overhang_deg: 45 },
-  size_mb: { target: 20, max: 40 },
+  size_mb: { target: 50, max: 90 },
 };
 
 /**
@@ -126,11 +126,11 @@ test('a measured thin area below 1 mm2 does not warn with thin', () => {
 });
 
 test('file size warns between target and max, fails above max', () => {
-  const warn = checkMesh(box(0, 0, 0, 20, 20, 30), PROFILE, { fileBytes: 25e6 });
+  const warn = checkMesh(box(0, 0, 0, 20, 20, 30), PROFILE, { fileBytes: 60e6 });
   assert.ok(warn.warnings.includes('size-warning'));
   assert.equal(warn.within_target, false);
   assert.equal(warn.within_max, true);
-  const fail = checkMesh(box(0, 0, 0, 20, 20, 30), PROFILE, { fileBytes: 45e6 });
+  const fail = checkMesh(box(0, 0, 0, 20, 20, 30), PROFILE, { fileBytes: 95e6 });
   assert.equal(fail.outcome, 'fail');
   assert.ok(fail.failures.includes('over-size-limit'));
 });

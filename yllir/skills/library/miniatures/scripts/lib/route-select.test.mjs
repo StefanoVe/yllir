@@ -144,3 +144,46 @@ test('fixture.stl parses to a closed one-part mesh that the check does not fail'
   assert.equal(report.closed, true);
   assert.equal(report.parts, 1);
 });
+
+test('real order on darwin-arm64 with 16 GB, all ready: hunyuan3d is the first candidate', () => {
+  const r = selectRoute({
+    skillDir: SKILL_DIR, platform: 'darwin', arch: 'arm64', memoryGb: 16,
+    isReady: allReady,
+  });
+  assert.equal(r.route, 'hunyuan3d');
+});
+
+test('real order with 8 GB: hunyuan3d (min 16 GB) is skipped and sculta is picked', () => {
+  const r = selectRoute({
+    skillDir: SKILL_DIR, platform: 'darwin', arch: 'arm64', memoryGb: 8,
+    isReady: allReady,
+  });
+  assert.equal(r.route, 'sculta');
+});
+
+test('real order on darwin-x64: hunyuan3d is unsupported and sculta is the first candidate', () => {
+  const r = selectRoute({
+    skillDir: SKILL_DIR, platform: 'darwin', arch: 'x64', memoryGb: 32,
+    isReady: allReady,
+  });
+  assert.equal(r.route, 'sculta');
+});
+
+test('real order, nothing installed on darwin-arm64 with 32 GB: candidates in order, disk_mb of hunyuan3d', () => {
+  const r = selectRoute({
+    skillDir: SKILL_DIR, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+    isReady: () => false,
+  });
+  assert.equal(r.reason, 'not-installed');
+  assert.equal(r.disk_mb, 5500);
+  assert.deepEqual(r.candidates, ['hunyuan3d', 'sculta', 'triposr']);
+});
+
+test('real order on linux-x64, nothing installed: sculta is the first candidate and disk_mb is its size', () => {
+  const r = selectRoute({
+    skillDir: SKILL_DIR, platform: 'linux', arch: 'x64', memoryGb: 32,
+    isReady: () => false,
+  });
+  assert.equal(r.disk_mb, 2);
+  assert.deepEqual(r.candidates, ['sculta', 'triposr']);
+});

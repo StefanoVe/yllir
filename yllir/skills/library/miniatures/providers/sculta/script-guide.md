@@ -81,3 +81,12 @@ The second call prints `error` and `message`. Correct only what the code names, 
 | wrong-height | The total height is off by more than 5% | Scale or move the parts so the height is `height_mm` |
 | wrong-base | The footprint is outside 70% to 105% of `base_mm` | Resize the base disc or the widest part |
 | preview-failed, inspect-failed, not-installed, job-missing | Not a script fault | Do not correct the script: use the fallback |
+
+## When the reviewer sends it back
+
+The fidelity reviewer returns corrections, each naming a part of the figure and what to change.
+
+- Each correction maps to one part of the script (a limb, a tool, the head). Change only that part.
+- Do not restart from scratch unless the reviewer says the silhouette is wrong.
+- Keep the numbers fixed: `height_mm`, `base_mm` and `base_thickness_mm` do not change.
+- Then run the second call again with the same `--job`.

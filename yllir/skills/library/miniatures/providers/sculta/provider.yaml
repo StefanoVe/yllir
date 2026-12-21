@@ -2,7 +2,7 @@ id: sculta
 name: "Sculta, on this computer"
 kind: binary
 platforms: [darwin-arm64, darwin-x64, linux-x64, linux-arm64, win32-x64]
-order: 1
+order: 2
 input: description
 output: mesh
 licence: "GPL-3.0, a separate program downloaded at setup and never bundled"

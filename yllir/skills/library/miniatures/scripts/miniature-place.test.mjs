@@ -312,3 +312,74 @@ test('a creature provenance keeps its scale block with no subject line', () => {
   assert.equal(text.includes('subject:'), false);
   assert.equal(text.includes('length_mm:'), false);
 });
+
+// ---- fidelity block of the provenance ----
+
+function writeFidelity(root, attempts) {
+  writeJson(path.join(root, '.campaign/state/miniatures/job-1/fidelity.json'), { attempts });
+}
+
+function attemptEntry(n, verdict, scores) {
+  return { attempt: n, verdict, details: scores[0], pose: scores[1], style: scores[2], note: null, at: 'x' };
+}
+
+test('without a fidelity.json the provenance says not-reviewed with zero attempts', () => {
+  const root = makeRoot();
+  makeJob(root);
+  placeMiniature({ ...baseArgs({ root }) });
+  const text = readText(path.join(root, 'sheets/3d/ogre.provenance.yaml'));
+  const lines = text.split('\n');
+  assert.ok(lines.includes('fidelity:'), text);
+  assert.ok(lines.includes('  attempts: 0'), text);
+  assert.ok(lines.includes('  verdict: "not-reviewed"'), text);
+  assert.ok(lines.includes('  details: null'), text);
+  assert.ok(lines.includes('  pose: null'), text);
+  assert.ok(lines.includes('  style: null'), text);
+});
+
+test('an accepted job records the attempt count and the scores of the accepted attempt', () => {
+  const root = makeRoot();
+  makeJob(root);
+  writeFidelity(root, [
+    attemptEntry(1, 'retry', [2, 2, 2]),
+    attemptEntry(2, 'accept', [4, 5, 3]),
+  ]);
+  placeMiniature({ ...baseArgs({ root }) });
+  const lines = readText(path.join(root, 'sheets/3d/ogre.provenance.yaml')).split('\n');
+  assert.ok(lines.includes('  attempts: 2'), lines.join('\n'));
+  assert.ok(lines.includes('  verdict: "accept"'), lines.join('\n'));
+  assert.ok(lines.includes('  details: 4'), lines.join('\n'));
+  assert.ok(lines.includes('  pose: 5'), lines.join('\n'));
+  assert.ok(lines.includes('  style: 3'), lines.join('\n'));
+});
+
+test('a job whose last verdict is retry is recorded as give-up with the scores of that last attempt', () => {
+  const root = makeRoot();
+  makeJob(root);
+  writeFidelity(root, [
+    attemptEntry(1, 'retry', [1, 1, 1]),
+    attemptEntry(2, 'retry', [3, 2, 4]),
+    attemptEntry(3, 'retry', [3, 3, 3]),
+    attemptEntry(4, 'retry', [4, 3, 2]),
+  ]);
+  placeMiniature({ ...baseArgs({ root }) });
+  const lines = readText(path.join(root, 'sheets/3d/ogre.provenance.yaml')).split('\n');
+  assert.ok(lines.includes('  attempts: 4'), lines.join('\n'));
+  assert.ok(lines.includes('  verdict: "give-up"'), lines.join('\n'));
+  assert.ok(lines.includes('  details: 4'), lines.join('\n'));
+  assert.ok(lines.includes('  pose: 3'), lines.join('\n'));
+  assert.ok(lines.includes('  style: 2'), lines.join('\n'));
+  assert.equal(lines.includes('  details: 1'), false);
+});
+
+test('the existing provenance keys are still written next to the fidelity block', () => {
+  const root = makeRoot();
+  makeJob(root);
+  writeFidelity(root, [attemptEntry(1, 'accept', [3, 3, 3])]);
+  placeMiniature({ ...baseArgs({ root }) });
+  const lines = readText(path.join(root, 'sheets/3d/ogre.provenance.yaml')).split('\n');
+  for (const key of ['document:', 'starting_image:', 'route:', 'settings:', 'scale:', 'date:',
+    'repairs:', 'check:', 'visual:', 'fidelity:']) {
+    assert.ok(lines.some((l) => l.startsWith(key)), `missing key ${key}`);
+  }
+});
