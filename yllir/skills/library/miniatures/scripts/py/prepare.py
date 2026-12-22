@@ -18,9 +18,16 @@ import os
 import sys
 import time
 
-import manifold3d
-import numpy as np
-import trimesh
+try:
+    import manifold3d
+    import numpy as np
+    import trimesh
+except ImportError as error:
+    # Nothing else is printed before this, so the Node side gets the reason instead of a traceback.
+    print("result: failed")
+    print("error: missing-package")
+    print(f"message: {' '.join(str(error).split())}")
+    sys.exit(1)
 
 FEET_CUT_MM = 0.5
 BASE_OVERLAP_MM = 0.4
@@ -404,6 +411,8 @@ def main(argv=None):
         base_merge = prepare(args)
     except PrepareError as error:
         return fail(error.code, str(error))
+    except ImportError as error:  # trimesh imports fast_simplification only when it decimates
+        return fail("missing-package", str(error))
     except Exception as error:  # reported as one line, never a traceback
         return fail("failed", str(error))
     out_dir = os.path.abspath(args.out_dir)

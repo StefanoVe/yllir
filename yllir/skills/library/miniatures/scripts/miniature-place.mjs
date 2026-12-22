@@ -88,6 +88,8 @@ function repairsFrom(prepare) {
 /**
  * The fidelity block of the provenance, from the job's fidelity.json (written by miniature-fidelity).
  * Scores are those of the last recorded attempt; a last retry means the loop gave up.
+ * The attempt count is the highest running number among the entries (a retry runs as a new job whose
+ * file holds one entry numbered 2, 3, ...), and never less than the number of entries.
  */
 function fidelityFrom(fidelity) {
   const attempts = Array.isArray(fidelity?.attempts) ? fidelity.attempts : [];
@@ -95,8 +97,12 @@ function fidelityFrom(fidelity) {
   if (!last) {
     return { attempts: 0, verdict: 'not-reviewed', details: null, pose: null, style: null };
   }
+  const highest = attempts.reduce(
+    (max, entry) => (Number.isInteger(entry?.attempt) && entry.attempt > max ? entry.attempt : max),
+    0,
+  );
   return {
-    attempts: attempts.length,
+    attempts: Math.max(attempts.length, highest),
     verdict: last.verdict === 'accept' ? 'accept' : 'give-up',
     details: last.details ?? null,
     pose: last.pose ?? null,

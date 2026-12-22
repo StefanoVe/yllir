@@ -11,6 +11,7 @@ import {
   defaultRunner,
   ensureInstalled,
   loadManifest,
+  packagesCurrent,
   readReady,
   resolveDataDir,
 } from '../../../../scripts/lib/third-party/install.mjs';
@@ -88,8 +89,10 @@ export async function setupRoute({
   }
 
   const dir = resolveDataDir(dataDir);
-  if (readReady(dir, manifest) !== null) return { result: 'ok', route, disk_mb };
-  if (checkOnly) return { result: 'not-installed', route, disk_mb };
+  const ready = readReady(dir, manifest);
+  // An install that lacks the packages of a newer packages_revision is still ready: the run tops it up.
+  if (checkOnly) return ready !== null ? { result: 'ok', route, disk_mb } : { result: 'not-installed', route, disk_mb };
+  if (ready !== null && packagesCurrent(ready, manifest)) return { result: 'ok', route, disk_mb };
 
   const installed = await ensureInstalled({
     dataDir: dir,

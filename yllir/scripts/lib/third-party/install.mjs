@@ -2,18 +2,23 @@
 // in yllir/modules/third-party/<name>.json: a sparse code checkout, a uv binary, a Python
 // venv, the packages, and optionally torch, extra checkouts, weights and post-install
 // scripts. Idempotent: each step is skipped when its result already exists, and
-// ready.json is written last, only when everything succeeded.
+// ready.json is written last, only when everything succeeded. A manifest whose
+// packages_revision is higher than the installed one only gets its packages topped up.
 
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 
 const SCHEMA = 'yllir.third-party.ready.v1';
 const MESSAGE_LIMIT = 200;
 const GIB = 1024 ** 3;
+// Download errors with these codes mean the disk is full or not writable, not that the network failed.
+const DISK_ERROR_CODES = new Set(['ENOSPC', 'EACCES', 'EPERM', 'EROFS']);
 const DEFAULT_MANIFEST = 'agent-sprite-forge';
 const DEFAULT_PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 // Paths the maps code reads from ready.json (relative to the install folder); used when a
@@ -90,6 +95,11 @@ export function readReady(dataDir, manifest) {
   return ready;
 }
 
+/** True when an installation has the packages of the manifest's packages_revision (absent counts as 1). */
+export function packagesCurrent(ready, manifest) {
+  return (ready.packages_revision ?? 1) === (manifest.packages_revision ?? 1);
+}
+
 /** Runs a command without a shell. Resolves to { code, stdout, stderr }; never rejects. */
 export function defaultRunner(cmd, args, { cwd, env, timeoutMs = 900000 } = {}) {
   return new Promise((resolve) => {
@@ -127,8 +137,10 @@ export function defaultRunner(cmd, args, { cwd, env, timeoutMs = 900000 } = {}) 
 }
 
 /**
- * Downloads a URL into destFile, sending the given headers. Rejects on a non-2xx
- * answer with an Error carrying `status`.
+ * Downloads a URL into destFile, sending the given headers. The body is streamed to
+ * `destFile.part` so large weights never sit in memory, then renamed into place.
+ * Rejects on a non-2xx answer with an Error carrying `status`; on any failure the
+ * partial file is removed.
  */
 export async function defaultDownload(url, destFile, { headers = {} } = {}) {
   const res = await fetch(url, { redirect: 'follow', headers });
@@ -138,7 +150,18 @@ export async function defaultDownload(url, destFile, { headers = {} } = {}) {
     throw err;
   }
   fs.mkdirSync(path.dirname(destFile), { recursive: true });
-  fs.writeFileSync(destFile, Buffer.from(await res.arrayBuffer()));
+  const part = `${destFile}.part`;
+  try {
+    if (res.body) {
+      await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(part));
+    } else {
+      fs.writeFileSync(part, '');
+    }
+    fs.renameSync(part, destFile);
+  } catch (err) {
+    fs.rmSync(part, { force: true });
+    throw err;
+  }
 }
 
 function uvEnv(inst) {
@@ -324,6 +347,18 @@ async function ensureVenv(inst, manifest, uvBin, platform, runner) {
   return python;
 }
 
+/** Installs the manifest packages into the venv with uv. Resolves to the runner result. */
+function installPackages(inst, manifest, uvBin, python, runner) {
+  return runner(uvBin, ['pip', 'install', '--python', python, ...manifest.packages], { env: uvEnv(inst) });
+}
+
+/** Writes ready.json atomically: a temporary file, then a rename. */
+function writeReady(inst, ready) {
+  const file = path.join(inst, 'ready.json');
+  fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(ready, null, 2)}\n`);
+  fs.renameSync(`${file}.tmp`, file);
+}
+
 /** Installs torch first for this target, from its index_url unless the default index is wanted. */
 async function ensureTorch(inst, manifest, uvBin, python, runner, target) {
   const entry = manifest.torch?.[target];
@@ -372,7 +407,8 @@ async function ensureWeights(inst, manifest, download) {
         await download(url, file);
       } catch (err) {
         fs.rmSync(file, { force: true });
-        throw new StepError('network', `download of ${key} failed: ${oneLine(err.message)}`);
+        const reason = DISK_ERROR_CODES.has(err.code) ? 'disk' : 'network';
+        throw new StepError(reason, `download of ${key} failed: ${oneLine(err.message)}`);
       }
       if (!fs.existsSync(file)) throw new StepError('network', `download of ${key} wrote no file`);
     }
@@ -405,6 +441,26 @@ async function runPostInstall(manifest, repo, python, runner, checkoutDirs) {
 }
 
 /**
+ * Installs the packages of a newer packages_revision into an existing installation and
+ * rewrites its ready.json. Nothing else is touched. Never rejects.
+ */
+async function topUpPackages({ inst, manifest, existing, target, platform, runner, download }) {
+  try {
+    const uvBin = await ensureUv(inst, manifest, manifest.uv.targets[target], platform, runner, download);
+    const pip = await installPackages(inst, manifest, uvBin, existing.python, runner);
+    if (pip.code !== 0) throw new StepError('network', `package install failed: ${oneLine(pip.stderr)}`);
+    const ready = { ...existing };
+    if (manifest.packages_revision !== undefined) ready.packages_revision = manifest.packages_revision;
+    else delete ready.packages_revision;
+    writeReady(inst, ready);
+    return { ok: true, ready };
+  } catch (err) {
+    if (err instanceof StepError) return failure(err.reason, err.message);
+    return failure('disk', err.message);
+  }
+}
+
+/**
  * Installs everything that is missing. Resolves to { ok: true, ready } or
  * { ok: false, reason, message }; never rejects.
  */
@@ -420,7 +476,7 @@ export async function ensureInstalled({
 }) {
   const root = path.resolve(dataDir);
   const existing = readReady(root, manifest);
-  if (existing) return { ok: true, ready: existing };
+  if (existing && packagesCurrent(existing, manifest)) return { ok: true, ready: existing };
 
   const target = `${platform}-${arch}`;
   if ((manifest.unsupported ?? []).includes(target)) {
@@ -442,6 +498,9 @@ export async function ensureInstalled({
   }
 
   const inst = installDir(root, manifest);
+  if (existing) {
+    return topUpPackages({ inst, manifest, existing, target, platform, runner, download });
+  }
   try {
     fs.mkdirSync(inst, { recursive: true });
   } catch (err) {
@@ -456,11 +515,7 @@ export async function ensureInstalled({
     const python = await ensureVenv(inst, manifest, uvBin, platform, runner);
     await ensureTorch(inst, manifest, uvBin, python, runner, target);
 
-    const pip = await runner(
-      uvBin,
-      ['pip', 'install', '--python', python, ...manifest.packages],
-      { env: uvEnv(inst) },
-    );
+    const pip = await installPackages(inst, manifest, uvBin, python, runner);
     if (pip.code !== 0) throw new StepError('network', `package install failed: ${oneLine(pip.stderr)}`);
     await ensureLocalPackages(inst, manifest, uvBin, python, runner, repo, checkoutDirs);
 
@@ -474,10 +529,9 @@ export async function ensureInstalled({
     ready.installed = new Date(now()).toISOString();
     if (manifest.offline_env) ready.env = { ...manifest.offline_env };
     if (Object.keys(hashes).length > 0) ready.weights_sha256 = hashes;
+    if (manifest.packages_revision !== undefined) ready.packages_revision = manifest.packages_revision;
 
-    const file = path.join(inst, 'ready.json');
-    fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(ready, null, 2)}\n`);
-    fs.renameSync(`${file}.tmp`, file);
+    writeReady(inst, ready);
     return { ok: true, ready };
   } catch (err) {
     if (err instanceof StepError) return failure(err.reason, err.message);

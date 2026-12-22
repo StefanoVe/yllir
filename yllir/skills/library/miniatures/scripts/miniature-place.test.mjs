@@ -372,6 +372,16 @@ test('a job whose last verdict is retry is recorded as give-up with the scores o
   assert.equal(lines.includes('  details: 1'), false);
 });
 
+test('a retry job whose only entry is attempt 3 records attempts 3, not the entry count', () => {
+  const root = makeRoot();
+  makeJob(root);
+  writeFidelity(root, [attemptEntry(3, 'accept', [4, 4, 4])]);
+  placeMiniature({ ...baseArgs({ root }) });
+  const lines = readText(path.join(root, 'sheets/3d/ogre.provenance.yaml')).split('\n');
+  assert.ok(lines.includes('  attempts: 3'), lines.join('\n'));
+  assert.ok(lines.includes('  verdict: "accept"'), lines.join('\n'));
+});
+
 test('the existing provenance keys are still written next to the fidelity block', () => {
   const root = makeRoot();
   makeJob(root);

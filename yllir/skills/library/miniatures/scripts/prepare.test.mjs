@@ -21,7 +21,7 @@ const CHECK = path.join(HERE, 'miniature-check.mjs');
 function findPython() {
   if (process.env.YLLIR_TEST_PYTHON) return process.env.YLLIR_TEST_PYTHON;
   const dataDir = resolveDataDir(undefined);
-  for (const name of ['triposr']) {
+  for (const name of ['triposr', 'hunyuan3d-mlx']) {
     try {
       const ready = readReady(dataDir, loadManifest(name));
       if (ready) return ready.python;
@@ -34,6 +34,9 @@ function findPython() {
 
 const PYTHON = findPython();
 const SKIP = PYTHON ? false : 'no miniature Python environment installed';
+// A plain python3 from PATH, for the checks that need no third-party package to be importable.
+const PLAIN_PYTHON = spawnSync('python3', ['-c', 'pass']).status === 0 ? 'python3' : null;
+const FAST_SIMPLIFICATION = PYTHON !== null && spawnSync(PYTHON, ['-c', 'import fast_simplification']).status === 0;
 
 function makeDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prepare-test-'));
@@ -65,6 +68,31 @@ function prepareMesh(dir, mesh, extraArgs = []) {
 /** The cylinder of the cases: radius 6, height 25, 48 segments, standing on z=0. */
 function figure() {
   return cylinder(0, 0, 0, 25, 6, 48);
+}
+
+/** A folder with one module that cannot be imported: it raises ImportError with the given message. */
+function blockingModule(t, name, message) {
+  const dir = makeDir(t);
+  fs.writeFileSync(path.join(dir, `${name}.py`), `raise ImportError(${JSON.stringify(message)})\n`);
+  return dir;
+}
+
+/** Runs prepare.py on a mesh with the given budget and environment; returns the result and the job folder. */
+function runPrepare(dir, mesh, budget, env = process.env) {
+  const raw = path.join(dir, 'raw.stl');
+  const outDir = path.join(dir, 'job');
+  fs.writeFileSync(raw, toBinaryStl(mesh));
+  const res = spawnSync(PYTHON, [
+    PREPARE,
+    '--raw', raw,
+    '--out-dir', outDir,
+    '--up-axis', 'z',
+    '--height-mm', '32',
+    '--base-mm', '25',
+    '--base-thickness-mm', '3',
+    '--budget-triangles', String(budget),
+  ], { encoding: 'utf8', env });
+  return { res, outDir };
 }
 
 /** Removes triangles by index (triangle numbers, three indices each). */
@@ -150,4 +178,36 @@ test('a plain figure merges its base and passes the miniature check', { skip: SK
   assert.equal(record.base_merge, 'ok', record.base_merge_message);
   const res = spawnSync(process.execPath, [CHECK, '.', '--stl', prepared], { cwd: dir, encoding: 'utf8' });
   assert.doesNotMatch(res.stdout, /^failure: /m, res.stdout + res.stderr);
+});
+
+test('without manifold3d the script prints the three failure lines and exits 1 before anything else', { skip: PLAIN_PYTHON ? false : 'no python3 on PATH' }, (t) => {
+  const block = blockingModule(t, 'manifold3d', "No module named 'manifold3d'");
+
+  const res = spawnSync(PLAIN_PYTHON, [PREPARE], { encoding: 'utf8', env: { ...process.env, PYTHONPATH: block } });
+
+  assert.equal(res.status, 1, res.stderr);
+  assert.equal(res.stdout, "result: failed\nerror: missing-package\nmessage: No module named 'manifold3d'\n");
+});
+
+test('without fast_simplification a mesh over the budget fails as missing-package, not as a traceback', { skip: SKIP }, (t) => {
+  const dir = makeDir(t);
+  const block = blockingModule(t, 'fast_simplification', "No module named 'fast_simplification'");
+  // 300 segments: about 900 triangles, over the budget of 2500 less the reserve of 2000.
+  const { res } = runPrepare(dir, cylinder(0, 0, 0, 25, 6, 300), 2500, { ...process.env, PYTHONPATH: block });
+
+  assert.equal(res.status, 1, res.stdout + res.stderr);
+  assert.match(res.stdout, /^error: missing-package$/m);
+  assert.match(res.stdout, /^message: .*fast_simplification/m);
+  assert.doesNotMatch(res.stderr, /Traceback/);
+});
+
+test('a mesh over the budget is decimated and stays within it', { skip: FAST_SIMPLIFICATION ? false : 'fast_simplification is not installed' }, (t) => {
+  const dir = makeDir(t);
+  const { res, outDir } = runPrepare(dir, cylinder(0, 0, 0, 25, 6, 300), 2500);
+
+  assert.equal(res.status, 0, res.stdout + res.stderr);
+  const record = JSON.parse(fs.readFileSync(path.join(outDir, 'prepare.json'), 'utf8'));
+  assert.equal(record.decimated, true);
+  assert.equal(record.base_merge, 'ok', record.base_merge_message);
+  assert.ok(record.prepared_triangles <= 2500, `prepared_triangles ${record.prepared_triangles}`);
 });

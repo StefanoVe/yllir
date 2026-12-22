@@ -2,13 +2,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {
   defaultDataDir,
+  defaultDownload,
   ensureInstalled,
   installDir,
   loadManifest,
+  packagesCurrent,
   readReady,
   resolveDataDir,
   venvPython,
@@ -591,4 +594,203 @@ test('a nested checkout shown as untracked in the main checkout is not a local c
   const result = await ensureInstalled({ dataDir: tmp, manifest, runner: headOverride(fake.runner, 'TRELLIS.2', commit), download: fake.download, ...DARWIN });
 
   assert.equal(result.ok, true);
+});
+
+/** A local HTTP server for one test; resolves to the URL of its /file path. */
+async function serveOnce(t, handler) {
+  const server = http.createServer(handler);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    return new Promise((resolve) => server.close(resolve));
+  });
+  return `http://127.0.0.1:${server.address().port}/file`;
+}
+
+test('defaultDownload streams several chunks to the exact bytes and leaves no .part file', async (t) => {
+  const tmp = setup(t);
+  const chunks = [Buffer.alloc(300000, 1), Buffer.alloc(300000, 2), Buffer.from('end')];
+  const url = await serveOnce(t, (req, res) => {
+    res.writeHead(200);
+    for (const chunk of chunks) res.write(chunk);
+    res.end();
+  });
+  const dest = path.join(tmp, 'sub', 'file.bin');
+  await defaultDownload(url, dest);
+
+  assert.ok(fs.readFileSync(dest).equals(Buffer.concat(chunks)));
+  assert.equal(fs.existsSync(`${dest}.part`), false);
+});
+
+test('defaultDownload whose connection breaks half way rejects and leaves neither file', async (t) => {
+  const tmp = setup(t);
+  const url = await serveOnce(t, (req, res) => {
+    res.writeHead(200, { 'Content-Length': 1000 });
+    res.write(Buffer.alloc(400));
+    setTimeout(() => res.socket.destroy(), 50);
+  });
+  const dest = path.join(tmp, 'file.bin');
+  await assert.rejects(defaultDownload(url, dest));
+
+  assert.equal(fs.existsSync(dest), false);
+  assert.equal(fs.existsSync(`${dest}.part`), false);
+});
+
+test('defaultDownload of a 404 rejects with status 404', async (t) => {
+  const tmp = setup(t);
+  const url = await serveOnce(t, (req, res) => {
+    res.writeHead(404);
+    res.end('missing');
+  });
+  await assert.rejects(defaultDownload(url, path.join(tmp, 'file.bin')), (err) => err.status === 404);
+});
+
+test('defaultDownload does not buffer the body: a response whose arrayBuffer throws still downloads', async (t) => {
+  const tmp = setup(t);
+  const original = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = original;
+  });
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    body: new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2, 3]));
+        controller.enqueue(new Uint8Array([4]));
+        controller.close();
+      },
+    }),
+    arrayBuffer: async () => {
+      throw new Error('the body must not be buffered');
+    },
+  });
+  const dest = path.join(tmp, 'out.bin');
+  await defaultDownload('https://example.invalid/out.bin', dest);
+
+  assert.deepEqual([...fs.readFileSync(dest)], [1, 2, 3, 4]);
+});
+
+test('a weight download that fails with ENOSPC fails with disk, not network', async (t) => {
+  const tmp = setup(t);
+  const manifest = fakeManifest();
+  manifest.weights = [{ repo: 'org/model', revision: 'rev1', file: 'model.bin', size: WEIGHT.length }];
+  const fake = makeFake(manifest);
+  const download = async (url, dest) => {
+    if (!url.startsWith('https://huggingface.co/')) return fake.download(url, dest);
+    const err = new Error('no space left on device');
+    err.code = 'ENOSPC';
+    throw err;
+  };
+  const result = await ensureInstalled({ dataDir: tmp, manifest, runner: fake.runner, download, ...DARWIN });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'disk');
+});
+
+test('a weight download that fails without a disk code stays network', async (t) => {
+  const tmp = setup(t);
+  const manifest = fakeManifest();
+  manifest.weights = [{ repo: 'org/model', revision: 'rev1', file: 'model.bin', size: WEIGHT.length }];
+  const fake = makeFake(manifest);
+  const download = async (url, dest) => {
+    if (!url.startsWith('https://huggingface.co/')) return fake.download(url, dest);
+    throw new Error('socket hang up');
+  };
+  const result = await ensureInstalled({ dataDir: tmp, manifest, runner: fake.runner, download, ...DARWIN });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'network');
+});
+
+test('packagesCurrent compares packages_revision, an absent field counting as 1', () => {
+  assert.equal(packagesCurrent({}, {}), true);
+  assert.equal(packagesCurrent({ packages_revision: 1 }, {}), true);
+  assert.equal(packagesCurrent({}, { packages_revision: 2 }), false);
+  assert.equal(packagesCurrent({ packages_revision: 2 }, { packages_revision: 2 }), true);
+  assert.equal(packagesCurrent({ packages_revision: 1 }, { packages_revision: 2 }), false);
+});
+
+/** A fresh install of `manifest` in `tmp`, so that the next call finds a ready installation. */
+async function installFresh(tmp, manifest) {
+  const fake = makeFake(manifest);
+  const result = await ensureInstalled({ dataDir: tmp, manifest, runner: fake.runner, download: fake.download, ...DARWIN });
+  assert.equal(result.ok, true);
+}
+
+test('a packages_revision raise runs exactly one uv pip command and keeps the other ready.json fields', async (t) => {
+  const tmp = setup(t);
+  const manifest = fakeManifest();
+  await installFresh(tmp, manifest);
+  const inst = installDir(tmp, manifest);
+  const before = JSON.parse(fs.readFileSync(path.join(inst, 'ready.json'), 'utf8'));
+
+  manifest.packages_revision = 2;
+  const fake = makeFake(manifest);
+  const rec = recording(fake.runner);
+  let downloads = 0;
+  const download = async (url, dest) => {
+    downloads += 1;
+    return fake.download(url, dest);
+  };
+  const result = await ensureInstalled({ dataDir: tmp, manifest, runner: rec.runner, download, ...DARWIN });
+
+  assert.equal(result.ok, true);
+  assert.equal(rec.calls.length, 1);
+  assert.equal(rec.calls[0].cmd, 'uv');
+  assert.deepEqual(rec.calls[0].args, ['pip', 'install', '--python', before.python, ...manifest.packages]);
+  assert.equal(downloads, 0);
+  const after = JSON.parse(fs.readFileSync(path.join(inst, 'ready.json'), 'utf8'));
+  assert.equal(after.packages_revision, 2);
+  assert.deepEqual({ ...after, packages_revision: undefined }, { ...before, packages_revision: undefined });
+  assert.equal(fs.existsSync(path.join(inst, 'ready.json.tmp')), false);
+});
+
+test('a second call after a packages_revision raise runs nothing', async (t) => {
+  const tmp = setup(t);
+  const manifest = fakeManifest();
+  await installFresh(tmp, manifest);
+  manifest.packages_revision = 2;
+
+  const first = makeFake(manifest);
+  await ensureInstalled({ dataDir: tmp, manifest, runner: first.runner, download: first.download, ...DARWIN });
+
+  const second = makeFake(manifest);
+  const result = await ensureInstalled({ dataDir: tmp, manifest, runner: second.runner, download: second.download, ...DARWIN });
+  assert.equal(result.ok, true);
+  assert.deepEqual(second.log, []);
+});
+
+test('a failing packages_revision top-up fails with network and leaves ready.json unchanged', async (t) => {
+  const tmp = setup(t);
+  const manifest = fakeManifest();
+  await installFresh(tmp, manifest);
+  const file = path.join(installDir(tmp, manifest), 'ready.json');
+  const before = fs.readFileSync(file, 'utf8');
+
+  manifest.packages_revision = 2;
+  const fake = makeFake(manifest, { failPip: true });
+  const result = await ensureInstalled({ dataDir: tmp, manifest, runner: fake.runner, download: fake.download, ...DARWIN });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'network');
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+  assert.ok(readReady(tmp, { ...manifest, packages_revision: undefined }));
+});
+
+test('a manifest without packages_revision writes no packages_revision into ready.json', async (t) => {
+  const tmp = setup(t);
+  const manifest = fakeManifest();
+  await installFresh(tmp, manifest);
+  const ready = JSON.parse(fs.readFileSync(path.join(installDir(tmp, manifest), 'ready.json'), 'utf8'));
+  assert.equal('packages_revision' in ready, false);
+});
+
+test('a fresh install of a manifest with packages_revision records it in ready.json', async (t) => {
+  const tmp = setup(t);
+  const manifest = fakeManifest();
+  manifest.packages_revision = 2;
+  await installFresh(tmp, manifest);
+  const ready = JSON.parse(fs.readFileSync(path.join(installDir(tmp, manifest), 'ready.json'), 'utf8'));
+  assert.equal(ready.packages_revision, 2);
 });

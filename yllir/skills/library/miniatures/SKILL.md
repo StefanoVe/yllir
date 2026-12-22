@@ -67,7 +67,7 @@ To make a finer model of a creature that was made by the image route, the master
      - `reason: hash`, `reason: disk` or `reason: failed`: say [install failed] and stop.
    - On a no: if CANDIDATES has another route after the declined one, run Step 6 again with `--exclude <DECLINED>`, where DECLINED is every route declined so far for this miniature, comma-separated (the one just declined included). The run then offers the next candidate: ask its consent as in this branch. Only when no candidate remains, say [3D declined] and stop. The image is already saved.
 2. `result: unavailable`, `reason: unsupported`: say [no 3D on this computer] and stop. The image is kept.
-3. `result: failed`: `error: no-alpha` goes back to the judging of Step 4 once; any other `error:` says [3D failed] and stops.
+3. `result: failed`: `error: no-alpha` goes back to the judging of Step 4 once; `error: network` says [install network] and stops; any other `error:` says [3D failed] and stops.
 4. `result: needs-script` (route `sculta`): keep `job`, `folder`, `script`, `reference`, `height_mm`, `base_mm` and `base_thickness_mm`. For a prop, the lines are `subject: prop`, `length_mm` and `name` instead (no height, base or base thickness).
    - Read `${CLAUDE_PLUGIN_ROOT}/skills/library/miniatures/providers/sculta/script-guide.md` with the Read tool (for a prop, its section «Props and objects»), and the picture at `reference` with the Read tool.
    - Write the script with the Write tool to the `script` path, following the guide: only the public part of the sheet, its size and the picture.

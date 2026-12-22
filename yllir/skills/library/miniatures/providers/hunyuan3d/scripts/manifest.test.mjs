@@ -95,3 +95,35 @@ test('provider.yaml parses and points to the manifest', () => {
 test('generate.py is present', () => {
   assert.ok(fs.existsSync(generateFile));
 });
+
+// The prepare.py and preview.py scripts run in the Python of both mesh routes (hunyuan3d-mlx and
+// triposr), so both manifests must install every package they import.
+const MESH_SCRIPTS = [
+  path.resolve(here, '../../../scripts/py/prepare.py'),
+  path.resolve(here, '../../../scripts/py/preview.py'),
+];
+const TRIPOSR_FILE = path.resolve(here, '../../../../../../modules/third-party/triposr.json');
+const MESH_PACKAGES = ['manifold3d', 'numpy', 'trimesh', 'pillow', 'fast-simplification', 'scipy'];
+const triposr = JSON.parse(fs.readFileSync(TRIPOSR_FILE, 'utf8'));
+
+function packageNames(manifest) {
+  return manifest.packages.map((spec) => spec.split('==')[0].toLowerCase());
+}
+
+test('the mesh scripts exist for both routes to run', () => {
+  for (const script of MESH_SCRIPTS) assert.ok(fs.existsSync(script), `missing ${script}`);
+});
+
+test('both mesh routes install every package the mesh scripts need', () => {
+  for (const [label, m] of [['hunyuan3d-mlx', manifest], ['triposr', triposr]]) {
+    const names = packageNames(m);
+    for (const required of MESH_PACKAGES) {
+      assert.ok(names.includes(required), `${label} does not install ${required}`);
+    }
+  }
+});
+
+test('hunyuan3d-mlx has an integer packages_revision of at least 2', () => {
+  assert.ok(Number.isInteger(manifest.packages_revision), 'packages_revision must be an integer');
+  assert.ok(manifest.packages_revision >= 2, 'packages_revision must be raised above the default 1');
+});

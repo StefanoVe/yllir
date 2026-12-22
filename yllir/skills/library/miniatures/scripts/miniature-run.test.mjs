@@ -91,8 +91,8 @@ function makeFallbackSkill() {
   return dir;
 }
 
-/** A plugin root with the test manifests of the fake first route and of triposr. */
-function makePluginRoot() {
+/** A plugin root with the test manifests of the fake first route and of triposr. `extra[id]` adds fields to one manifest. */
+function makePluginRoot(extra = {}) {
   const pluginRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mini-run-plugin-'));
   fs.mkdirSync(path.join(pluginRoot, 'modules', 'third-party'), { recursive: true });
   for (const id of [FIRST, 'triposr', 'hunyuan3d-mlx']) {
@@ -105,6 +105,7 @@ function makePluginRoot() {
       packages: [],
       uv: { version: '0.13.6', url: 'https://example.invalid/uv-{TARGET}', targets: {} },
       weights: [{ repo: 'org/model', file: 'm.bin', revision: 'rev-of-' + id, size: 1 }],
+      ...(extra[id] ?? {}),
     };
     fs.writeFileSync(path.join(pluginRoot, 'modules', 'third-party', `${id}.json`), JSON.stringify(manifest));
   }
@@ -117,7 +118,7 @@ const ok = { code: 0, stdout: '', stderr: '' };
  * A fake runner: the scale call really runs, Python calls are recorded and answered from
  * `failures` (route id -> error code printed by generate) and write the expected outputs.
  */
-function fakeRunner({ failures = {}, frontAxis = '+x' } = {}) {
+function fakeRunner({ failures = {}, frontAxis = '+x', prepareFail = null } = {}) {
   const pythonCalls = [];
   const runner = async (cmd, args, opts) => {
     if (cmd === process.execPath) return defaultRunner(cmd, args, opts);
@@ -132,6 +133,7 @@ function fakeRunner({ failures = {}, frontAxis = '+x' } = {}) {
       return ok;
     }
     if (script === 'prepare.py') {
+      if (prepareFail) return prepareFail;
       const dir = args[args.indexOf('--out-dir') + 1];
       fs.writeFileSync(path.join(dir, 'prepared.stl'), 'solid fake\n');
       fs.writeFileSync(path.join(dir, 'prepare.json'), JSON.stringify({ base_merge: 'ok', removed: [] }));
@@ -903,6 +905,142 @@ test('first candidate is hunyuan3d on darwin-arm64 with 32 GB when it is ready',
     });
     assert.equal(result.result, 'ok');
     assert.equal(result.route, 'hunyuan3d');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(pluginRoot, { recursive: true, force: true });
+  }
+});
+
+// ---- failure messages, and the package top-up of an older install ----
+
+test('a prepare failure with a message line gives its error code and the tool message', async () => {
+  const root = makeCampaign();
+  const pluginRoot = makePluginRoot();
+  try {
+    const { runner } = fakeRunner({
+      prepareFail: { code: 1, stdout: "result: failed\nerror: missing-package\nmessage: No module named 'fast_simplification'\n", stderr: '' },
+    });
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      route: 'triposr', skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner, now: NOW, readyFor,
+    });
+    assert.equal(result.result, 'failed');
+    assert.equal(result.error, 'missing-package');
+    assert.equal(result.message, "the mesh could not be prepared: No module named 'fast_simplification'");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(pluginRoot, { recursive: true, force: true });
+  }
+});
+
+test('a prepare failure with only stderr gives prepare-failed and the last stderr line', async () => {
+  const root = makeCampaign();
+  const pluginRoot = makePluginRoot();
+  try {
+    const { runner } = fakeRunner({
+      prepareFail: { code: 1, stdout: '', stderr: 'Traceback (most recent call last):\n  File "prepare.py"\nValueError: bad   mesh\n' },
+    });
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      route: 'triposr', skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner, now: NOW, readyFor,
+    });
+    assert.equal(result.result, 'failed');
+    assert.equal(result.error, 'prepare-failed');
+    assert.equal(result.message, 'the mesh could not be prepared: ValueError: bad mesh');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(pluginRoot, { recursive: true, force: true });
+  }
+});
+
+test('a generate failure with a stderr detail is reported with the route name and the detail', async () => {
+  const root = makeCampaign();
+  const pluginRoot = makePluginRoot();
+  try {
+    const { runner } = fakeRunner();
+    const failing = async (cmd, args, opts) => {
+      if (path.basename(args[0] ?? '') === 'generate.py') return { code: 1, stdout: 'error: empty-mesh\n', stderr: 'out of memory\n' };
+      return runner(cmd, args, opts);
+    };
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      route: 'triposr', skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner: failing, now: NOW, readyFor,
+    });
+    assert.equal(result.result, 'failed');
+    assert.equal(result.error, 'empty-mesh');
+    assert.equal(result.message, 'the triposr route failed: out of memory');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(pluginRoot, { recursive: true, force: true });
+  }
+});
+
+test('an outdated install gets its packages topped up before the first Python call, and the returned python is used', async () => {
+  const root = makeCampaign();
+  const pluginRoot = makePluginRoot({ triposr: { packages_revision: 2 } });
+  try {
+    const { runner, pythonCalls } = fakeRunner();
+    const ensureCalls = [];
+    const ensureTools = async (args) => {
+      ensureCalls.push({ args, pythonCallsBefore: pythonCalls.length });
+      return { ok: true, ready: { python: '/new/python', env: {} } };
+    };
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      route: 'triposr', skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner, now: NOW, readyFor, ensureTools,
+    });
+    assert.equal(result.result, 'ok');
+    assert.equal(ensureCalls.length, 1);
+    assert.equal(ensureCalls[0].pythonCallsBefore, 0);
+    assert.equal(ensureCalls[0].args.manifest.packages_revision, 2);
+    assert.equal(ensureCalls[0].args.runner, runner);
+    assert.ok(pythonCalls.length > 0);
+    assert.ok(pythonCalls.every((call) => call.cmd === '/new/python'));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(pluginRoot, { recursive: true, force: true });
+  }
+});
+
+test('a failed package top-up stops the run with its reason and makes no Python call', async () => {
+  const root = makeCampaign();
+  const pluginRoot = makePluginRoot({ triposr: { packages_revision: 2 } });
+  try {
+    const { runner, pythonCalls } = fakeRunner();
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      route: 'triposr', skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner, now: NOW, readyFor,
+      ensureTools: async () => ({ ok: false, reason: 'network', message: 'package install failed: offline' }),
+    });
+    assert.equal(result.result, 'failed');
+    assert.equal(result.error, 'network');
+    assert.equal(pythonCalls.length, 0);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(pluginRoot, { recursive: true, force: true });
+  }
+});
+
+test('a current install never calls the package top-up', async () => {
+  const root = makeCampaign();
+  const pluginRoot = makePluginRoot({ triposr: { packages_revision: 2 } });
+  try {
+    const { runner } = fakeRunner();
+    const currentReady = (id) => (id === 'triposr' ? { python: '/fake/python', env: {}, packages_revision: 2 } : null);
+    let ensureCalls = 0;
+    const result = await runMiniature({
+      root, document: 'Personaggi/Orco.md', image: 'Immagini/orco.png', dataDir: path.join(root, 'data'),
+      route: 'triposr', skillDir: SKILL, pluginRoot, platform: 'darwin', arch: 'arm64', memoryGb: 32,
+      runner, now: NOW, readyFor: currentReady,
+      ensureTools: async () => { ensureCalls++; return { ok: true, ready: {} }; },
+    });
+    assert.equal(result.result, 'ok');
+    assert.equal(ensureCalls, 0);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(pluginRoot, { recursive: true, force: true });

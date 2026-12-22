@@ -186,6 +186,32 @@ test('an installed route reports ok without running anything', async () => {
   }
 });
 
+test('an outdated install is ok with check-only and runs the package install without it', async () => {
+  const fx = makeFixture({ packages_revision: 2, packages: ['fake-pkg==1.0'] });
+  try {
+    prepareInstall(fx.dataDir, fx.manifest, { ready: true });
+    const checked = recordingRunner(0);
+    const check = await setupRoute({
+      root: fx.root, route: 'fakeroute', dataDir: fx.dataDir, checkOnly: true,
+      skillDir: fx.skillDir, pluginRoot: fx.pluginRoot,
+      platform: 'darwin', arch: 'arm64', memoryGb: 32, runner: checked.runner, download: noDownload, env: {},
+    });
+    assert.equal(check.result, 'ok');
+    assert.equal(checked.calls.length, 0);
+
+    const { runner, calls } = recordingRunner(0);
+    const result = await setupRoute({
+      root: fx.root, route: 'fakeroute', dataDir: fx.dataDir,
+      skillDir: fx.skillDir, pluginRoot: fx.pluginRoot,
+      platform: 'darwin', arch: 'arm64', memoryGb: 32, runner, download: noDownload, env: {},
+    });
+    assert.equal(result.result, 'ok', JSON.stringify(result));
+    assert.ok(calls.some(([, args]) => args.includes('pip') && args.includes('fake-pkg==1.0')), JSON.stringify(calls));
+  } finally {
+    fx.cleanup();
+  }
+});
+
 test('the stub route is not installable and reports unsupported', async () => {
   const fx = makeFixture();
   try {

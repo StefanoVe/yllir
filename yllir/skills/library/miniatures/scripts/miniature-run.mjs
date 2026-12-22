@@ -20,8 +20,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   defaultRunner,
+  ensureInstalled,
   installDir,
   loadManifest,
+  packagesCurrent,
   readReady,
   resolveDataDir,
 } from '../../../../scripts/lib/third-party/install.mjs';
@@ -42,6 +44,7 @@ const SCRIPT_NAME = 'model.sculta';
 const JOB_ID_PATTERN = /^job-\d{8}-\d{6}-[0-9a-f]{4}$/;
 const RESOLUTION_MIN = 128;
 const RESOLUTION_MAX = 768;
+const DETAIL_MAX = 200;
 const USAGE = 'usage: node miniature-run.mjs <campaignRoot> --document "<rel path>" --image "<rel png>" '
   + '[--data-dir <path>] [--route <id>] [--exclude <id,id>] [--resolution <n>] [--length-mm <n> [--prop "<name>"]] [--seed <integer>]\n'
   + '       node miniature-run.mjs <campaignRoot> --job <id> [--data-dir <path>]';
@@ -108,6 +111,23 @@ function errorCode(run) {
   return match ? match[1] : null;
 }
 
+/**
+ * The detail of a failed tool step: its own `message:` line, else the last non-empty stderr line,
+ * collapsed to one line and cut at DETAIL_MAX characters. Empty when the tool said nothing.
+ */
+function failureDetail(run) {
+  const collapse = (text) => String(text ?? '').split(/\s+/).filter((word) => word !== '').join(' ');
+  const stderrLines = String(run.stderr ?? '').split('\n').filter((line) => line.trim() !== '');
+  const text = collapse(parseKeyValues(run.stdout).message) || collapse(stderrLines.at(-1));
+  return text.slice(0, DETAIL_MAX);
+}
+
+/** The message of a failed tool step: the base text, then the tool's detail when it gave one. */
+function stepMessage(base, run) {
+  const detail = failureDetail(run);
+  return detail === '' ? base : `${base}: ${detail}`;
+}
+
 function readJsonOrNull(file) {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -163,7 +183,7 @@ async function runReal({ skillDir, runner, dataDir, manifest, route, ready, jobD
     { cwd: jobDir, env },
   );
   if (gen.code !== 0) {
-    return { ok: false, stage: 'generate', error: errorCode(gen) ?? 'generate-failed', message: `the ${route} route failed` };
+    return { ok: false, stage: 'generate', error: errorCode(gen) ?? 'generate-failed', message: stepMessage(`the ${route} route failed`, gen) };
   }
   const info = readJsonOrNull(path.join(jobDir, 'generate.json'));
   if (!info || typeof info.up_axis !== 'string') {
@@ -185,7 +205,7 @@ async function runReal({ skillDir, runner, dataDir, manifest, route, ready, jobD
     { cwd: jobDir, env },
   );
   if (prep.code !== 0) {
-    return { ok: false, stage: 'prepare', error: errorCode(prep) ?? 'prepare-failed', message: 'the mesh could not be prepared' };
+    return { ok: false, stage: 'prepare', error: errorCode(prep) ?? 'prepare-failed', message: stepMessage('the mesh could not be prepared', prep) };
   }
   const pv = await runner(
     python,
@@ -193,7 +213,7 @@ async function runReal({ skillDir, runner, dataDir, manifest, route, ready, jobD
     { cwd: jobDir, env },
   );
   if (pv.code !== 0) {
-    return { ok: false, stage: 'prepare', error: 'preview-failed', message: 'the preview could not be made' };
+    return { ok: false, stage: 'prepare', error: 'preview-failed', message: stepMessage('the preview could not be made', pv) };
   }
   const prepareInfo = readJsonOrNull(path.join(jobDir, 'prepare.json'));
   return { ok: true, base_merge: prepareInfo?.base_merge ?? null };
@@ -219,6 +239,7 @@ export async function runMiniature({
   runner = defaultRunner,
   now = () => new Date(),
   readyFor = () => null,
+  ensureTools = ensureInstalled,
   lengthMm = null,
   prop = null,
   resolution = null,
@@ -324,6 +345,16 @@ export async function runMiniature({
     const manifest = current === 'stub' || providers[current].kind === 'binary'
       ? null
       : loadManifest(providers[current].manifest, pluginRoot);
+    let ready = manifest === null ? null : readyOf(current);
+    // An install from an older release lacks packages that a newer manifest needs: add only those now.
+    // The master already agreed to this tool, so no new consent is asked.
+    if (manifest !== null && !packagesCurrent(ready, manifest)) {
+      const topped = await ensureTools({
+        dataDir: resolveDataDir(dataDir), manifest, runner, platform, arch, memoryGb,
+      });
+      if (!topped.ok) return failed(topped.reason, topped.message);
+      ready = topped.ready;
+    }
     writeJson(path.join(jobDir, 'job.json'), {
       document,
       image,
@@ -342,7 +373,7 @@ export async function runMiniature({
     const out = current === 'stub'
       ? await runStub({ skillDir, runner, jobDir, input })
       : await runReal({
-        skillDir, runner, dataDir: resolveDataDir(dataDir), manifest, route: current, ready: readyOf(current),
+        skillDir, runner, dataDir: resolveDataDir(dataDir), manifest, route: current, ready,
         jobDir, input, scale, profile, budget,
         // Every Python route (hunyuan3d, triposr) takes the options; the stub and binary routes never get here.
         resolution,
