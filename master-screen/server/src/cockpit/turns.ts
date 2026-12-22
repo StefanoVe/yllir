@@ -27,7 +27,7 @@ import {
   buildUserPrompt,
 } from "./prompt.js";
 
-const DEFAULT_IDLE_TIMEOUT_MS = 90_000;
+const DEFAULT_IDLE_TIMEOUT_MS = 300_000;
 const DEFAULT_TURN_TIMEOUT_MS = 300_000;
 const TEXT_PERSIST_INTERVAL_MS = 500;
 function sameActivity(a: TurnActivity, b: TurnActivity) {
