@@ -32,7 +32,7 @@ export interface CardQueue {
   request(sessionId: string, sheets: readonly string[]): void;
   pending(): ReadonlySet<string>;
 }
-type Meta = { origin: "agent" | "dm"; turnId?: string; groupId?: string };
+type Meta = { origin: "agent" | "dm"; turnId?: string; groupId?: string; chatId?: string };
 
 export const isLiveAction = (action: CockpitAction) =>
   action.type.startsWith("ledger.") || action.type.startsWith("combat.");
@@ -199,6 +199,56 @@ export class CockpitLive {
     }
   }
 
+  /** Publishes the state of a table after a change that is not a ledger or combat action (set by index.ts). */
+  private publishTable?: (tableId: string) => void;
+
+  setPublish(publish: (tableId: string) => void): void {
+    this.publishTable = publish;
+  }
+
+  /** The chat of the active fight of a table. Refused with 409 when there is no active fight or no chat. */
+  async currentThreadId(tableId: string): Promise<string> {
+    const state = await this.framework.combat.get();
+    if (!state.ok) throw new StoreError(state.error.message, 409);
+    if (!state.combat?.active) throw new StoreError("Nessun combattimento attivo", 409);
+    const threadId = (await this.store.sideGet(tableId)).combat?.threadId;
+    if (!threadId) throw new StoreError("Lo scontro non ha una chat", 409);
+    return threadId;
+  }
+
+  /**
+   * Replaces the chat of the active fight with an empty one of the same title and model, and
+   * archives the old one. `oldThreadId` is the chat the caller read and stopped; when the fight
+   * has another chat by now, it is refused. A chat without messages is kept as it is.
+   */
+  async clearCombatThread(tableId: string, oldThreadId: string, fallbackModel: string): Promise<string> {
+    const changed = new StoreError("La chat dello scontro è cambiata: riprova", 409);
+    if ((await this.currentThreadId(tableId)) !== oldThreadId) throw changed;
+    const old = await this.store.get(oldThreadId);
+    if (old.messages.length === 0) return oldThreadId;
+    const thread = await this.store.create({
+      title: old.title || "Scontro",
+      provider: "claude",
+      model: old.model || fallbackModel,
+      kind: "combat",
+      parentId: tableId,
+    });
+    // The swap is one step of the side file: it happens only while the old chat is still the one.
+    let swapped = false;
+    await this.store.sideUpdate(tableId, (side) => {
+      if (!side.combat || side.combat.threadId !== oldThreadId) return side;
+      swapped = true;
+      return { ...side, combat: { ...side.combat, threadId: thread.id } };
+    });
+    if (!swapped) {
+      await this.store.delete(thread.id).catch(() => {});
+      throw changed;
+    }
+    await this.store.patchChat(oldThreadId, { archivedAt: new Date().toISOString() });
+    this.publishTable?.(tableId);
+    return thread.id;
+  }
+
   /** True when the thread is the chat of the fight that is active now. */
   async isOpenThread(thread: CockpitSession): Promise<boolean> {
     if (thread.kind !== "combat" || !thread.parentId) return false;
@@ -207,11 +257,14 @@ export class CockpitLive {
     return (await this.store.sideGet(thread.parentId)).combat?.threadId === thread.id;
   }
 
-  /** Dm message ids of the table session and of its combat threads: the valid evidence. */
+  /**
+   * Dm message ids of the table session and of every conversation of it (combat threads and
+   * chats, open or archived): the valid evidence. Entries keep their stored ids after deletion.
+   */
   private async knownEvidence(sessionId: string, session: CockpitSession): Promise<Set<string>> {
     const known = new Set(session.messages.filter((m) => m.role === "dm").map((m) => m.id));
-    for (const thread of await this.store.threads(sessionId))
-      for (const m of thread.messages) if (m.role === "dm") known.add(m.id);
+    for (const child of await this.store.children(sessionId))
+      for (const m of child.messages) if (m.role === "dm") known.add(m.id);
     return known;
   }
 

@@ -1,0 +1,91 @@
+:host {
+  display: inline-flex;
+  flex: none;
+}
+
+.clear-chat-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+/* Clear: a 36px square icon button, the same frame-less look as the fold toggle. */
+.clear-chat {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.clear-chat:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* The confirmation opens under the button, styled like the conversation delete confirmation. */
+.clear-confirm {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 4;
+  width: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+}
+
+.clear-confirm-text {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+}
+
+.clear-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-0-5);
+}
+
+.conv-action {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.conv-action:hover:not(:disabled) {
+  background: var(--color-surface-2);
+}
+
+.conv-action.danger {
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+}
+
+.conv-action:disabled,
+.clear-chat:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.clear-chat:focus-visible,
+.conv-action:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}

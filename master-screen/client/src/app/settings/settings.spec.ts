@@ -523,8 +523,9 @@ describe('Settings page', () => {
     it('a fragment in the address opens its section and scrolls to it, without throwing', async () => {
       localStorage.setItem(SETTINGS_COLLAPSED_KEY, JSON.stringify(['s-appearance']));
       const scroll = vi.fn();
-      const original = (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
-      (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView = scroll;
+      // Restored by its descriptor: an absent own property stays absent, instead of becoming an own undefined.
+      const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, writable: true, value: scroll });
       try {
         await TestBed.inject(Router).navigateByUrl('/settings#s-appearance');
         const root = await render();
@@ -532,7 +533,8 @@ describe('Settings page', () => {
         expect(scroll).toHaveBeenCalled();
         expect(scroll.mock.contexts[0]).toBe(sectionOf(root, 's-appearance'));
       } finally {
-        (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView = original;
+        if (original) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original);
+        else delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
       }
     });
 

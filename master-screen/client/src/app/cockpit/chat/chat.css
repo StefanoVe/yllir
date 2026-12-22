@@ -63,6 +63,15 @@
   margin-left: auto;
 }
 
+/* Clear and fold toggle, kept together on the right of the header. */
+.head-actions {
+  flex: none;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 /* Folded: a 48px strip with the open toggle at the top, aligned with the header toggle, and the unread mark under it. */
 .strip {
   display: none;

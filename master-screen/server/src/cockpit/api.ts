@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import type {
   CockpitAction,
+  CockpitSessionView,
   LayoutItem,
 } from "../../../shared/src/cockpit-types.js";
 import { ActionError, parseAction } from "./actions.js";
@@ -8,6 +9,8 @@ import { StoreError, type CockpitStore } from "./store.js";
 import { TurnManager } from "./turns.js";
 import { LIVE_MODELS, type LiveModelChoice } from "./providers/claude.js";
 import { sessionView } from "./view.js";
+import type { CockpitChats } from "./chats.js";
+import { chatsApi } from "./chats-api.js";
 import type { CockpitBus } from "./bus.js";
 import type { CockpitLive } from "./live.js";
 import { cardKindFor, type CardKindDeps } from "./doc-kind.js";
@@ -136,8 +139,28 @@ export interface CockpitApiDeps {
   archive?: Pick<CockpitArchive, "docs">;
   /** Archive images of the campaign, for the master's image picker. */
   images?: () => ImageAsset[];
+  /** Conversations of the tables. Without it a table view carries none. */
+  chats?: CockpitChats;
+  /** The view of any session as the screen receives it (index.ts). Without it the view is built here. */
+  tableView?: (id: string) => Promise<CockpitSessionView>;
 }
 export function cockpitApi(deps: CockpitApiDeps) {
+  /** The view of a session: a table carries its open conversations, a child its plain view. */
+  const viewOf = async (id: string): Promise<CockpitSessionView> => {
+    if (deps.tableView) return deps.tableView(id);
+    const head = await deps.store.get(id);
+    const isTable = !head.kind || head.kind === "table";
+    const list = isTable && deps.chats ? await deps.chats.views(id) : undefined;
+    return sessionView(await deps.live.hydrate(await deps.store.get(id)), deps.resolve, list);
+  };
+  // Conversations of a table and the combat chat's clear, before the table's own routes.
+  const chatRoutes = chatsApi({
+    store: deps.store,
+    turns: deps.turns,
+    live: deps.live,
+    chats: deps.chats,
+    combatModel: async () => LIVE_MODELS[(await defaultModelsOf(deps)).combat],
+  });
   return async (request: Request): Promise<Response | null> => {
     const url = new URL(request.url);
     if (
@@ -167,13 +190,7 @@ export function cockpitApi(deps: CockpitApiDeps) {
         });
         // The session opens the framework's live session (or joins the one already open).
         await deps.live.ensure(session.id).catch(() => {});
-        return json(
-          sessionView(
-            await deps.live.hydrate(await deps.store.get(session.id)),
-            deps.resolve,
-          ),
-          201,
-        );
+        return json(await viewOf(session.id), 201);
       }
       const match = url.pathname.match(
         /^\/api\/cockpit\/sessions\/([^/]+)(?:\/(.*))?$/,
@@ -181,31 +198,40 @@ export function cockpitApi(deps: CockpitApiDeps) {
       if (match) {
         const id = decodeURIComponent(match[1]!);
         const route = match[2] || "";
-        // Table-only routes: a combat thread refuses them.
+        const conversation = await chatRoutes(id, route, request);
+        if (conversation) return conversation;
+        // A conversation refuses the table's routes that a fight chat can take.
+        const refuseConversation = async (sessionId: string) => {
+          if ((await deps.store.get(sessionId)).kind === "chat")
+            throw new StoreError("Non disponibile in una conversazione", 409);
+        };
+        // Table-only routes: a combat thread and a conversation refuse them.
         const refuseThread = async (sessionId: string) => {
-          if ((await deps.store.get(sessionId)).kind === "combat")
+          const kind = (await deps.store.get(sessionId)).kind;
+          if (kind === "combat")
             throw new StoreError("Non disponibile nella chat dello scontro", 409);
+          if (kind === "chat")
+            throw new StoreError("Non disponibile in una conversazione", 409);
         };
         if (route === "" && request.method === "GET")
-          return json(
-            sessionView(
-              await deps.live.hydrate(await deps.store.get(id)),
-              deps.resolve,
-            ),
-          );
+          return json(await viewOf(id));
         if (route === "" && request.method === "PATCH") {
+          const target = await deps.store.get(id);
+          if (target.kind === "chat")
+            throw new StoreError("Non disponibile in una conversazione", 409);
           const input = asObject(await body(request));
           const model = liveModelOf(input.model, "haiku");
+          // The table's model is the only one: every conversation answers with it at its next turn.
           await deps.store.setProviderSession(id, { model });
-          return json(
-            sessionView(
-              await deps.live.hydrate(await deps.store.get(id)),
-              deps.resolve,
-            ),
-          );
+          return json(await viewOf(id));
         }
         if (route === "" && request.method === "DELETE") {
-          if (deps.turns.hasRunningSession(id))
+          const target = await deps.store.get(id);
+          if (target.kind === "chat")
+            throw new StoreError("Non disponibile in una conversazione", 409);
+          // A table cannot go while any of its conversations answers.
+          const family = [target, ...(await deps.store.children(id))];
+          if (family.some((session) => deps.turns.isBusy(session.id)))
             throw new StoreError("Sessione con turno in esecuzione", 409);
           await deps.store.delete(id);
           return json({ ok: true });
@@ -217,22 +243,25 @@ export function cockpitApi(deps: CockpitApiDeps) {
           await deps.store.get(id);
           return deps.bus.subscribe(id, last, async () => ({
             type: "snapshot",
-            session: sessionView(
-              await deps.live.hydrate(await deps.store.get(id)),
-              deps.resolve,
-            ),
+            session: await viewOf(id),
           }));
         }
         if (route === "agent/reset" && request.method === "POST") {
           // A new live game or a page refresh: the assistant starts a new conversation.
-          // The chat and the state of the session stay as they are.
-          if (deps.turns.hasRunningSession(id)) return json({ ok: true, reset: false });
-          for (const thread of [await deps.store.get(id), ...(await deps.store.threads(id))])
-            if (thread.providerSessionId)
-              await deps.store.setProviderSession(thread.id, { providerSessionId: undefined });
-          return json({ ok: true, reset: true });
+          // The chat and the state of the session stay as they are. Past conversations are not touched.
+          const family = [await deps.store.get(id), ...(await deps.store.children(id))];
+          let reset = false;
+          for (const session of family) {
+            if (session.archivedAt || deps.turns.isBusy(session.id)) continue;
+            reset = true;
+            if (session.providerSessionId)
+              await deps.store.setProviderSession(session.id, { providerSessionId: undefined });
+          }
+          return json({ ok: true, reset });
         }
         if (route === "combat/thread" && request.method === "POST") {
+          // A conversation has no fight chat of its own: refused before anything is created.
+          await refuseConversation(id);
           const defaults = await defaultModelsOf(deps);
           return json({
             threadId: await deps.live.combatThread(id, LIVE_MODELS[defaults.combat]),
@@ -254,8 +283,12 @@ export function cockpitApi(deps: CockpitApiDeps) {
           )
             throw new StoreError("clientId non valido");
           const target = await deps.store.get(id);
+          if (!target.kind || target.kind === "table")
+            throw new StoreError("Scrivi in una conversazione del tavolo", 409);
           if (target.kind === "combat" && !(await deps.live.isOpenThread(target)))
             throw new StoreError("Lo scontro è finito: la sua chat è chiusa", 409);
+          if (target.archivedAt)
+            throw new StoreError("La conversazione è chiusa", 409);
           return json(
             await deps.turns.submit(
               id,
@@ -267,6 +300,9 @@ export function cockpitApi(deps: CockpitApiDeps) {
         }
         const cancel = route.match(/^turns\/([^/]+)\/cancel$/);
         if (cancel && request.method === "POST") {
+          const target = await deps.store.get(id);
+          if (!target.kind || target.kind === "table")
+            throw new StoreError("Scrivi in una conversazione del tavolo", 409);
           await deps.turns.cancel(id, decodeURIComponent(cancel[1]!));
           return json({ ok: true });
         }
@@ -323,6 +359,7 @@ export function cockpitApi(deps: CockpitApiDeps) {
         }
         const file = route.match(/^files\/([^/]+)$/);
         if (file && request.method === "GET") {
+          await refuseThread(id);
           const name = decodeURIComponent(file[1]!);
           const path = await deps.store.filePath(id, name);
           const extension = name.split(".").pop() || "";

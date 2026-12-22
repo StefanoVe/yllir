@@ -78,6 +78,14 @@ function sameRef(a: ModuleRef, b: ModuleRef): boolean {
   return false;
 }
 
+/** The title a chat gets from its first master message: whitespace collapsed, cut to 60 characters with "…" when cut. */
+function titleFromText(text: string): string {
+  const collapsed = text.replace(/\s+/g, " ").trim();
+  const chars = Array.from(collapsed);
+  if (chars.length <= 60) return collapsed;
+  return `${chars.slice(0, 60).join("")}…`;
+}
+
 @Component({
   selector: "cockpit-board",
   imports: [Icon, CockpitCanvas, Ledger, TooltipDirective],
@@ -179,7 +187,10 @@ export class Board {
     return !this.addLoading() && !this.addQuery() && !this.fetched().length;
   });
 
-  /** Labels of the last undo group, joined for the undo tooltip; the server's Italian hand-move label is translated. */
+  /**
+   * Labels of the last undo group, joined for the undo tooltip; the server's Italian hand-move label is translated.
+   * When the group came from one of several open conversations, the label names that conversation.
+   */
   undoLabel(): string {
     const group = this.api.lastGroup();
     const labels =
@@ -188,7 +199,21 @@ export class Board {
           ? this.i18n.t("liveAgent.movedByHand")
           : a.label,
       ) ?? [];
-    return labels.join(", ") || this.i18n.t("liveAgent.noAction");
+    const text = labels.join(", ") || this.i18n.t("liveAgent.noAction");
+    const name = this.conversationName(group?.chatId);
+    return name ? this.i18n.t("liveBoard.undoChat", { label: text, name }) : text;
+  }
+
+  /** The name of the conversation with this id, when the table has several open ones and it is one of them; '' otherwise. */
+  private conversationName(chatId: string | undefined): string {
+    if (!chatId) return "";
+    const chats = this.api.session()?.chats ?? [];
+    if (chats.length < 2) return "";
+    const chat = chats.find((c) => c.id === chatId);
+    if (!chat) return "";
+    if (chat.title) return chat.title;
+    const first = chat.messages.find((m) => m.role === "dm");
+    return first ? titleFromText(first.text) : "";
   }
 
   /** The icon of a sheet in the add list: its card kind's icon, as on the canvas; the file icon when the kind is unknown. */

@@ -1,6 +1,7 @@
 import { DestroyRef, Injectable, effect, inject, signal, untracked } from "@angular/core";
 import { I18n } from "../../i18n";
 import { WindowRoleService } from "../../core/window-role.service";
+import { CockpitRequestError } from "../cockpit.service";
 import { ChatSource, type ChatThreadView } from "../chat/chat-source";
 import type { CockpitEvent, CockpitSessionView } from "@shared/cockpit-types";
 
@@ -12,7 +13,10 @@ import type { CockpitEvent, CockpitSessionView } from "@shared/cockpit-types";
 export class CombatChatService extends ChatSource {
   override readonly session = signal<ChatThreadView | null>(null);
   override readonly chatError = signal("");
+  override readonly replacement = signal<{ from: string; to: string } | null>(null);
   private tableId: string | null = null;
+  /** The thread a clear made here is emptying, until the new thread is bound: the replacement is named when it is. */
+  private clearedFrom: string | null = null;
   private source: EventSource | null = null;
   private generation = 0;
   /** The thread being loaded, so repeated binds to it do not start another load. */
@@ -75,18 +79,27 @@ export class CombatChatService extends ChatSource {
   async bind(tableId: string | null, threadId: string | null): Promise<void> {
     this.tableId = tableId;
     if (threadId && (threadId === this.session()?.id || threadId === this.pending)) return;
+    const previous = this.session()?.id ?? null;
     const generation = ++this.generation;
     this.closeStream();
     this.pending = threadId;
     this.boundThread = threadId;
     this.session.set(null);
-    if (!threadId) return;
+    if (!threadId) {
+      this.clearedFrom = null;
+      return;
+    }
     const view = await this.request<CockpitSessionView>(
       `/api/cockpit/sessions/${encodeURIComponent(threadId)}`,
     );
     if (generation !== this.generation) return;
     this.pending = null;
     this.session.set({ id: threadId, messages: view.messages, turns: view.turns });
+    // The thread that replaces the one a clear made here empties: named once, whether the table or the clear answer brought it.
+    if (this.clearedFrom && previous === this.clearedFrom && threadId !== previous) {
+      this.replacement.set({ from: previous, to: threadId });
+      this.clearedFrom = null;
+    }
     this.openStream(threadId);
   }
 
@@ -151,15 +164,52 @@ export class CombatChatService extends ChatSource {
     this.generation++;
     this.pending = null;
     this.boundThread = null;
+    this.clearedFrom = null;
     this.session.set(null);
     this.closeStream();
   }
 
+  /** Empties the combat conversation; the server answers with the new thread, which the chat follows at once. */
+  override async clear(stop: boolean): Promise<"done" | "busy"> {
+    const tableId = this.tableId;
+    const cleared = this.session();
+    if (!tableId || !cleared) return "done";
+    this.clearedFrom = cleared.id;
+    try {
+      const { threadId } = await this.request<{ threadId: string }>(
+        `/api/cockpit/sessions/${encodeURIComponent(tableId)}/combat/thread/clear`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ stop }),
+        },
+      );
+      // Only while the page is still on the table the request was made for.
+      if (this.tableId === tableId) {
+        await this.bind(tableId, threadId);
+        this.chatError.set("");
+      } else this.clearedFrom = null;
+      return "done";
+    } catch (error) {
+      this.clearedFrom = null;
+      if (error instanceof CockpitRequestError && error.code === "chat-busy") return "busy";
+      this.chatError.set(
+        this.i18n.t("liveAgent.clear.failed", {
+          reason: error instanceof Error ? error.message : String(error),
+        }),
+      );
+      return "done";
+    }
+  }
+
   private async request<T>(path: string, init?: RequestInit): Promise<T> {
     const r = await fetch(path, init);
-    const v = (await r.json()) as { error?: string };
+    const v = (await r.json()) as { error?: string; code?: unknown };
     if (!r.ok)
-      throw new Error(v.error || this.i18n.t("liveAgent.requestFailed", { status: r.status }));
+      throw new CockpitRequestError(
+        v.error || this.i18n.t("liveAgent.requestFailed", { status: r.status }),
+        typeof v.code === "string" ? v.code : undefined,
+      );
     return v as T;
   }
 

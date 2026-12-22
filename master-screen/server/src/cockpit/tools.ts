@@ -57,12 +57,18 @@ import {
 
 export interface ToolContext {
   sessionId: string;
+  /** The conversation (chat or combat thread) whose answer runs the tool; absent for the table itself. */
+  chatId?: string;
   turnId: string;
   groupId?: string;
   /** Names of the tools this turn may call; the MCP endpoint lists only these. */
   tools: readonly string[];
   onActivity(label: string): void;
   setGroupId(id: string): void;
+  /** Set by mcp.ts for the sheet tools: runs fn under the table lock. */
+  withTableLock?: <T>(fn: () => Promise<T>) => Promise<T>;
+  /** Set by turns.ts: whether the answer of this turn is still running. */
+  isTurnRunning?: (turnId: string) => boolean;
 }
 export interface ToolResult {
   content: { type: "text"; text: string }[];
@@ -414,6 +420,7 @@ export function apply(
       origin: "agent",
       turnId: context.turnId,
       ...(context.groupId ? { groupId: context.groupId } : {}),
+      ...(context.chatId ? { chatId: context.chatId } : {}),
     })
     .then((result) => {
       context.setGroupId(result.group.id);
@@ -1462,21 +1469,26 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
           body: String(args.markdown),
         });
         if (args.show === false) return sheetSummary(sheet);
-        const card = await apply(
-          deps,
-          {
-            type: "module.show",
-            module: {
-              kind,
-              ref: { type: "doc", path: sheet.path },
-              reason: String(args.reason),
-              ...(args.frame ? { frameId: String(args.frame) } : {}),
-              ...(args.near ? { near: String(args.near) } : {}),
-              ...(args.color ? { color: args.color as CardColor } : {}),
+        // The board step is a table write: it waits for the table lock, not the sheet save.
+        const showCard = () =>
+          apply(
+            deps,
+            {
+              type: "module.show",
+              module: {
+                kind,
+                ref: { type: "doc", path: sheet.path },
+                reason: String(args.reason),
+                ...(args.frame ? { frameId: String(args.frame) } : {}),
+                ...(args.near ? { near: String(args.near) } : {}),
+                ...(args.color ? { color: args.color as CardColor } : {}),
+              },
             },
-          },
-          context,
-        );
+            context,
+          );
+        const card = context.withTableLock
+          ? await context.withTableLock(showCard)
+          : await showCard();
         return { id: card.id, ...sheetSummary(sheet) };
       },
       (args) => `Nuova scheda · ${args.title}`,
@@ -2213,6 +2225,7 @@ export function createCockpitTools(deps: CockpitToolsDeps): CockpitTool[] {
           origin: "agent",
           turnId: context.turnId,
           ...(context.groupId ? { groupId: context.groupId } : {}),
+          ...(context.chatId ? { chatId: context.chatId } : {}),
         });
         context.setGroupId(result.group.id);
         const summary = result.group.actions.at(-1);

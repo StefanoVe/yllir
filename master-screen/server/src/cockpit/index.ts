@@ -11,6 +11,7 @@ import { TurnTokens, mcpHandler } from "./mcp.js";
 import { TurnManager } from "./turns.js";
 import { cockpitApi } from "./api.js";
 import { sessionView, stateView } from "./view.js";
+import { CockpitChats } from "./chats.js";
 import type { Resolver } from "./view.js";
 import type { Provider } from "./providers/provider.js";
 import type { CockpitPorts, ImageAsset, MapAsset, PlotGraph } from "./ports.js";
@@ -68,6 +69,15 @@ export function createCockpit(options: CreateCockpitOptions) {
   const store = new CockpitStore(options.root, {
     sessionsRoot: options.sessionsRoot,
     onChange(session, change) {
+      // A conversation of a table: its messages and turns reach the table's stream, tagged
+      // with the conversation. Its state and deletion stay silent there (contracts/api.md).
+      if (session.kind === "chat" && session.parentId) {
+        if (change.kind === "message")
+          bus.publish(session.parentId, { type: "message", message: change.message, chatId: session.id });
+        else if (change.kind === "turn")
+          bus.publish(session.parentId, { type: "turn", turn: change.turn, chatId: session.id });
+        return;
+      }
       if (change.kind === "state") publishState(session, change.group);
       else if (change.kind === "message")
         bus.publish(session.id, { type: "message", message: change.message });
@@ -76,7 +86,25 @@ export function createCockpit(options: CreateCockpitOptions) {
       else bus.publish(session.id, { type: "deleted" });
     },
   });
+  /**
+   * The view of any session as the screen receives it. A table carries its open conversations;
+   * the conversations are read (and converted, once) before the table, so the table is read after.
+   */
+  const tableView = async (id: string) => {
+    const head = await store.get(id);
+    if (head.kind && head.kind !== "table")
+      return sessionView(await live.hydrate(head), resolve);
+    const list = await chats.views(id);
+    return sessionView(await live.hydrate(await store.get(id)), resolve, list);
+  };
   live = new CockpitLive(store, framework, ports.battle);
+  // A fight's chat that is replaced publishes the table's state, like any other change.
+  live.setPublish((tableId) => {
+    store
+      .get(tableId)
+      .then(publishState)
+      .catch((error: unknown) => console.error("[cockpit] stato:", error));
+  });
   const tracks: TrackCache = new Map();
   // Fill the track cache from the whole library whenever it (re)loads, so music
   // cards keep their titles across server restarts.
@@ -174,12 +202,21 @@ export function createCockpit(options: CreateCockpitOptions) {
     hydrate: (session) => live.hydrate(session),
     combatRules: async () => (await ports.battle?.rules?.()) ?? { conditions: [], durations: [], turnOrder: 'initiative' },
   });
+  // Conversations: a clear or close waits for the answer to stop through the turns.
+  const chats = new CockpitChats({
+    store,
+    ready: () => turns.ready(),
+    turns,
+    publish: (tableId, event) => bus.publish(tableId, event),
+  });
   const api = cockpitApi({
     store,
     turns,
     bus,
     resolve,
     live,
+    chats,
+    tableView,
     provider: providerId,
     defaultModels: options.defaultModels,
     categories: ports.categories,
@@ -216,7 +253,7 @@ export function createCockpit(options: CreateCockpitOptions) {
       await store.get(sessionId);
       return bus.subscribe(sessionId, lastEventId, async () => ({
         type: "snapshot" as const,
-        session: sessionView(await live.hydrate(await store.get(sessionId)), resolve),
+        session: await tableView(sessionId),
       }));
     },
     async handle(request: Request): Promise<Response | null> {

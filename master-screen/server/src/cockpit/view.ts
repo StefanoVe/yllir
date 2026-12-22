@@ -1,5 +1,6 @@
 import type {
   BoardModule,
+  ChatView,
   CockpitSession,
   CockpitSessionView,
   CockpitState,
@@ -25,12 +26,15 @@ export function stateView(
     },
   };
 }
+/** The view of a session; a table also carries its open conversations (`chats`). */
 export function sessionView(
   session: CockpitSession,
   resolve: Resolver,
+  chats?: ChatView[],
 ): CockpitSessionView {
   return {
     ...structuredClone(session),
     state: stateView(session.state, resolve, session.id),
+    ...(chats ? { chats } : {}),
   };
 }

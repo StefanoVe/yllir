@@ -45,12 +45,22 @@ const SESSION: CockpitSessionView = {
     ledger: [],
     combat: null,
   },
-  messages: [
-    { id: 'm1', role: 'dm', text: 'Hello from the DM', at: '2026-11-10T10:00:00Z', turnId: 't1', status: 'complete' },
-    { id: 'm2', role: 'agent', text: 'The board is ready', at: '2026-11-10T10:00:05Z', turnId: 't1', status: 'complete' },
-  ],
+  messages: [],
   turns: [],
   history: [],
+  /** The table's messages live in its open conversation, as the server sends them. */
+  chats: [
+    {
+      id: 'c1',
+      title: 'Chat one',
+      createdAt: '2026-11-10T10:00:00Z',
+      messages: [
+        { id: 'm1', role: 'dm', text: 'Hello from the DM', at: '2026-11-10T10:00:00Z', turnId: 't1', status: 'complete' },
+        { id: 'm2', role: 'agent', text: 'The board is ready', at: '2026-11-10T10:00:05Z', turnId: 't1', status: 'complete' },
+      ],
+      turns: [],
+    },
+  ],
 };
 
 const SUMMARY: CockpitSessionSummary = {
@@ -171,6 +181,38 @@ describe('Cockpit (live table)', () => {
     await settle(fixture);
     expect(root.querySelector('.cockpit')!.classList.contains('chat-collapsed')).toBe(false);
     expect(localStorage.getItem('yllir.cockpit.chat-collapsed')).toBe('0');
+  });
+
+  it('marks the folded strip when another conversation of the table is working', async () => {
+    localStorage.setItem('yllir.cockpit.chat-collapsed', '1');
+    const busy = {
+      ...SESSION,
+      chats: [
+        ...SESSION.chats!,
+        {
+          id: 'c2',
+          title: 'Chat two',
+          createdAt: '2026-11-10T11:00:00Z',
+          messages: [{ id: 'm3', role: 'dm', text: 'Second table', at: '2026-11-10T11:00:00Z', turnId: 't2', status: 'complete' }],
+          turns: [{ id: 't2', status: 'running', startedAt: '2026-11-10T11:00:00Z' }],
+        },
+      ],
+    } as unknown as CockpitSessionView;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/cockpit/sessions') return json([SUMMARY]);
+        if (url === '/api/cockpit/sessions/s1') return json(busy);
+        return json({ error: 'not found' }, 404);
+      }),
+    );
+    const fixture = TestBed.createComponent(Cockpit);
+    fixture.detectChanges();
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+    // The selected conversation (c1) is idle: the mark is there for the other one.
+    expect(root.querySelector('.strip .unread-mark')).not.toBeNull();
   });
 
   it('remembers the session it opened', async () => {

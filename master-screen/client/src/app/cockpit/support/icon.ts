@@ -78,6 +78,7 @@ import {
   UserRound,
   Skull,
   Gem as GemIcon,
+  Eraser,
   Music,
   FilePlus2,
   LoaderCircle,
@@ -192,6 +193,7 @@ const icons = {
   projector: Projector,
   minimize: Minimize2,
   back: Undo2,
+  eraser: Eraser,
 };
 @Component({
   selector: "ui-icon",

@@ -2074,3 +2074,48 @@ describe("exact placement and size limits (board tools)", () => {
     await h.close();
   });
 });
+
+test("sheet_create fa il passo di chiusura sulla scrivania sotto il lock della tabella, e lo salta con show false", async () => {
+  const docs = new Map([
+    [
+      "NPCs/Shuren/Kaelen.md",
+      detail("NPCs/Shuren/Kaelen.md", "# Kaelen\n\nGuardia.", undefined, "Kaelen"),
+    ],
+  ]);
+  const h = await setup(docs);
+  const locked: string[] = [];
+  h.context.withTableLock = async <T>(fn: () => Promise<T>) => {
+    locked.push("enter");
+    try {
+      return await fn();
+    } finally {
+      locked.push("leave");
+    }
+  };
+  const shown = h.json(
+    await h.call("sheet_create", {
+      kind: "npc",
+      area: "Shuren",
+      title: "Oste Brun",
+      markdown: "Vicino di Kaelen.",
+      reason: "Al tavolo",
+    }),
+  );
+  expect(locked).toEqual(["enter", "leave"]);
+  const { state } = await h.store.get(h.session.id);
+  expect(state.board.modules.some((module) => module.id === shown.id)).toBe(true);
+  // With show false the sheet is saved but nothing reaches the board: no table lock.
+  const saved = h.json(
+    await h.call("sheet_create", {
+      kind: "npc",
+      area: "Shuren",
+      title: "Oste Sten",
+      markdown: "Senza scrivania.",
+      reason: "Solo archivio",
+      show: false,
+    }),
+  );
+  expect(saved.path).toBe("NPCs/Shuren/Oste Sten.md");
+  expect(locked).toEqual(["enter", "leave"]);
+  await h.close();
+});

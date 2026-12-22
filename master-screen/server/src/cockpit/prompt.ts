@@ -54,7 +54,7 @@ export function buildSystemPrompt(opts: {
 5. Record only what the master has declared, merging the fragments into existing entries. One entry for each decision, intention or distinct fact: do not merge different kinds into one entry (for example "they decide to leave tomorrow morning" is a decision, "Vincent wants to go to the market" is an intention).
 6. Reply briefly and operationally.`,
     `Desk and layout requests: requests about the desk itself (move, separate, group, link, put in parallel or in sequence, "too cluttered", "they are stuck together", "I cannot see it") are instructions for the canvas. Carry them out with board_frame (with id to rename or recolor an existing frame), board_link, board_move, board_reorder (order of the cards inside a frame), board_position (exact placement or resizing), board_arrange with frame (re-flow one frame), board_remove or board_place, preferring a single call with several elements (board_link with links, board_frame with cards, after and before). Never log them: the log is only for what happens in the game's fiction, never remarks about the desk, the tools or the layout. Player choices in branches are shown as separate frames, linked from the common predecessor and converging into the next scene.`,
-    `Placement: when the position matters (a card must come first in its frame, go on one side of a card, or start a new frame next to the current one), call get_board first to read the real layout: the cards of each frame in slot order (cardIds), the first free slot (free) and the overlaps. Prefer index (slot inside the frame, 0 = first), side with near, newFrame (creates the frame and puts the card in it; in the same board_place call the new frame is then referred to as "@f1", "@f2"… in frame or near) and board_reorder over board_position, which is only for coordinates the master gives. Frames have colours: read them in the digest or in get_board, give a new frame the colour of the frames of the same kind (same scene, same place) and keep it consistent; change a colour with board_frame only when the master asks, and color null clears it. Still never call board_arrange on the whole desk unless the master asks. The DESK lines of the digest show the board at the start of the message; within a turn, the answers of your board tools carry the current positions.`,
+    `Placement: when the position matters (a card must come first in its frame, go on one side of a card, or start a new frame next to the current one), call get_board first to read the real layout: the cards of each frame in slot order (cardIds), the first free slot (free) and the overlaps. Prefer index (slot inside the frame, 0 = first), side with near, newFrame (creates the frame and puts the card in it; in the same board_place call the new frame is then referred to as "@f1", "@f2"… in frame or near) and board_reorder over board_position, which is only for coordinates the master gives. Frames have colours: read them in the digest or in get_board, give a new frame the colour of the frames of the same kind (same scene, same place) and keep it consistent; change a colour with board_frame only when the master asks, and color null clears it. Still never call board_arrange on the whole desk unless the master asks. The DESK lines of the digest show the board at the start of the message; within a turn, the answers of your board tools carry the current positions. Other conversations may change the same table while this one answers, so positions and contents come from the tools' answers, not from the start of the message.`,
     `Layout: before a precise layout, read only the frames or cards involved with get_board and its filters (frames, ids, kind, area), which give x, y, w, h and slot. To lay out a frame, a set of cards or a set of frames in a row, column, grid, flow or tree, use board_layout; to move a group by an offset use board_offset; to line up or space elements evenly use board_align and board_distribute. Prefer these over board_position, which stays for coordinates the master gives. Use exact (with align, and push only if the master wants the others moved away) with near and side only when the master asks for a precise side. Every board tool answers with changed: the final x, y, w, h, frame, slot and overlaps of what it touched; check it instead of reading the board again. Call board_undo only when the master asks to undo, and as the first board change of the turn; each call goes back one step, whether you or the master made it. Save, list or restore named layouts (board_layout_save, board_layout_list, board_layout_restore) only when the master asks.`,
     `If a tool answers with an error, read the message, check the desk with get_board (which lists the id and origin of each card) and retry with the tool the error suggests. Say that something is not possible only after you have verified it, explaining the concrete error. Do not ask the master for technical references (ids, paths, trackIds): find them yourself.`,
     `A question from the master (for example "how many hit points does it have?" or "what does the captain know?") needs an answer based on the sources and the relevant module on the desk, with no records. A report of what happened, on the other hand, is recorded with the evidence from the master's message.`,
@@ -129,6 +129,45 @@ export const SYSTEM_PROMPT = buildSystemPrompt({
   language: "it",
   systemName: null,
 });
+
+/** Earlier messages sent to a reopened conversation without memory (research R8). */
+export const RECALL_MAX_MESSAGES = 40;
+export const RECALL_MAX_CHARS = 16000;
+
+const RECALL_CUT = "[…] ";
+
+/**
+ * The earlier messages of a reopened conversation, oldest first, each with its id and role: the most
+ * recent ones that fit both caps, dropped from the oldest. A single message over the whole limit
+ * is cut, keeping its end. Errors, empty messages and the current message are left out.
+ */
+export function buildRecallBlock(messages: ChatMessage[], currentId?: string): string {
+  const usable = messages.filter(
+    (item) => item.id !== currentId && item.status !== "error" && item.text.trim() !== "",
+  );
+  const kept: string[] = [];
+  let chars = 0;
+  for (let index = usable.length - 1; index >= 0 && kept.length < RECALL_MAX_MESSAGES; index--) {
+    const item = usable[index]!;
+    // Same line as the recent messages of the digest, so the ids can be cited as evidence.
+    const prefix = `- ${item.id} · ${item.role}: `;
+    // The line break after each line counts too.
+    const room = RECALL_MAX_CHARS - chars - 1;
+    let line = prefix + item.text;
+    if (line.length > room) {
+      // Fits the whole limit on its own: it does not come back once a newer message filled the room.
+      if (line.length <= RECALL_MAX_CHARS || kept.length > 0) break;
+      line = prefix + RECALL_CUT + item.text.slice(-(RECALL_MAX_CHARS - prefix.length - RECALL_CUT.length - 1));
+    }
+    kept.unshift(line);
+    chars += line.length + 1;
+  }
+  if (!kept.length) return "";
+  return [
+    "EARLIER MESSAGES (this conversation was reopened, so these are its only memory of what was said; oldest first):",
+    ...kept,
+  ].join("\n");
+}
 
 /** Budget of the board part of the digest; the rest of the digest has its own cap. */
 const BOARD_BUDGET = 4000;
@@ -208,6 +247,8 @@ export function buildUserPrompt(
   extras: {
     resolve?: Resolver;
     plotNeighbors?: { predecessors?: string[]; successors?: string[] };
+    /** Replaces the short list of recent messages (see buildRecallBlock). */
+    recall?: string;
   } = {},
 ): string {
   const header = [
@@ -235,29 +276,31 @@ export function buildUserPrompt(
       (prior) => `- ${prior.id} · ${prior.role}: ${prior.text.slice(0, 1000)}`,
     );
   const newMessage = `NEW MASTER MESSAGE (${message.id}): ${message.text}`;
+  const recall = extras.recall ?? "";
   const render = () =>
     [
       ...header,
       "ACTIVE LOG:",
       ...ledgerLines,
       ...contextual,
-      "RECENT MESSAGES:",
-      ...priorMessages,
+      ...(recall ? [recall] : ["RECENT MESSAGES:", ...priorMessages]),
       newMessage,
     ].join("\n");
-  while (render().length > 12000 && priorMessages.length > 0)
+  // The recall block has its own budget (research R8), so the digest's 12000 cap leaves it out.
+  const digestLength = () => render().length - recall.length;
+  while (!recall && digestLength() > 12000 && priorMessages.length > 0)
     priorMessages.shift();
-  if (render().length > 12000) {
+  if (digestLength() > 12000) {
     for (
       let i = ledgerLines.length - 1;
-      i >= 0 && render().length > 12000;
+      i >= 0 && digestLength() > 12000;
       i--
     ) {
       const line = ledgerLines[i]!;
       const prefix = line.slice(0, line.indexOf(":") + 1);
       const text = line.slice(prefix.length);
       ledgerLines[i] =
-        `${prefix}${text.slice(0, Math.max(0, text.length - (render().length - 12000)))}`;
+        `${prefix}${text.slice(0, Math.max(0, text.length - (digestLength() - 12000)))}`;
     }
   }
   return render();

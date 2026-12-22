@@ -16,6 +16,7 @@ import { listenLoopback, type Listening } from "./listen.js";
 import { fakeKindOf } from "../fake-ports.js";
 import { CockpitLive } from "../live.js";
 import { createFakeFramework, type FakeFramework } from "./fake-framework.js";
+import { CockpitChats } from "../chats.js";
 
 export async function makeTurnHarness(
   provider: Provider,
@@ -124,6 +125,7 @@ export async function makeTurnHarness(
     idleTimeoutMs: options.idleTimeoutMs,
     turnTimeoutMs: options.turnTimeoutMs,
   });
+  const chats = new CockpitChats({ store, ready: () => turns.ready(), turns });
   const session = await store.create({
     title: "Test",
     provider: provider.id,
@@ -139,6 +141,11 @@ export async function makeTurnHarness(
     session,
     live,
     fake,
+    chats,
+    /** The first conversation of a table (created when the table has none): messages go there, not to the table. */
+    async firstConversation(tableId: string): Promise<string> {
+      return (await chats.ensureTabs(tableId))[0]!;
+    },
     async close() {
       await turns.close();
       await server.close();

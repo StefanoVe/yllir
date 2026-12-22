@@ -165,7 +165,7 @@ function withValidSteps(message: ChatMessage): ChatMessage {
 }
 
 /** The title a text gives: whitespace collapsed, cut to 60 characters with "…" when cut. '' when the text is blank. */
-function titleFromText(text: string): string {
+export function titleFromText(text: string): string {
   const collapsed = text.replace(/\s+/g, ' ').trim();
   const chars = Array.from(collapsed);
   if (chars.length <= TITLE_MAX_CHARS) return collapsed;

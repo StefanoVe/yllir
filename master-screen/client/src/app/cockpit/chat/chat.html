@@ -5,11 +5,14 @@
   @if (stateLabel(); as state) {
   <span class="chat-state">{{ state }}</span>
   }
-  @if (collapsible()) {
-  <ng-container [ngTemplateOutlet]="toggleButton" />
-  }
+  <div class="head-actions">
+    @if (collapsible()) {
+    <ng-container [ngTemplateOutlet]="toggleButton" />
+    }
+  </div>
 </header>
 }
+<ng-content select="[chatTabs]" />
 <div class="messages" #messageList (scroll)="scrollChanged(messageList)">
   @if(api.session();as s){@for(m of s.messages;track m.id){
   <article
@@ -96,7 +99,7 @@
 <div class="strip">
   <ng-container [ngTemplateOutlet]="toggleButton" />
   @if (needsAttention()) {
-  <span class="unread-mark" [attr.aria-hidden]="stateLabel() ? null : 'true'">@if (stateLabel(); as state) {<span class="sr-only">{{ state }}</span>}</span>
+  <span class="unread-mark" [attr.aria-hidden]="stateLabel() || attention() ? null : 'true'">@if (stateLabel(); as state) {<span class="sr-only">{{ state }}</span>} @else if (attention()) {<span class="sr-only">{{ i18n.t("liveBoard.attention") }}</span>}</span>
   }
 </div>
 }

@@ -8,7 +8,7 @@ import type {
   Turn,
   TurnActivity,
 } from "../../../shared/src/cockpit-types.js";
-import type { CockpitStore } from "./store.js";
+import { StoreError, type CockpitStore } from "./store.js";
 import type { CockpitBus } from "./bus.js";
 import type { Provider, ProviderEvent, TurnInput } from "./providers/provider.js";
 import type { Resolver } from "./view.js";
@@ -23,11 +23,13 @@ import type { CombatRules } from "../../../shared/src/types.js";
 import {
   buildCombatSystemPrompt,
   buildCombatUserPrompt,
+  buildRecallBlock,
   buildSystemPrompt,
   buildUserPrompt,
 } from "./prompt.js";
 
 const DEFAULT_IDLE_TIMEOUT_MS = 300_000;
+const CLOSED_MESSAGE = "La conversazione è chiusa";
 const DEFAULT_TURN_TIMEOUT_MS = 600_000;
 const TEXT_PERSIST_INTERVAL_MS = 500;
 function sameActivity(a: TurnActivity, b: TurnActivity) {
@@ -75,8 +77,14 @@ export class TurnManager {
     Promise<{ turnId: string; messageId: string }>
   >();
   private pumpTasks = new Set<Promise<void>>();
+  /** Submissions in progress per session, from the call to the queue push (see isBusy). */
+  private submitting = new Map<string, number>();
   /** The execution promise of each session's running turn, awaited by cancel(). */
   private executions = new Map<string, Promise<void>>();
+  /** Submissions not yet queued, per session: stopConversation waits for them. */
+  private submissions = new Map<string, Set<Promise<unknown>>>();
+  /** Conversations being cleared or closed: new submissions are refused (see withClosed). */
+  private closing = new Set<string>();
   private recovery: Promise<void>;
   private closed = false;
   private idleTimeoutMs: number;
@@ -92,24 +100,94 @@ export class TurnManager {
     clientId?: string,
   ): Promise<{ turnId: string; messageId: string }> {
     if (this.closed) throw new Error("Gestore turni chiuso");
-    await this.recovery;
-    if (clientId) {
-      const prior = this.clientRequests.get(`${sessionId}:${clientId}`);
-      if (prior) return prior;
-    }
-    const submission = this.createSubmission(sessionId, text, clientId);
-    if (clientId)
-      this.clientRequests.set(`${sessionId}:${clientId}`, submission);
+    if (this.closing.has(sessionId)) throw new StoreError(CLOSED_MESSAGE, 409);
+    // Registered at once, so stopConversation can await it until the turn is queued.
+    const work = this.submitCounted(sessionId, text, clientId);
+    const pending = this.submissions.get(sessionId) ?? new Set<Promise<unknown>>();
+    pending.add(work);
+    this.submissions.set(sessionId, pending);
+    const settle = () => {
+      pending.delete(work);
+      if (!pending.size && this.submissions.get(sessionId) === pending)
+        this.submissions.delete(sessionId);
+    };
+    void work.then(settle, settle);
+    return work;
+  }
+  private async submitCounted(
+    sessionId: string,
+    text: string,
+    clientId?: string,
+  ): Promise<{ turnId: string; messageId: string }> {
+    // Counted from the call on, so isBusy is true at once, before the turn is queued.
+    this.submitting.set(sessionId, (this.submitting.get(sessionId) ?? 0) + 1);
     try {
-      return await submission;
-    } catch (error) {
-      if (
-        clientId &&
-        this.clientRequests.get(`${sessionId}:${clientId}`) === submission
-      )
-        this.clientRequests.delete(`${sessionId}:${clientId}`);
-      throw error;
+      await this.recovery;
+      if (clientId) {
+        const prior = this.clientRequests.get(`${sessionId}:${clientId}`);
+        if (prior) return prior;
+      }
+      const submission = this.createSubmission(sessionId, text, clientId);
+      if (clientId)
+        this.clientRequests.set(`${sessionId}:${clientId}`, submission);
+      try {
+        return await submission;
+      } catch (error) {
+        if (
+          clientId &&
+          this.clientRequests.get(`${sessionId}:${clientId}`) === submission
+        )
+          this.clientRequests.delete(`${sessionId}:${clientId}`);
+        throw error;
+      }
+    } finally {
+      const left = (this.submitting.get(sessionId) ?? 1) - 1;
+      if (left > 0) this.submitting.set(sessionId, left);
+      else this.submitting.delete(sessionId);
     }
+  }
+  /** True while the turn is executing. A queued turn is not running yet. */
+  isTurnRunning(turnId: string): boolean {
+    for (const run of this.running.values()) if (run.turnId === turnId) return true;
+    return false;
+  }
+  /**
+   * Runs fn while the conversation is closed for new messages (clear, close). When a message is
+   * running or waiting, refuses with chat-busy, unless `stop` is true: then they are cancelled first.
+   */
+  async withClosed<T>(
+    sessionId: string,
+    options: { stop?: boolean },
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    if (this.closing.has(sessionId)) throw new StoreError(CLOSED_MESSAGE, 409);
+    this.closing.add(sessionId);
+    try {
+      if (this.isBusy(sessionId)) {
+        if (options.stop !== true)
+          throw new StoreError(
+            "L'assistente sta ancora rispondendo in questa conversazione",
+            409,
+            "chat-busy",
+          );
+        await this.stopConversation(sessionId);
+      }
+      return await fn();
+    } finally {
+      this.closing.delete(sessionId);
+    }
+  }
+  /** Resolves once the turns left by the previous run are recovered. */
+  async ready(): Promise<void> {
+    await this.recovery;
+  }
+  /** True while a message of the session is being submitted, queued or answered. */
+  isBusy(sessionId: string): boolean {
+    return (
+      (this.submitting.get(sessionId) ?? 0) > 0 ||
+      (this.queues.get(sessionId)?.length ?? 0) > 0 ||
+      this.running.has(sessionId)
+    );
   }
   private async createSubmission(
     sessionId: string,
@@ -197,8 +275,16 @@ export class TurnManager {
       providerSession.kind === "combat" && providerSession.parentId
         ? providerSession.parentId
         : undefined;
-    /** The session whose state the tools change: the table for a combat thread. */
-    const stateSessionId = combatThread ?? sessionId;
+    /** The table of a chat: its board, log and model answer the chat. */
+    const chatTable =
+      providerSession.kind === "chat" && providerSession.parentId
+        ? providerSession.parentId
+        : undefined;
+    /** The session whose state the tools change: the table for any child. */
+    const stateSessionId = combatThread ?? chatTable ?? sessionId;
+    /** Events go to the table's stream, tagged with the chat; a combat thread keeps its own. */
+    const streamId = chatTable ?? sessionId;
+    const chatId = chatTable ? sessionId : undefined;
     const toolNames = combatThread ? COMBAT_TOOL_NAMES : TABLE_TOOL_NAMES;
     const provider = this.deps.providers[providerSession.provider];
     if (!provider) {
@@ -226,7 +312,17 @@ export class TurnManager {
     let persistInFlight: Promise<void> | undefined;
     let pendingPersist: ReturnType<typeof setTimeout> | undefined;
     let terminalError: string | undefined;
+    /** Set before the final writes: no partial save may start after them, or it would replace the final text. */
+    let partialSavesEnded = false;
+    const endPartialSaves = () => {
+      partialSavesEnded = true;
+      if (pendingPersist) {
+        clearTimeout(pendingPersist);
+        pendingPersist = undefined;
+      }
+    };
     const persist = async () => {
+      if (partialSavesEnded) return;
       if (pendingPersist) {
         clearTimeout(pendingPersist);
         pendingPersist = undefined;
@@ -278,6 +374,8 @@ export class TurnManager {
         return run.groupId;
       },
       sessionId: stateSessionId,
+      /** Set for any child: its changes are tagged with the conversation that made them. */
+      ...(combatThread || chatTable ? { chatId: sessionId } : {}),
       turnId,
       tools: toolNames,
       onActivity: (label) => {
@@ -294,6 +392,8 @@ export class TurnManager {
       setGroupId: (id) => {
         run.groupId = id;
       },
+      // Lets board_undo refuse while another conversation's answer is still running.
+      isTurnRunning: (id) => this.isTurnRunning(id),
     };
     const token = this.deps.tokens.issue(toolContext);
     let resume = providerSession.providerSessionId;
@@ -324,16 +424,28 @@ export class TurnManager {
             ...(resume ? { resume } : {}),
           };
         } else {
-          const latest = this.deps.hydrate
-            ? await this.deps.hydrate(stored)
+          // A chat answers from its table's state, with its own messages only.
+          const table = chatTable
+            ? await this.deps.store.get(chatTable)
             : stored;
-          const userMessage = latest.messages.find(
+          const hydrated = this.deps.hydrate
+            ? await this.deps.hydrate(table)
+            : table;
+          const latest = chatTable
+            ? { ...hydrated, messages: stored.messages }
+            : hydrated;
+          const userMessage = stored.messages.find(
             (item) => item.id === messageId,
           )!;
           const source = latest.state.position.source;
           const plotNeighbors = source
             ? this.plotNeighbors(source.path, source.anchor)
             : undefined;
+          // A reopened conversation without memory to resume gets its earlier messages (research R8).
+          const recall =
+            chatTable && stored.recall === true && !resume
+              ? buildRecallBlock(stored.messages, messageId)
+              : "";
           input = {
             sessionId,
             turnId,
@@ -342,6 +454,7 @@ export class TurnManager {
             userPrompt: buildUserPrompt(latest, userMessage, {
               resolve: this.deps.resolve,
               ...(plotNeighbors ? { plotNeighbors } : {}),
+              ...(recall ? { recall } : {}),
             }),
             mcp: { url: this.deps.mcpUrl, token },
             tools: TABLE_TOOL_NAMES,
@@ -371,10 +484,11 @@ export class TurnManager {
               agentMessage,
               (appendText) => {
                 content += appendText;
-                this.deps.bus.publish(sessionId, {
+                this.deps.bus.publish(streamId, {
                   type: "delta",
                   messageId: agentMessage.id,
                   text: appendText,
+                  ...(chatId ? { chatId } : {}),
                 });
                 if (Date.now() - lastPersist >= TEXT_PERSIST_INTERVAL_MS)
                   persistSafely();
@@ -406,6 +520,7 @@ export class TurnManager {
         }
       }
       await run.activityWrite;
+      endPartialSaves();
       if (run.cancelled) {
         agentMessage.status = "cancelled";
         agentMessage.text = content;
@@ -424,6 +539,13 @@ export class TurnManager {
             : "Nessuna modifica.";
         else agentMessage.text = content;
       }
+      // The first completed answer of a reopened conversation ends its recall; others keep it.
+      if (
+        chatTable &&
+        agentMessage.status === "complete" &&
+        (await this.deps.store.get(sessionId)).recall
+      )
+        await this.deps.store.patchChat(sessionId, { recall: undefined });
       await this.persistMessage(sessionId, agentMessage);
       await this.setTurn(sessionId, turnId, {
         status: run.cancelled ? "cancelled" : "done",
@@ -431,6 +553,7 @@ export class TurnManager {
         endedAt: new Date().toISOString(),
       });
     } catch (error) {
+      endPartialSaves();
       const message =
         terminalError ||
         (run.cancelled
@@ -606,27 +729,52 @@ export class TurnManager {
    */
   async cancelAll(): Promise<void> {
     try {
-      // A few passes: a turn submitted while the previous pass was cancelling is caught too.
+      // A few passes: a session that gets a submission while the previous pass cancels is caught too.
       for (let pass = 0; pass < 3; pass++) {
-        const sessionIds = new Set([...this.queues.keys(), ...this.running.keys()]);
+        const sessionIds = new Set([
+          ...this.queues.keys(),
+          ...this.running.keys(),
+          ...this.submissions.keys(),
+        ]);
         if (!sessionIds.size) return;
-        for (const sessionId of sessionIds) {
-          // Queued turns first, so the pump has nothing left to start when the running one ends.
-          const queued = (this.queues.get(sessionId) ?? []).map((job) => job.turnId);
-          for (const turnId of queued) {
-            await this.cancel(sessionId, turnId).catch(() => {});
-          }
-          const active = this.running.get(sessionId);
-          if (active) await this.cancel(sessionId, active.turnId).catch(() => {});
-        }
+        for (const sessionId of sessionIds) await this.stopConversation(sessionId);
       }
     } catch (error) {
       console.error("[cockpit] annullamento turni:", error);
     }
   }
+  /**
+   * Drops the queue of one session, cancels its running turn and resolves once nothing is
+   * left. A few passes: a turn submitted while the previous pass was cancelling is caught too.
+   */
+  async stopConversation(sessionId: string): Promise<void> {
+    // Submissions in progress queue their turns first, so those turns are cancelled below.
+    await Promise.allSettled([...(this.submissions.get(sessionId) ?? [])]);
+    for (let pass = 0; pass < 3; pass++) {
+      // Queued turns first, so the pump has nothing left to start when the running one ends.
+      const queued = (this.queues.get(sessionId) ?? []).map((job) => job.turnId);
+      if (!queued.length && !this.running.has(sessionId)) return;
+      for (const turnId of queued) {
+        await this.cancel(sessionId, turnId).catch(() => {});
+      }
+      const active = this.running.get(sessionId);
+      if (active) await this.cancel(sessionId, active.turnId).catch(() => {});
+    }
+  }
+  /** Recovers the turns of every table and of its children, cut off by a restart. */
   async recover() {
-    for (const summary of await this.deps.store.list()) {
-      const session = await this.deps.store.get(summary.id);
+    for (const table of await this.deps.store.list().catch(() => [])) {
+      await this.recoverSession(table.id);
+      for (const child of await this.deps.store.children(table.id).catch(() => [])) {
+        // An archived conversation refuses messages: its interrupted turns stay as they are.
+        if (child.archivedAt) continue;
+        await this.recoverSession(child.id);
+      }
+    }
+  }
+  private async recoverSession(id: string) {
+    try {
+      const session = await this.deps.store.get(id);
       for (const turn of session.turns.filter(
         (item) => item.status === "queued" || item.status === "running",
       )) {
@@ -654,6 +802,8 @@ export class TurnManager {
           endedAt: new Date().toISOString(),
         });
       }
+    } catch (error) {
+      console.error(`[cockpit] recupero turni di ${id}:`, error);
     }
   }
   async runtime(sessionId?: string): Promise<RuntimeStatus> {

@@ -7,6 +7,7 @@ import {
   inject,
   signal,
   untracked,
+  ViewChild,
 } from "@angular/core";
 import { MusicMini } from "../../music/music-mini";
 import type { BattleView, CombatRules, LivePlayer } from "@shared/types";
@@ -16,6 +17,7 @@ import { ConfirmButton } from "../support/confirm-button";
 import { CockpitRequestError, CockpitService } from "../cockpit.service";
 import { OverlayService } from "../support/overlay.service";
 import { Chat } from "../chat/chat";
+import { ClearChat } from "../chat/clear-chat";
 import { ChatSource } from "../chat/chat-source";
 import { I18n, type TranslationKey } from "../../i18n";
 import { BattleApi } from "./battle-api";
@@ -63,7 +65,7 @@ function isTyping(target: EventTarget | null): boolean {
  */
 @Component({
   selector: "cockpit-combat-overlay",
-  imports: [Icon, ConfirmButton, Chat, InitiativeStep, BattleBoard, TurnPanel, MusicMini, TooltipDirective],
+  imports: [Icon, ConfirmButton, Chat, ClearChat, InitiativeStep, BattleBoard, TurnPanel, MusicMini, TooltipDirective],
   templateUrl: "./combat-overlay.html",
   styleUrl: "./combat-overlay.css",
   providers: [
@@ -76,6 +78,8 @@ export class CombatOverlay implements OnDestroy {
   readonly svc = inject(CombatOverlayService);
   readonly api = inject(CockpitService);
   readonly combatChat = inject(CombatChatService);
+  /** The chat drawer's chat: its message field gets the focus after a clear. */
+  @ViewChild("chatPanel") chatPanel?: Chat;
   readonly i18n = inject(I18n);
   readonly prefs = inject(BattleMapPrefs);
   /** Ten segments for the hit point bar of an initiative row. */

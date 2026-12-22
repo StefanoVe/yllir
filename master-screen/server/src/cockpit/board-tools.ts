@@ -402,6 +402,8 @@ async function moveGroup(
 
 const UNDO_TURN_MESSAGE =
   "board_undo va chiamato prima di altre modifiche della scrivania in questo turno";
+const UNDO_RUNNING_MESSAGE =
+  "L'ultima modifica è di una risposta ancora in corso in un'altra conversazione: aspetta che finisca, poi riprova";
 const LAYOUTS_UNAVAILABLE = "Disposizioni salvate non disponibili";
 const emptyInput = z.object({}).strict();
 const layoutNameSchema = z.object({ name: z.string().min(1).max(80) }).strict();
@@ -420,6 +422,13 @@ async function undoLatest(deps: CockpitToolsDeps, context: ToolContext) {
   const session = await deps.store.get(context.sessionId);
   const latest = [...session.history].reverse().find((group) => !group.undone);
   if (!latest) throw new Error("Niente da annullare");
+  // An answer still running in another conversation may write on top of this step: refuse.
+  if (
+    latest.turnId &&
+    latest.turnId !== context.turnId &&
+    context.isTurnRunning?.(latest.turnId)
+  )
+    throw new Error(UNDO_RUNNING_MESSAGE);
   await deps.store.undo(context.sessionId, latest.id);
   const after = (await deps.store.get(context.sessionId)).state.board;
   const moved = (latest.moved ?? []).filter(

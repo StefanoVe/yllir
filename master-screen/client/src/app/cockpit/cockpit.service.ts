@@ -1,8 +1,8 @@
 import { DestroyRef, Injectable, effect, inject, signal, untracked } from "@angular/core";
 import { I18n } from "../i18n";
 import { WindowRoleService } from "../core/window-role.service";
-import { ChatSource } from "./chat/chat-source";
 import type {
+  ChatView,
   CockpitEvent,
   CockpitSessionSummary,
   CockpitSessionView,
@@ -49,13 +49,15 @@ export function modelChoiceOf(modelId: string): LiveModelChoice {
  * and sends Last-Event-ID, so missed events are replayed.
  */
 @Injectable({ providedIn: "root" })
-export class CockpitService implements ChatSource {
+export class CockpitService {
   session = signal<CockpitSessionView | null>(null);
   sessions = signal<CockpitSessionSummary[]>([]);
   /** False while the browser is reconnecting the session stream. */
   connected = signal(true);
   lastGroup = signal<ActionGroup | null>(null);
   chatError = signal("");
+  /** The last replacement of an open conversation (`from` moved to `to`); a new object for each event. */
+  replaced = signal<{ from: string; to: string } | null>(null);
   modal = signal<CockpitModal>(null);
   /** Bumped on every snapshot and state event: views that read other endpoints (the battle screen) refetch on it. */
   readonly stateTick = signal(0);
@@ -224,6 +226,15 @@ export class CockpitService implements ChatSource {
       /* storage unavailable */
     }
   }
+  /** Changes one open conversation; an id that is not open changes nothing. Other conversations keep their objects. */
+  private updateChat(chatId: string | undefined, change: (chat: ChatView) => ChatView) {
+    if (!chatId) return;
+    this.session.update((s) =>
+      s?.chats?.some((chat) => chat.id === chatId)
+        ? { ...s, chats: s.chats.map((chat) => (chat.id === chatId ? change(chat) : chat)) }
+        : s,
+    );
+  }
   private apply(event: CockpitEvent) {
     if (event.type === "snapshot") {
       this.session.set(event.session);
@@ -251,42 +262,43 @@ export class CockpitService implements ChatSource {
       )
         this.lastGroup.set(group);
     } else if (event.type === "message")
-      this.session.update((s) =>
-        s
-          ? {
-              ...s,
-              messages: [
-                ...s.messages.filter((m) => m.id !== event.message.id),
-                event.message,
-              ],
-            }
-          : s,
-      );
+      this.updateChat(event.chatId, (chat) => ({
+        ...chat,
+        messages: [
+          ...chat.messages.filter((m) => m.id !== event.message.id),
+          event.message,
+        ],
+      }));
     else if (event.type === "delta")
-      this.session.update((s) =>
-        s
-          ? {
-              ...s,
-              messages: s.messages.map((m) =>
-                m.id === event.messageId
-                  ? { ...m, text: m.text + event.text, status: "streaming" }
-                  : m,
-              ),
-            }
-          : s,
-      );
+      this.updateChat(event.chatId, (chat) => ({
+        ...chat,
+        messages: chat.messages.map((m) =>
+          m.id === event.messageId
+            ? { ...m, text: m.text + event.text, status: "streaming" }
+            : m,
+        ),
+      }));
     else if (event.type === "turn")
-      this.session.update((s) =>
-        s
-          ? {
-              ...s,
-              turns: [
-                ...s.turns.filter((t) => t.id !== event.turn.id),
-                event.turn,
-              ],
-            }
-          : s,
+      this.updateChat(event.chatId, (chat) => ({
+        ...chat,
+        turns: [
+          ...chat.turns.filter((t) => t.id !== event.turn.id),
+          event.turn,
+        ],
+      }));
+    else if (event.type === "chats") {
+      // The strip's order, with the conversation the page already has or the one just opened.
+      const known = new Map<string, ChatView>(
+        (current.chats ?? []).map((chat) => [chat.id, chat]),
       );
+      if (event.opened) known.set(event.opened.id, event.opened);
+      const chats = event.tabs.flatMap((id) => {
+        const chat = known.get(id);
+        return chat ? [chat] : [];
+      });
+      this.session.set({ ...current, chats });
+      if (event.replaced) this.replaced.set(event.replaced);
+    }
     else if (event.type === "open")
       window.dispatchEvent(
         new CustomEvent("cockpit-open", { detail: event.source }),
@@ -295,15 +307,6 @@ export class CockpitService implements ChatSource {
       this.detach();
       void this.listSessions();
     }
-  }
-  async send(text: string, clientId: string) {
-    const s = this.session();
-    if (!s) return;
-    return this.request(`/api/cockpit/sessions/${s.id}/messages`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, clientId }),
-    });
   }
   async action(...actions: CockpitAction[]) {
     const s = this.session();
@@ -346,17 +349,6 @@ export class CockpitService implements ChatSource {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ groupId: group.id }),
     });
-  }
-  async cancel() {
-    const s = this.session();
-    const turn =
-      s?.turns.find((t) => t.status === "running") ||
-      s?.turns.find((t) => t.status === "queued");
-    if (s && turn)
-      await this.request(
-        `/api/cockpit/sessions/${s.id}/turns/${turn.id}/cancel`,
-        { method: "POST" },
-      );
   }
   destroy() {
     this.generation++;

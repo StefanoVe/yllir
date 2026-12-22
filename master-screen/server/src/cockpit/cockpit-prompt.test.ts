@@ -514,3 +514,12 @@ test("il prompt di sistema descrive il layout con board_layout, board_offset, bo
     "The DESK lines of the digest show the board at the start of the message; within a turn, the answers of your board tools carry the current positions.",
   );
 });
+
+test("il prompt di sistema del tavolo dice che altre conversazioni possono cambiare il tavolo durante la risposta; quello di scontro no", () => {
+  const sentence =
+    "Other conversations may change the same table while this one answers, so positions and contents come from the tools' answers, not from the start of the message.";
+  expect(buildSystemPrompt({ language: "it", systemName: null })).toContain(sentence);
+  expect(buildCombatSystemPrompt({ language: "it", systemName: null })).not.toContain(
+    "Other conversations may change",
+  );
+});

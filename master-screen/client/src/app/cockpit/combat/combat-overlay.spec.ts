@@ -122,6 +122,8 @@ function installServer(options: {
   rules?: CombatRules;
   /** Answers every cockpit action with this refusal, as the server does for a refused turn. */
   actionRefusal?: { status: number; body: Record<string, unknown> };
+  /** The messages of the combat conversation th1; empty when not given. */
+  messages?: unknown[];
 }) {
   const calls: Call[] = [];
   vi.stubGlobal(
@@ -141,7 +143,9 @@ function installServer(options: {
         return found ? json(found) : json({ error: 'not found' }, 404);
       }
       if (url === '/api/cockpit/sessions/s1/combat/thread' && method === 'POST') return json({ threadId: 'th1' });
-      if (url === '/api/cockpit/sessions/th1' && method === 'GET') return json({ id: 'th1', messages: [], turns: [] });
+      if (url === '/api/cockpit/sessions/th1' && method === 'GET') return json({ id: 'th1', messages: options.messages ?? [], turns: [] });
+      if (url === '/api/cockpit/sessions/s1/combat/thread/clear' && method === 'POST') return json({ threadId: 'th2' });
+      if (url === '/api/cockpit/sessions/th2' && method === 'GET') return json({ id: 'th2', messages: [], turns: [] });
       if (url.endsWith('/actions') && options.actionRefusal)
         return json(options.actionRefusal.body, options.actionRefusal.status);
       if (url.endsWith('/actions') || url.endsWith('/messages')) return json({});
@@ -658,6 +662,28 @@ describe('Combat overlay', () => {
     await settle(fixture);
     expect(root.querySelector('.chat-drawer')).not.toBeNull();
     expect(chatButton.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('clears the combat conversation from the chat drawer through the combat route', async () => {
+    const calls = installServer({
+      battle: null,
+      messages: [{ id: 'm1', role: 'dm', text: 'Hello', at: STAMP, turnId: 't1', status: 'complete' }],
+    });
+    TestBed.inject(CockpitService).session.set(session([], COMBAT));
+    const fixture = create();
+    fixture.detectChanges();
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('.rail-button[aria-label="Chat"]')!.click();
+    await settle(fixture);
+
+    const clear = root.querySelector<HTMLButtonElement>('.drawer-head cockpit-clear-chat button.clear-chat')!;
+    expect(clear.disabled).toBe(false);
+    clear.click();
+    await settle(fixture);
+
+    expect(calls.find((call) => call.url === '/api/cockpit/sessions/s1/combat/thread/clear')?.body).toEqual({ stop: false });
+    expect(root.querySelector<HTMLButtonElement>('.drawer-head cockpit-clear-chat button.clear-chat')!.disabled).toBe(true);
   });
 
   it('shows the initiative band, the turn card and the music slot by default, and folds them from the rail', async () => {

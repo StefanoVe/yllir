@@ -486,6 +486,8 @@ export interface ActionGroup {
   at: string;
   origin: "agent" | "dm";
   turnId?: string;
+  /** The conversation whose answer made the change. Absent for the master's own changes and old groups. */
+  chatId?: string;
   actions: ActionSummary[];
   /** Ids whose geometry or frame this group changed; undo restores their geometry. */
   moved?: string[];
@@ -526,6 +528,24 @@ export interface Turn {
   endedAt?: string;
 }
 
+/** An open conversation of a table, as the screen receives it. */
+export interface ChatView {
+  id: string;
+  title: string;
+  createdAt: string;
+  messages: ChatMessage[];
+  turns: Turn[];
+}
+
+/** A closed conversation (or a cleared combat chat) kept for the history. */
+export interface PastChat {
+  id: string;
+  kind: "chat" | "combat";
+  title: string;
+  archivedAt: string;
+  messageCount: number;
+}
+
 // ──────────────────────────── Session ────────────────────────────
 
 export interface CockpitSession {
@@ -542,9 +562,17 @@ export interface CockpitSession {
   /** Id of the framework live session (session log and combat) this cockpit session is attached to. */
   liveSessionId?: string;
   /** Kind of agent session. Missing means table (the cockpit itself). */
-  kind?: "table" | "combat";
-  /** Combat threads only: the cockpit session whose combat this thread runs. */
+  kind?: "table" | "combat" | "chat";
+  /** Combat threads and chats: the table this session belongs to. */
   parentId?: string;
+  /** Tables only: ids of the open conversations, in strip order. Absent = not converted yet. */
+  tabs?: string[];
+  /** Chats and combat chats: ISO date when it was closed or cleared. Present = past conversation. */
+  archivedAt?: string;
+  /** Chats only: true after a reopen, until the first completed answer. */
+  recall?: boolean;
+  /** Chats only: the table whose chat this conversation was converted from. */
+  migratedFrom?: string;
   state: CockpitState;
   messages: ChatMessage[];
   /** Recent turns only (last ~20); the active/queued ones are always present. */
@@ -554,6 +582,8 @@ export interface CockpitSession {
 
 export interface CockpitSessionView extends Omit<CockpitSession, "state"> {
   state: CockpitStateView;
+  /** Open conversations of a table, in tab order. Optional until the screen reads them. */
+  chats?: ChatView[];
 }
 
 export interface CockpitSessionSummary {
@@ -596,9 +626,18 @@ export type CockpitEvent =
       /** Group that caused this state, when any (UI highlights affected ids). */
       group?: ActionGroup;
     }
-  | { type: "message"; message: ChatMessage }
-  | { type: "delta"; messageId: string; text: string }
-  | { type: "turn"; turn: Turn }
+  | { type: "message"; message: ChatMessage; chatId?: string }
+  | { type: "delta"; messageId: string; text: string; chatId?: string }
+  | { type: "turn"; turn: Turn; chatId?: string }
+  /** Open conversations changed: opened, closed, cleared or reopened. */
+  | {
+      type: "chats";
+      tabs: string[];
+      /** The conversation the page does not have yet. */
+      opened?: ChatView;
+      /** A page showing `from` moves to `to`. */
+      replaced?: { from: string; to: string };
+    }
   /** Explicit UI request from the agent: open a document/asset in the reader. */
   | { type: "open"; source: SourceRef }
   | { type: "deleted" };

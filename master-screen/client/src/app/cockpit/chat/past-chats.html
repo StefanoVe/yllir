@@ -1,0 +1,106 @@
+<div class="cockpit-scrim" (click)="dismiss()"></div>
+<section
+  #dialog
+  class="cockpit-modal past-chats"
+  role="dialog"
+  aria-modal="true"
+  [attr.aria-label]="i18n.t('liveAgent.past.open')"
+>
+  <header class="modal-head">
+    <div class="modal-title"><h2>{{ reading() ? nameOf(reading()!) : i18n.t("liveAgent.past.open") }}</h2></div>
+    <button
+      type="button"
+      class="icon-button past-close"
+      #closeButton
+      [msTooltip]="i18n.t('liveAgent.closeEsc')"
+      msTooltipPosition="bottom"
+      [attr.aria-label]="i18n.t('liveAgent.close')"
+      (click)="dismiss()"
+    >
+      <ui-icon name="x" [size]="18" />
+    </button>
+  </header>
+
+  <div class="modal-body past-body">
+    @if (error()) {
+    <p class="past-error" role="alert">{{ error() }}</p>
+    }
+
+    @if (reading(); as chat) {
+    <div class="past-read">
+      <button
+        type="button"
+        class="past-back"
+        #backButton
+        [attr.aria-label]="i18n.t('liveAgent.past.back')"
+        (click)="backToList()"
+      >
+        <ui-icon name="left" [size]="16" />{{ i18n.t("liveAgent.past.back") }}
+      </button>
+      @if (readLoading()) {
+      <p class="past-status" role="status">{{ i18n.t("liveAgent.loading") }}</p>
+      } @else if (readView(); as view) {
+      <div class="messages past-messages" (click)="stopLinks($event)">
+        @for (m of view.messages; track m.id) {
+        <article class="message" [class.dm]="m.role === 'dm'" [class.cancelled]="m.status === 'cancelled'">
+          <div class="bubble">
+            <div class="message-body" [innerHTML]="markdown(m.text)"></div>
+          </div>
+          <div class="meta">
+            @if (timeOf(m.at); as time) {<time [attr.datetime]="m.at">{{ time }}</time>}
+            @if (m.status === 'cancelled') {<span>{{ i18n.t("liveAgent.chat.cancelled") }}</span>}
+          </div>
+        </article>
+        } @empty {
+        <p class="chat-empty">{{ i18n.t("liveBoard.chatEmpty") }}</p>
+        }
+      </div>
+      }
+    </div>
+    } @else if (loading()) {
+    <p class="past-status" role="status">{{ i18n.t("liveAgent.loading") }}</p>
+    } @else if (loadError()) {
+    <div class="past-load-error">
+      <p class="past-error" role="alert">{{ loadError() }}</p>
+      <button type="button" class="conv-action" (click)="load()">{{ i18n.t("liveAgent.past.retry") }}</button>
+    </div>
+    } @else if (chats().length === 0) {
+    <p class="past-empty">{{ i18n.t("liveAgent.past.empty") }}</p>
+    } @else {
+    <ul class="past-list">
+      @for (chat of chats(); track chat.id) {
+      <li class="past-row" [class.asking]="confirmDelete() === chat.id">
+        <div class="past-main">
+          <span class="past-name">{{ nameOf(chat) }}</span>
+          <span class="past-meta">
+            <time [attr.datetime]="chat.archivedAt">{{ dateLabel(chat.archivedAt) }}</time>
+            <span aria-hidden="true">·</span>
+            <span>{{ countLabel(chat.messageCount) }}</span>
+            @if (chat.kind === 'combat') {
+            <span class="past-kind">{{ i18n.t("liveAgent.past.combat") }}</span>
+            }
+          </span>
+        </div>
+        @if (confirmDelete() === chat.id) {
+        <div class="past-confirm" role="alertdialog" [attr.aria-label]="i18n.t('liveAgent.past.delete')">
+          <p class="past-confirm-text">{{ i18n.t("liveAgent.past.deleteConfirm") }}</p>
+          <div class="past-confirm-actions">
+            <button type="button" class="conv-action danger" [disabled]="busy()" (click)="remove(chat)">{{ i18n.t("liveAgent.past.delete") }}</button>
+            <button type="button" class="conv-action" #cancelButton [disabled]="busy()" (click)="cancelDelete()">{{ i18n.t("liveAgent.past.cancel") }}</button>
+          </div>
+        </div>
+        } @else {
+        <div class="past-actions">
+          <button type="button" class="conv-action" [id]="readId(chat.id)" (click)="read(chat)">{{ i18n.t("liveAgent.past.read") }}</button>
+          @if (chat.kind === 'chat') {
+          <button type="button" class="conv-action" [disabled]="busy()" (click)="reopen(chat)">{{ i18n.t("liveAgent.past.reopen") }}</button>
+          }
+          <button type="button" class="conv-action" [disabled]="busy()" (click)="askDelete(chat)">{{ i18n.t("liveAgent.past.delete") }}</button>
+        </div>
+        }
+      </li>
+      }
+    </ul>
+    }
+  </div>
+</section>

@@ -74,10 +74,11 @@ test("PATCH with an invalid model is refused and leaves the model as it was", as
 });
 
 test("the next turn after a PATCH uses the new model", async () => {
-  const { call, session, store, provider } = await setup();
+  const { call, session, store, provider, firstConversation } = await setup();
   const patched = await call("PATCH", `/api/cockpit/sessions/${session.id}`, { model: "opus" });
   expect(patched.status).toBe(200);
-  const posted = await call("POST", `/api/cockpit/sessions/${session.id}/messages`, { text: "Ciao" });
+  const conversation = await firstConversation(session.id);
+  const posted = await call("POST", `/api/cockpit/sessions/${conversation}/messages`, { text: "Ciao" });
   expect(posted.status).toBe(202);
   const { turnId } = await posted.json();
   const deadline = Date.now() + 2000;

@@ -288,6 +288,7 @@
             <ui-icon name="message" [size]="16" />
             {{ i18n.t("combat.chat.title") }}
           </span>
+          <cockpit-clear-chat (cleared)="chatPanel?.focusComposer()" />
           <button
             type="button"
             class="icon-button"
@@ -299,7 +300,7 @@
             <ui-icon name="x" [size]="16" />
           </button>
         </header>
-        <cockpit-chat class="chat" [openSource]="openSource" [alwaysCompose]="true" [showHead]="false" />
+        <cockpit-chat #chatPanel class="chat" [openSource]="openSource" [alwaysCompose]="true" [showHead]="false" />
       </aside>
       }
 

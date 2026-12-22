@@ -434,3 +434,29 @@ test("combat.add of an enemy with a sheet asks the card interpreter for that she
   expect(requests[1]!.sessionId).toBe(session.id);
   expect(requests[1]!.sheets).toEqual(["Creature/Ombra.md"]);
 });
+
+test("a new ledger entry may cite a master message of an archived chat, and an old entry stays correctable after its chat is deleted", async () => {
+  const h = await setup();
+  const chat = await h.store.create({ title: "", provider: "claude", model: "fake", kind: "chat", parentId: h.session.id });
+  await h.store.appendMessage(chat.id, {
+    id: "dm-chat",
+    role: "dm",
+    text: "Il mercante mente",
+    at: new Date().toISOString(),
+    turnId: "t2",
+    status: "complete",
+  });
+  await h.store.patchChat(chat.id, { archivedAt: new Date().toISOString() });
+  await h.run({ type: "ledger.add", entry: { kind: "fact", title: "Bugia", text: "Il mercante mente", evidence: ["dm-chat"] } });
+  expect((await h.state()).ledger).toHaveLength(1);
+
+  // The conversation is deleted: its message stays valid for the entry already written.
+  await h.store.delete(chat.id);
+  const id = (await h.state()).ledger[0]!.id;
+  await h.run({ type: "ledger.update", id, patch: { status: "resolved" } });
+  expect((await h.state()).ledger[0]!.status).toBe("resolved");
+  // A new evidence id must still be a message that exists.
+  await expect(h.run({ type: "ledger.update", id, patch: { addEvidence: ["dm-chat"] } })).rejects.toThrow(
+    "messaggio DM inesistente",
+  );
+});

@@ -170,3 +170,98 @@ test("an error without a code answers with its status and a body that has no cod
   expect(typeof body.error).toBe("string");
   expect("code" in body).toBe(false);
 });
+
+const clearRoute = (table: string) => `/api/cockpit/sessions/${table}/combat/thread/clear`;
+
+test("clearing the combat chat creates a new one for the same fight, archives the old one, and keeps the fight", async () => {
+  const { call, session, store, live } = await setup();
+  await startFight(call, session.id, "Primo");
+  const { threadId: old } = await (await call("POST", threadRoute(session.id))).json();
+  await store.appendMessage(old, { id: "dm-1", role: "dm", text: "Vecchio", at: new Date().toISOString(), turnId: "t", status: "complete" });
+  const fightBefore = JSON.stringify({ ...(await live.hydrate(await store.get(session.id))).state.combat, threadId: undefined });
+
+  const response = await call("POST", clearRoute(session.id), {});
+  expect(response.status).toBe(200);
+  const { threadId } = (await response.json()) as { threadId: string };
+  expect(threadId).not.toBe(old);
+
+  const fresh = await store.get(threadId);
+  expect(fresh.kind).toBe("combat");
+  expect(fresh.parentId).toBe(session.id);
+  expect(fresh.model).toBe(LIVE_MODELS.haiku);
+  expect(fresh.messages).toEqual([]);
+  const archived = await store.get(old);
+  expect(archived.archivedAt).toBeDefined();
+  expect(archived.messages.length).toBe(1);
+
+  const table = await (await call("GET", `/api/cockpit/sessions/${session.id}`)).json();
+  expect(table.state.combat.threadId).toBe(threadId);
+  const fightAfter = JSON.stringify({ ...(await live.hydrate(await store.get(session.id))).state.combat, threadId: undefined });
+  expect(fightAfter).toBe(fightBefore);
+
+  // The archived thread refuses messages; the new one answers.
+  expect((await call("POST", `/api/cockpit/sessions/${old}/messages`, { text: "ciao" })).status).toBe(409);
+});
+
+test("clearing a combat chat without messages gives back the same thread and changes nothing", async () => {
+  const { call, session, store } = await setup();
+  await startFight(call, session.id);
+  const { threadId } = await (await call("POST", threadRoute(session.id))).json();
+  const response = await call("POST", clearRoute(session.id), {});
+  expect(response.status).toBe(200);
+  expect((await response.json()).threadId).toBe(threadId);
+  expect((await store.get(threadId)).archivedAt).toBeUndefined();
+});
+
+test("clearing the combat chat without an active fight is refused with 409", async () => {
+  const { call, session } = await setup();
+  const response = await call("POST", clearRoute(session.id), {});
+  expect(response.status).toBe(409);
+});
+
+test("clearing the combat chat while its answer runs is refused with chat-busy, and stop ends it", async () => {
+  const { call, session, store, provider } = await setup();
+  await startFight(call, session.id);
+  const { threadId } = await (await call("POST", threadRoute(session.id))).json();
+  await store.appendMessage(threadId, { id: "dm-1", role: "dm", text: "Uno", at: new Date().toISOString(), turnId: "t", status: "complete" });
+  provider.steps = [{ type: "block" }];
+  const posted = await call("POST", `/api/cockpit/sessions/${threadId}/messages`, { text: "Due" });
+  expect(posted.status).toBe(202);
+  for (let i = 0; i < 400 && provider.runs < 1; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+
+  const busy = await call("POST", clearRoute(session.id), {});
+  expect(busy.status).toBe(409);
+  expect((await busy.json()).code).toBe("chat-busy");
+  expect((await store.get(threadId)).archivedAt).toBeUndefined();
+
+  const stopped = await call("POST", clearRoute(session.id), { stop: true });
+  expect(stopped.status).toBe(200);
+  expect((await stopped.json()).threadId).not.toBe(threadId);
+});
+
+test("a stop that is not a boolean is refused with 400 on the combat chat", async () => {
+  const { call, session } = await setup();
+  await startFight(call, session.id);
+  await call("POST", threadRoute(session.id));
+  expect((await call("POST", clearRoute(session.id), { stop: "si" })).status).toBe(400);
+});
+
+test("the combat thread route on a conversation id is refused with 409 and creates nothing", async () => {
+  const { call, session, store } = await setup();
+  await startFight(call, session.id);
+  const { threadId } = await (await call("POST", threadRoute(session.id))).json();
+  const chat = await store.create({
+    title: "",
+    provider: "claude",
+    model: "fake-model",
+    kind: "chat",
+    parentId: session.id,
+  });
+  const response = await call("POST", threadRoute(chat.id));
+  expect(response.status).toBe(409);
+  expect((await response.json()).error).toBe("Non disponibile in una conversazione");
+  expect((await store.children(chat.id, "combat")).length).toBe(0);
+  expect((await store.threads(session.id)).length).toBe(1);
+  const table = await (await call("GET", `/api/cockpit/sessions/${session.id}`)).json();
+  expect(table.state.combat.threadId).toBe(threadId);
+});

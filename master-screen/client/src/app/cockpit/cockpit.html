@@ -44,6 +44,7 @@
     (keydown)="dragKey($event)"
   ></div>
   <cockpit-chat
+    #chatView
     id="cockpit-assistant"
     class="chat-pane"
     [openSource]="openSource"
@@ -51,7 +52,10 @@
     [collapsed]="chatCollapsed()"
     (collapseToggle)="toggleChat()"
     (messagesArrived)="arrived($event)"
-  />
+    [attention]="tabs.attention()"
+  >
+    <cockpit-chat-tabs chatTabs (focusMessage)="chatView.focusComposer()" />
+  </cockpit-chat>
 </div>
 @switch (api.modal()?.kind) { @case ("document") {
 <cockpit-document-modal

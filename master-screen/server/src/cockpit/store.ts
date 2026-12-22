@@ -431,7 +431,7 @@ export class CockpitStore {
       if (!e.isDirectory() || e.isSymbolicLink()) continue;
       try {
         const s = await this.read(await this.dir(e.name));
-        if (s.kind === "combat") continue;
+        if (s.kind && s.kind !== "table") continue;
         out.push({
           id: s.id,
           title: s.title,
@@ -447,18 +447,19 @@ export class CockpitStore {
     title: string;
     provider: ProviderId;
     model: string;
-    kind?: "table" | "combat";
+    kind?: "table" | "combat" | "chat";
     parentId?: string;
   }): Promise<CockpitSession> {
+    const titleAllowed = input.kind === "chat" || !!input.title?.trim();
     if (
-      !input.title?.trim() ||
+      !titleAllowed ||
       input.title.length > 200 ||
       !input.model?.trim() ||
       input.model.length > 200 ||
       input.provider !== "claude"
     )
       throw new StoreError("Dati sessione non validi");
-    if (input.kind === "combat") {
+    if (input.kind === "combat" || input.kind === "chat") {
       if (typeof input.parentId !== "string" || !input.parentId.trim())
         throw new StoreError("Dati sessione non validi");
     } else if (input.parentId !== undefined) {
@@ -477,7 +478,9 @@ export class CockpitStore {
       provider: input.provider,
       model: input.model,
       state: emptyState(),
-      ...(input.kind === "combat" ? { kind: "combat" as const, parentId: input.parentId } : {}),
+      ...(input.kind === "combat" || input.kind === "chat"
+        ? { kind: input.kind, parentId: input.parentId }
+        : {}),
       messages: [],
       turns: [],
       history: [],
@@ -489,18 +492,29 @@ export class CockpitStore {
   async get(id: string) {
     return this.enqueue(id, async () => this.read(await this.dir(id)));
   }
-  /** Combat threads of a cockpit session, newest first. */
-  async threads(parentId: string): Promise<CockpitSession[]> {
+  /** Children (chats and combat threads) of a cockpit session, newest first. */
+  async children(
+    parentId: string,
+    kind?: "combat" | "chat",
+  ): Promise<CockpitSession[]> {
     const found = (await this.readAll()).filter(
-      (s) => s.kind === "combat" && s.parentId === parentId,
+      (s) =>
+        (s.kind === "combat" || s.kind === "chat") &&
+        s.parentId === parentId &&
+        (kind === undefined || s.kind === kind),
     );
     return found.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+  /** Combat threads of a cockpit session, newest first. */
+  async threads(parentId: string): Promise<CockpitSession[]> {
+    return this.children(parentId, "combat");
   }
   async delete(id: string) {
     // Collected before the parent's queue entry, so the children can be deleted after it.
     const children =
       (await this.readAll().catch(() => [])).filter(
-        (s) => s.kind === "combat" && s.parentId === id,
+        (s) =>
+          (s.kind === "combat" || s.kind === "chat") && s.parentId === id,
       ).map((s) => s.id);
     await this.enqueue(id, async () => {
       const dir = await this.dir(id);
@@ -515,7 +529,12 @@ export class CockpitStore {
   async apply(
     id: string,
     actions: CockpitAction[],
-    meta: { origin: "agent" | "dm"; turnId?: string; groupId?: string },
+    meta: {
+      origin: "agent" | "dm";
+      turnId?: string;
+      groupId?: string;
+      chatId?: string;
+    },
   ): Promise<{ session: CockpitSession; group: ActionGroup }> {
     return this.enqueue(id, async () => {
       const dir = await this.dir(id);
@@ -552,7 +571,12 @@ export class CockpitStore {
   async recordGroup(
     id: string,
     summaries: ActionSummary[],
-    meta: { origin: "agent" | "dm"; turnId?: string; groupId?: string },
+    meta: {
+      origin: "agent" | "dm";
+      turnId?: string;
+      groupId?: string;
+      chatId?: string;
+    },
   ): Promise<{ session: CockpitSession; group: ActionGroup }> {
     return this.enqueue(id, async () => {
       const dir = await this.dir(id);
@@ -565,7 +589,12 @@ export class CockpitStore {
     s: CockpitSession,
     nextState: CockpitState,
     summaries: ActionSummary[],
-    meta: { origin: "agent" | "dm"; turnId?: string; groupId?: string },
+    meta: {
+      origin: "agent" | "dm";
+      turnId?: string;
+      groupId?: string;
+      chatId?: string;
+    },
   ): Promise<{ session: CockpitSession; group: ActionGroup }> {
     const lastActiveGroup = [...s.history].reverse().find((g) => !g.undone);
     const requestedGroup = meta.groupId
@@ -596,6 +625,7 @@ export class CockpitStore {
           at: new Date().toISOString(),
           origin: meta.origin,
           ...(meta.turnId ? { turnId: meta.turnId } : {}),
+          ...(meta.chatId ? { chatId: meta.chatId } : {}),
           actions: summaries,
           ...moved,
           undone: false,
@@ -748,6 +778,8 @@ export class CockpitStore {
     return this.enqueue(id, async () => {
       const dir = await this.dir(id);
       const s = await this.read(dir);
+      if (s.archivedAt)
+        throw new StoreError("La conversazione è chiusa", 409);
       if (s.messages.some((m) => m.id === message.id)) return s;
       s.messages.push(structuredClone(message));
       await this.commit(dir, s);
@@ -808,6 +840,88 @@ export class CockpitStore {
       }
       await this.commit(dir, s);
       this.onChange?.(s, { kind: "state" });
+      return s;
+    });
+  }
+  /** Saves the open conversations of a table, in strip order. Callers publish the change. */
+  async setTabs(id: string, tabs: string[]) {
+    return this.enqueue(id, async () => {
+      const dir = await this.dir(id);
+      const s = await this.read(dir);
+      s.tabs = tabs;
+      await this.commit(dir, s);
+      return s;
+    });
+  }
+  /** Changes the conversation fields of a chat. A key present with undefined deletes the field. Callers publish the change. */
+  async patchChat(
+    id: string,
+    patch: {
+      archivedAt?: string | undefined;
+      recall?: boolean | undefined;
+      migratedFrom?: string;
+    },
+  ) {
+    return this.enqueue(id, async () => {
+      const dir = await this.dir(id);
+      const s = await this.read(dir);
+      if ("archivedAt" in patch) {
+        if (patch.archivedAt === undefined) delete s.archivedAt;
+        else s.archivedAt = patch.archivedAt;
+      }
+      if ("recall" in patch) {
+        if (patch.recall === undefined) delete s.recall;
+        else s.recall = patch.recall;
+      }
+      if ("migratedFrom" in patch) {
+        if (patch.migratedFrom === undefined) delete s.migratedFrom;
+        else s.migratedFrom = patch.migratedFrom;
+      }
+      await this.commit(dir, s);
+      return s;
+    });
+  }
+  /** Overwrites the conversation fields of a chat child (conversion of a table). Callers publish the change. */
+  async importChat(
+    id: string,
+    data: { messages: ChatMessage[]; turns: Turn[]; providerSessionId?: string },
+  ) {
+    return this.enqueue(id, async () => {
+      const dir = await this.dir(id);
+      const s = await this.read(dir);
+      s.messages = structuredClone(data.messages);
+      s.turns = structuredClone(data.turns);
+      if (data.providerSessionId === undefined) delete s.providerSessionId;
+      else s.providerSessionId = data.providerSessionId;
+      await this.commit(dir, s);
+      return s;
+    });
+  }
+  /**
+   * Moves a table's chat out in one commit: `tabs` is set, and messages, turns and
+   * providerSessionId are dropped. The first time, the exact bytes of session.json are
+   * kept in `session.pre-tabs.json`. Callers publish the change.
+   */
+  async releaseChat(tableId: string, tabs: string[]) {
+    return this.enqueue(tableId, async () => {
+      const dir = await this.dir(tableId);
+      const s = await this.read(dir);
+      const kept = path.join(dir, "session.pre-tabs.json");
+      const exists = await lstat(kept).then(
+        () => true,
+        () => false,
+      );
+      if (!exists) {
+        const raw = await readFile(path.join(dir, "session.json"));
+        const tmp = path.join(dir, `.pre-tabs-${randomUUID()}.tmp`);
+        await writeFile(tmp, raw, { mode: 0o600 });
+        await rename(tmp, kept);
+      }
+      s.tabs = [...tabs];
+      s.messages = [];
+      s.turns = [];
+      delete s.providerSessionId;
+      await this.commit(dir, s);
       return s;
     });
   }

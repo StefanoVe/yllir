@@ -24,6 +24,8 @@ describe('LiveService event dispatch', () => {
   beforeEach(() => {
     FakeEventSource.instances = [];
     vi.stubGlobal('EventSource', FakeEventSource);
+    // Another spec file may leave the address on /projector, where the service opens no stream: start on the root.
+    window.history.replaceState({}, '', '/');
     // The service opens no stream in a hidden tab, and a headless CI browser may report one: pin it visible.
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
     TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection(), { provide: WindowRoleService, useValue: { role: signal('main'), onMainChanged: () => {} } }] });

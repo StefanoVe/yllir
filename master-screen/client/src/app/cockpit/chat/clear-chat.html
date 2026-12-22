@@ -1,0 +1,39 @@
+<div class="clear-chat-wrap">
+  <button
+    #clearButton
+    type="button"
+    class="clear-chat"
+    [disabled]="disabled()"
+    [msTooltip]="i18n.t('liveAgent.clear.tooltip')"
+    [attr.aria-label]="i18n.t('liveAgent.clear.label')"
+    [attr.aria-expanded]="asking()"
+    (click)="press()"
+  >
+    <ui-icon name="eraser" [size]="18" />
+  </button>
+  @if (asking()) {
+  <div
+    class="clear-confirm"
+    role="alertdialog"
+    [attr.aria-labelledby]="textId"
+    (keydown.escape)="cancel()"
+  >
+    <p [id]="textId" class="clear-confirm-text">{{ i18n.t("liveAgent.clear.confirm") }}</p>
+    <div class="clear-confirm-actions">
+      <button
+        type="button"
+        class="conv-action danger"
+        [disabled]="busy()"
+        (click)="confirm()"
+      >{{ i18n.t("liveAgent.clear.stop") }}</button>
+      <button
+        #cancelButton
+        type="button"
+        class="conv-action"
+        [disabled]="busy()"
+        (click)="cancel()"
+      >{{ i18n.t("liveAgent.clear.cancel") }}</button>
+    </div>
+  </div>
+  }
+</div>

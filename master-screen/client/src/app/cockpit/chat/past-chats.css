@@ -1,0 +1,186 @@
+/* The list of past conversations: a cockpit modal (modal.css) with a plain list of entries. */
+/* From the tablet width up the list is a 560px dialog; the phone keeps the full-screen dialog of modal.css. */
+@media (min-width: 760px) {
+  .past-chats {
+    width: min(560px, calc(100vw - 32px));
+  }
+}
+
+.past-chats .modal-body {
+  padding: 8px 20px 20px;
+}
+
+.past-status,
+.past-empty {
+  margin: 16px 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+}
+
+.past-error {
+  margin: 8px 0;
+  color: var(--color-danger);
+  font-size: var(--font-size-sm);
+}
+
+.past-load-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.past-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.past-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.past-main {
+  display: flex;
+  flex: 1 1 200px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.past-name {
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.past-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.past-kind {
+  color: var(--color-text);
+}
+
+.past-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-0-5);
+}
+
+.past-chats .conv-action {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.past-chats .conv-action:hover:not(:disabled) {
+  background: var(--color-surface-2);
+}
+
+.past-chats .conv-action.danger {
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+}
+
+.past-chats .conv-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.past-chats .conv-action:focus-visible,
+.past-chats .past-back:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* The question for one entry, asked in place of its actions. */
+.past-confirm {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.past-confirm-text {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+}
+
+.past-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-0-5);
+}
+
+/* Read only: the chat's message styles, with no actions and no field. */
+.past-read {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.past-back {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.past-back:hover {
+  background: var(--color-surface-2);
+}
+
+.past-messages {
+  padding: 8px 0 0;
+  overflow: visible;
+  flex: none;
+}
+
+/* Phone layout: targets of at least 44px. */
+@media (max-width: 1099px) {
+  .past-chats .conv-action,
+  .past-back,
+  .past-chats .icon-button {
+    min-height: 44px;
+  }
+  .past-chats .conv-action,
+  .past-back {
+    height: 44px;
+  }
+}

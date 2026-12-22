@@ -40,6 +40,8 @@ describe('LiveService visibility', () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     delete (document as unknown as { visibilityState?: unknown }).visibilityState;
+    // The last test leaves the address on /projector: other spec files share this page, so put it back.
+    window.history.replaceState({}, '', '/');
     TestBed.resetTestingModule();
   });
 

@@ -995,3 +995,33 @@ test("i tool delle disposizioni senza il servizio danno errore", async () => {
   }
   await h.close();
 });
+
+test("board_undo è rifiutato se l'ultima modifica è di una risposta ancora in corso in un'altra conversazione", async () => {
+  const h = await setup();
+  const [a] = await notes(h, [{ text: "A" }]);
+  const before = cardOf(await h.board(), a!);
+  newTurn(h, "turn-2");
+  await group(h, "board_offset", { ids: [a], dx: 200, dy: 0 });
+  newTurn(h, "turn-3");
+  // turn-2 is still running: its step must not be undone under it.
+  h.context.isTurnRunning = (turnId) => turnId === "turn-2";
+  const refused = await group(h, "board_undo", {});
+  expect(refused.isError).toBe(true);
+  expect(refused.content[0]!.text).toBe(
+    "L'ultima modifica è di una risposta ancora in corso in un'altra conversazione: aspetta che finisca, poi riprova",
+  );
+  expect(cardOf(await h.board(), a!).x).toBe(before.x + 200);
+  // Once turn-2 has finished, the same undo is allowed.
+  h.context.isTurnRunning = () => false;
+  const allowed = h.json(await group(h, "board_undo", {}));
+  expect(allowed.undone.origin).toBe("agent");
+  expect(cardOf(await h.board(), a!).x).toBe(before.x);
+  // Without the check (no isTurnRunning in the context) the undo is allowed as before.
+  newTurn(h, "turn-4");
+  await group(h, "board_offset", { ids: [a], dx: 50, dy: 0 });
+  newTurn(h, "turn-5");
+  delete h.context.isTurnRunning;
+  const unchecked = await group(h, "board_undo", {});
+  expect(unchecked.isError).toBeUndefined();
+  await h.close();
+});

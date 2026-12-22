@@ -1,9 +1,11 @@
 import {
   Component,
+  DestroyRef,
   HostListener,
   OnDestroy,
   OnInit,
   computed,
+  effect,
   inject,
   signal,
 } from "@angular/core";
@@ -12,8 +14,10 @@ import { CockpitService } from "./cockpit.service";
 import type { SourceRef } from "@shared/cockpit-types";
 import { Board } from "./board/board";
 import { Chat } from "./chat/chat";
+import { ChatTabs } from "./chat/chat-tabs";
 import { ChatSource } from "./chat/chat-source";
-import { TurnStatus, activeTurn } from "./chat/turn-status";
+import { ChatTabsService } from "./chat/chat-tabs.service";
+import { TurnStatus } from "./chat/turn-status";
 import { DocumentModal } from "./modals/document-modal";
 import { SessionModal } from "./modals/session-modal";
 import { DocumentsService } from "./support/documents.service";
@@ -33,13 +37,14 @@ const MAX_CHAT = 640;
  */
 @Component({
   selector: "app-cockpit",
-  imports: [Board, Chat, TurnStatus, Icon, DocumentModal, SessionModal, CombatOverlay, CombatDock],
+  imports: [Board, Chat, ChatTabs, TurnStatus, Icon, DocumentModal, SessionModal, CombatOverlay, CombatDock],
   templateUrl: "./cockpit.html",
   styleUrl: "./cockpit.css",
-  providers: [{ provide: ChatSource, useExisting: CockpitService }],
+  providers: [{ provide: ChatSource, useExisting: ChatTabsService }],
 })
 export class Cockpit implements OnInit, OnDestroy {
   api = inject(CockpitService);
+  tabs = inject(ChatTabsService);
   readonly i18n = inject(I18n);
   private documents = inject(DocumentsService);
   private viewer = inject(ViewerService);
@@ -49,8 +54,41 @@ export class Cockpit implements OnInit, OnDestroy {
   mobile = signal<"board" | "chat">("board");
   unread = signal(0);
   loadError = signal("");
-  active = computed(() => activeTurn(this.api.session()));
+  /** The window is visible (a hidden window does not read answers). */
+  private readonly documentVisible = signal(document.visibilityState !== "hidden");
+  /** The desktop layout (the chat beside the board); below it the phone layout shows one pane. */
+  private readonly wide = signal(true);
+  /** The running turn of any conversation, else the first queued one. */
+  active = computed(() => {
+    const turns = this.tabs.chats().flatMap((chat) => chat.turns);
+    return (
+      turns.find((t) => t.status === "running") ||
+      turns.find((t) => t.status === "queued") ||
+      null
+    );
+  });
   openSource = (source: SourceRef) => this.openSourceRef(source);
+
+  constructor() {
+    const destroyed = inject(DestroyRef);
+    const media =
+      typeof window.matchMedia === "function" ? window.matchMedia("(min-width: 1100px)") : null;
+    if (media) {
+      this.wide.set(media.matches);
+      const onMedia = () => this.wide.set(media.matches);
+      media.addEventListener("change", onMedia);
+      destroyed.onDestroy(() => media.removeEventListener("change", onMedia));
+    }
+    const onVisibility = () => this.documentVisible.set(document.visibilityState !== "hidden");
+    document.addEventListener("visibilitychange", onVisibility);
+    destroyed.onDestroy(() => document.removeEventListener("visibilitychange", onVisibility));
+    // The selected conversation is read while the page shows the chat: unfolded on desktop, the chat pane on the phone.
+    effect(() => {
+      const shown =
+        this.documentVisible() && (this.wide() ? !this.chatCollapsed() : this.mobile() === "chat");
+      this.tabs.visible.set(shown);
+    });
+  }
 
   ngOnInit() {
     try {
@@ -75,6 +113,7 @@ export class Cockpit implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.tabs.visible.set(false);
     this.api.modal.set(null);
     this.api.destroy();
   }
