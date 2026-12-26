@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Records one fidelity review of a miniature job in <job>/fidelity.json and says what comes next:
-// accept (the reviewer accepted it), retry (another generation attempt) or give-up (the attempt
-// cap of defaults.yaml fidelity.max_attempts is reached). Pure Node, deterministic.
-// Usage: node miniature-fidelity.mjs <campaignRoot> --job <id> --verdict accept|retry
+// accept (the reviewer accepted it), ask (the reviewer found it good except for some details and the
+// master decides), retry (another generation attempt) or give-up (the attempt cap of defaults.yaml
+// fidelity.max_attempts is reached; a refine at the cap also gives give-up). Pure Node, deterministic.
+// Usage: node miniature-fidelity.mjs <campaignRoot> --job <id> --verdict accept|refine|retry
 //          --details N --pose N --style N [--note "<one sentence>"] [--attempt N]
-// Scores are integers 1..5. An accept with any score below 3 is refused and nothing is recorded.
-// Output: attempt: N, next: accept|retry|give-up (exit 0), or error: <code> and message (exit 1).
+// Scores are integers 1..5. An accept or a refine with any score below 3 is refused and nothing is recorded.
+// Output: attempt: N, next: accept|ask|retry|give-up (exit 0), or error: <code> and message (exit 1).
 // Exit codes: 0 recorded, 1 refused or job missing, 2 usage error.
 
 import fs from 'node:fs';
@@ -14,10 +15,10 @@ import { pathToFileURL } from 'node:url';
 import { loadProfile } from './lib/defaults.mjs';
 import { exitWith, runCli } from '../../../../scripts/lib/cli-exit.mjs';
 
-const USAGE = 'usage: node miniature-fidelity.mjs <campaignRoot> --job <id> --verdict accept|retry '
+const USAGE = 'usage: node miniature-fidelity.mjs <campaignRoot> --job <id> --verdict accept|refine|retry '
   + '--details N --pose N --style N [--note "<one sentence>"] [--attempt N]';
 
-const VERDICTS = ['accept', 'retry'];
+const VERDICTS = ['accept', 'refine', 'retry'];
 const SCORE_KEYS = ['details', 'pose', 'style'];
 const ACCEPT_FLOOR = 3;
 const FIDELITY_FILE = 'fidelity.json';
@@ -100,10 +101,10 @@ export function recordFidelity({
     return refused('job-missing', `there is no miniature job ${job}`);
   }
   const scores = { details, pose, style };
-  if (verdict === 'accept') {
+  if (verdict === 'accept' || verdict === 'refine') {
     const low = SCORE_KEYS.filter((key) => scores[key] < ACCEPT_FLOOR);
     if (low.length > 0) {
-      return refused('accept-with-low-score', `accept needs every score at ${ACCEPT_FLOOR} or more; low: ${low.join(', ')}`);
+      return refused(`${verdict}-with-low-score`, `${verdict} needs every score at ${ACCEPT_FLOOR} or more; low: ${low.join(', ')}`);
     }
   }
 
@@ -118,8 +119,9 @@ export function recordFidelity({
 
   let next;
   if (verdict === 'accept') next = 'accept';
-  else if (number < maxAttempts) next = 'retry';
-  else next = 'give-up';
+  else if (number >= maxAttempts) next = 'give-up';
+  else if (verdict === 'refine') next = 'ask';
+  else next = 'retry';
 
   attempts.push({
     attempt: number,

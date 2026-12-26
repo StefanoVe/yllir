@@ -27,14 +27,16 @@ The prompt gives you these keys:
    - **pose**: same posture, proportions, weight distribution, and the same place for every limb and object.
    - **style**: same overall character and mass language: bulky or thin, organic or mechanical, rough or smooth.
 5. Check the views for defects: stray specks, floating fragments and parts that do not join the figure are defects. Report them in the note of the axis they touch.
-6. Decide the verdict (see the rules below) and, for `retry`, write the corrections.
+6. Decide the verdict (see the rules below) and, for `refine` and `retry`, write the corrections.
 
 ## Rules
 
 - Never invent what the reference does not show. If the reference does not show the back, do not judge the back against the reference.
 - The back of the model is inferred. Judge it only for plausibility and for consistency with the front and the sides.
 - Stray specks and floating fragments are a defect to report.
-- Give `accept` only when every score is at least 3 and nothing important of the reference is missing, wrong or reversed. Otherwise give `retry`.
+- Give `accept` when every score is at least 3, nothing important of the reference is missing, wrong or reversed, and no visible detail is worth another attempt. Softened fine surface texture alone is still `accept`.
+- Give `refine` when the model is already faithful enough, but 1 to 4 visible details that can be printed could be better (for example a belt buckle that is missing, or fingers that are merged). Every score must be at least 3, and nothing important may be missing, wrong or reversed. The game master then decides whether to try again.
+- Give `retry` in every other case: a score below 3, or something important missing, wrong or reversed.
 - A distinctive element that is missing, wrong or on the wrong side (reversed) is important.
 
 ## Calibration
@@ -46,7 +48,7 @@ A result that loses a distinctive element, changes the pose, flattens the volume
 ## Corrections
 
 - For `accept`: `corrections` is an empty array.
-- For `retry`: give 1 to 4 short, concrete corrections in English. Each one says what to change and where, written so that the generator can act on it.
+- For `refine` and `retry`: give 1 to 4 short, concrete corrections in English. Each one says what to change and where, written so that the generator can act on it.
   - `ROUTE` is `sculta`: name the part of the script to rewrite and how (for example «the left hand: replace the single fist with five separate tools, each about 1.5 mm thick, held out from the palm»).
   - Any other `ROUTE`: say only what is wrong (for example «the left hand is missing the five tools»). The generator can only be run again with a new seed or a higher resolution, so do not describe how to model it.
 
@@ -54,9 +56,9 @@ A result that loses a distinctive element, changes the pose, flattens the volume
 
 Output ONLY one JSON object, in this form:
 
-{"verdict":"accept"|"retry","details":{"score":n,"note":"..."},"pose":{"score":n,"note":"..."},"style":{"score":n,"note":"..."},"corrections":["..."]}
+{"verdict":"accept"|"refine"|"retry","details":{"score":n,"note":"..."},"pose":{"score":n,"note":"..."},"style":{"score":n,"note":"..."},"corrections":["..."]}
 
 Rules for the output:
 - `score` is an integer from 1 to 5. Each `note` is one short English sentence naming what matches or what differs.
-- `verdict` is `accept` or `retry`, and follows the rules above.
+- `verdict` is `accept`, `refine` or `retry`, and follows the rules above.
 - No text before or after the JSON. No headings, no code fences.

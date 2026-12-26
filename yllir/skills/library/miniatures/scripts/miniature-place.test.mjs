@@ -372,6 +372,16 @@ test('a job whose last verdict is retry is recorded as give-up with the scores o
   assert.equal(lines.includes('  details: 1'), false);
 });
 
+test('a job whose last verdict is refine is recorded as accept-with-gaps', () => {
+  const root = makeRoot();
+  makeJob(root);
+  writeFidelity(root, [attemptEntry(2, 'refine', [3, 4, 4])]);
+  placeMiniature({ ...baseArgs({ root }) });
+  const lines = readText(path.join(root, 'sheets/3d/ogre.provenance.yaml')).split('\n');
+  assert.ok(lines.includes('  attempts: 2'), lines.join('\n'));
+  assert.ok(lines.includes('  verdict: "accept-with-gaps"'), lines.join('\n'));
+});
+
 test('a retry job whose only entry is attempt 3 records attempts 3, not the entry count', () => {
   const root = makeRoot();
   makeJob(root);

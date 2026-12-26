@@ -18,7 +18,7 @@ You are the AUTHOR. A miniature turns a character, creature or object sheet into
 - Files are written only by scripts, and saved only through the engine.
 - The sheet text never changes, except the image embed that `image-place.mjs` places (Step 5).
 - At most 2 corrective image attempts.
-- Never skip Step 7b, not even for a prop. The reviewer decides acceptance, not you.
+- Never skip Step 7b, not even for a prop. The reviewer decides acceptance, not you; when it answers `refine`, the master decides, and you always ask.
 - At most 4 fidelity attempts in total: the limit is `fidelity.max_attempts` in `defaults.yaml`, and the record gives `next: give-up` when it is reached.
 - Never switch to another image service because of a poor result, and never offer one: a switch is only for a technical failure of the service, as the images skill says.
 - Only one miniature at a time. For several at once, ask one confirmation question first.
@@ -30,6 +30,7 @@ You are the AUTHOR. A miniature turns a character, creature or object sheet into
 **Step 2 — Is this an answer?** Look at your previous message in this conversation. If it was a question of this tool, take the master's answer and continue from the step that asked it:
 - an install consent: Step 6 (its install branch runs the setup on a yes, and on a no it offers the next route or stops);
 - a choice after a failed model: Step 9;
+- a choice to refine or keep the model [refine or keep]: Step 7b, point (e);
 - a choice of length for a prop [prop measure]: Step 3 with `--real-cm`;
 - an image-service consent: follow images Step 2 (it records the consent), then run Step 3 again and continue to Step 4.
 If the previous message was not a question of this tool, go to Step 3.
@@ -87,11 +88,16 @@ To make a finer model of a creature that was made by the image route, the master
 (d) Act on `next`:
 
 - `next: accept`: go to Step 8 with JOB.
+- `next: ask`: the model is faithful enough except for some details. Keep JOB, IMAGE, ROUTE, ATTEMPT, the scores and the corrections, send the master the fixed sentence [refine or keep] and stop. `<subject>` is the title of the sheet, or the prop's `name`; `<missing>` is the details of the corrections, in plain words and in the campaign language; `<picture>` is the absolute path of the `sheet` image of point (a), between angle brackets when it contains spaces. Never choose for the master. The answer is handled in point (e).
 - `next: retry`: make a new attempt.
   - Script route (`ROUTE` is `sculta`): rewrite the script at the `script` path of Step 6 with the reviewer's corrections, changing only the parts they name (see the Sculta guide, «When the reviewer sends it back»). Then run the second call of Step 6 again, with the same `--job <JOB>`. When it gives `result: ok`, run Step 7 and this step again on the same job.
   - Image-to-3D route (any other `ROUTE`): run Step 6 again, adding `--seed <n>` with a different integer each time. From the third attempt on, also add `--resolution` one step up from the route's default (hunyuan3d starts at 512, triposr at 256), steps of 128, never above 768. Step 6 gives a NEW job. Run Step 7 and this step again on that job.
-- `next: give-up`: take the attempt with the highest sum of its three scores as JOB (on a tie, the later one). Keep the reviewer's missing parts for Step 11, as the notes of that attempt name them, in plain words. Continue to Step 8 with that JOB.
-(e) The master is never told about the reviewer, the views or the attempts. Only the final result is reported, and on give-up what is missing.
+- `next: give-up`: take as JOB the attempt with the verdict `refine`, if there is one, otherwise any attempt; among several, the one with the highest sum of its three scores (on a tie, the later one). Keep the reviewer's missing parts for Step 11, as the notes of that attempt name them, in plain words. Continue to Step 8 with that JOB.
+(e) The master's answer to [refine or keep]:
+- keep it as it is: go to Step 8 with the JOB of the question. Do not add the sentence [fidelity limit] in Step 11.
+- refine it: make a new attempt, with ATTEMPT increased by 1, always on a NEW job, so that the version the master saw is never overwritten. If the master named something to fix, add it to the corrections. On the script route (`sculta`), run the first call of Step 6 again without `--job`, adding `--route sculta`; read the script of the old job with the Read tool, and write it to the new `script` path with only the parts named by the corrections changed; then go on as Step 6, branch 4. On an image-to-3D route, do as in `next: retry`. Then run Step 7 and this step again on the new job. If the new attempt cannot be made or fails the check of Step 7, do not go to Step 9: go to Step 8 with the JOB of the question and add the sentence [fidelity limit] in Step 11.
+
+(f) The master is never told about the reviewer, the views or the attempts. Apart from the question of point (e), only the final result is reported, and on give-up what is missing.
 
 **Step 8 — Look.** Read `<folder>/preview.png` with the Read tool. Compare it with the sheet's public description and with the image. List:
 - FROM_SHEET: the visible traits that come from the sheet, as short English phrases;
@@ -113,7 +119,7 @@ Use `--accept-after-told` in Step 10 only after the master was told and you deci
 - Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/engine.mjs" commit . --sources "<stl>,<preview>,<provenance>" --message "<campaign language: Miniatura di <title>>"`. If it exits 1, say the lexicon failure sentence and stop.
 - If `miniature-place.mjs` exits 1, say the lexicon failure sentence and stop.
 
-**Step 11 — Report.** Send the master one message in the campaign language, from [model ready]: 2 to 4 sentences. For a creature, say the subject, the height in mm and the base size (`height_mm` and `base_mm` from Step 3). For a prop, use the sentence [prop ready] instead: `<subject>` is the prop's `name`, `<length>` is `length_mm`, and `<check>` and `<simplified>` are filled as below. In both cases say the check in plain words (pass: ready to print; warn: the share of overhang as a percentage that may need supports, and thin parts that may break), what was simplified (REVIEW), that the back was inferred when BACK_INFERRED is yes, and that the file is next to the sheet. Never say file names, tool names or technical words. After a give-up of Step 7b, add the sentence [fidelity limit] right after the ready sentence, with `<missing>` the parts the reviewer found missing, in plain words.
+**Step 11 — Report.** Send the master one message in the campaign language, from [model ready]: 2 to 4 sentences. For a creature, say the subject, the height in mm and the base size (`height_mm` and `base_mm` from Step 3). For a prop, use the sentence [prop ready] instead: `<subject>` is the prop's `name`, `<length>` is `length_mm`, and `<check>` and `<simplified>` are filled as below. In both cases say the check in plain words (pass: ready to print; warn: the share of overhang as a percentage that may need supports, and thin parts that may break), what was simplified (REVIEW), that the back was inferred when BACK_INFERRED is yes, and that the file is next to the sheet. Never say file names, tool names or technical words. After a give-up of Step 7b, or a refinement that failed (Step 7b, point (e)), add the sentence [fidelity limit] right after the ready sentence, with `<missing>` the parts the reviewer found missing, in plain words.
 
 ## Fixed sentences
 
@@ -133,6 +139,7 @@ Use these sentences as they are. Italian first, English second, from the table �
 | No picture in a pose that prints, after 2 corrections | [image not printable] |
 | The model failed the check and the master is told | [model failed] |
 | The model is ready but the fidelity loop gave up: the missing parts follow the ready sentence | [fidelity limit] |
+| The model is faithful except for some details: the master chooses whether to refine it | [refine or keep] |
 | The assistant discarded the model | [model discarded] |
 | The model is ready | [model ready] |
 | The prop model is ready | [prop ready] |

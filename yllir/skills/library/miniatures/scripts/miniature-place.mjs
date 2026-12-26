@@ -87,7 +87,8 @@ function repairsFrom(prepare) {
 
 /**
  * The fidelity block of the provenance, from the job's fidelity.json (written by miniature-fidelity).
- * Scores are those of the last recorded attempt; a last retry means the loop gave up.
+ * Scores are those of the last recorded attempt; a last retry means the loop gave up. A last refine
+ * means the master kept the model although some details could be better: accept-with-gaps.
  * The attempt count is the highest running number among the entries (a retry runs as a new job whose
  * file holds one entry numbered 2, 3, ...), and never less than the number of entries.
  */
@@ -103,7 +104,7 @@ function fidelityFrom(fidelity) {
   );
   return {
     attempts: Math.max(attempts.length, highest),
-    verdict: last.verdict === 'accept' ? 'accept' : 'give-up',
+    verdict: last.verdict === 'accept' ? 'accept' : (last.verdict === 'refine' ? 'accept-with-gaps' : 'give-up'),
     details: last.details ?? null,
     pose: last.pose ?? null,
     style: last.style ?? null,

@@ -155,6 +155,7 @@ Use these sentences as they are when the miniature tool needs them. The label in
 | [model ready] | Ho fatto la miniatura di <subject>: alta <height> mm, su una base di <base> mm. <check> <simplified> Il file è accanto alla scheda. | I made the miniature of <subject>: <height> mm tall, on a <base> mm base. <check> <simplified> The file is next to the sheet. |
 | [prop ready] | Ho fatto <subject>: lungo <length> mm. <check> <simplified> Il file è accanto alla scheda. | I made <subject>: <length> mm long. <check> <simplified> The file is next to the sheet. |
 | [fidelity limit] | Il modello è pronto ma non è del tutto fedele all'immagine: <missing>. Possiamo riprovare più tardi, se vuoi. | The model is ready but not fully faithful to the picture: <missing>. We can try again later, if you want. |
+| [refine or keep] | La miniatura di <subject> è già fedele all'immagine, tranne per qualche dettaglio: <missing>. [Guarda il modello](<picture>). Vuoi che provi a rifinirla ancora o la lascio così? Rifinirla può richiedere diversi minuti e il risultato può cambiare un po'; questa versione resta comunque da parte. | The miniature of <subject> is already faithful to the picture, except for some details: <missing>. [See the model](<picture>). Shall I try to refine it further, or leave it as it is? Refining can take several minutes and the result may change a little; this version is kept in any case. |
 
 ## Fixed sentences for artwork search
 

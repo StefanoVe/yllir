@@ -1,5 +1,5 @@
 // Tests for miniature-fidelity: recording each review in fidelity.json, the next step (accept,
-// retry, give-up at the attempt cap), the refusal of an accept with a low score, and the command line.
+// ask, retry, give-up at the attempt cap), the refusal of an accept with a low score, and the command line.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -185,4 +185,36 @@ test('the CLI with a score out of range or a bad verdict is a usage error: exit 
 test('the CLI with no arguments is a usage error: exit 2', () => {
   const res = spawnSync(process.execPath, [CLI], { encoding: 'utf8' });
   assert.equal(res.status, 2);
+});
+
+test('a refine below the cap gives next ask and is written with verdict refine', () => {
+  const root = makeRoot();
+  const result = review(root, { verdict: 'refine', details: 3, pose: 4, style: 3, maxAttempts: 4 });
+  assert.deepEqual(result, { result: 'ok', attempt: 1, next: 'ask' });
+  assert.equal(readFidelity(root).attempts[0].verdict, 'refine');
+});
+
+test('a refine at the cap gives next give-up', () => {
+  const root = makeRoot();
+  const result = review(root, { verdict: 'refine', details: 3, pose: 3, style: 3, attempt: 4, maxAttempts: 4 });
+  assert.deepEqual(result, { result: 'ok', attempt: 4, next: 'give-up' });
+});
+
+test('a refine with a score of 2 is refused with refine-with-low-score and writes nothing', () => {
+  const root = makeRoot();
+  const result = review(root, { verdict: 'refine', details: 2, pose: 4, style: 4 });
+  assert.equal(result.result, 'refused');
+  assert.equal(result.error, 'refine-with-low-score');
+  assert.match(result.message, /^refine /);
+  assert.equal(fs.existsSync(path.join(jobDir(root), 'fidelity.json')), false);
+});
+
+test('the CLI with --verdict refine prints next: ask, exit 0', () => {
+  const root = makeRoot();
+  const res = spawnSync(process.execPath, [
+    CLI, root, '--job', JOB, '--verdict', 'refine', '--details', '3', '--pose', '4', '--style', '3',
+  ], { encoding: 'utf8' });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /^next: ask$/m);
+  assert.match(res.stdout, /^exit: 0$/m);
 });
